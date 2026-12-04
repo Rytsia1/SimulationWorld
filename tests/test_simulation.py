@@ -924,8 +924,14 @@ class SimulationTests(unittest.TestCase):
             m.level = 15
         world_quest_picked = False
         for try_seed in range(25):
-            _pick_quest_for_party(w, elite_party, elite_members, random.Random(try_seed))
-            if elite_party.quest_type in ("RIFT_ASSAULT", "LICH_HUNT", "RUIN_EXCAVATION", "SHADOW_RAID"):
+            _pick_quest_for_party(w, elite_party, elite_members, random.Random(try_seed), emit)
+            if elite_party.quest_type in (
+                "SEAL_ABYSSAL_RIFT",
+                "HUNT_LICH_PHYLACTERY",
+                "RECOVER_LOST_KNOWLEDGE",
+                "PURGE_SHADOW_CELL",
+                "FREE_THE_ENSLAVED",
+            ):
                 world_quest_picked = True
                 break
         self.assertTrue(world_quest_picked)
@@ -936,6 +942,80 @@ class SimulationTests(unittest.TestCase):
             update_adventuring_parties(w, random.Random(yr), emit, eng._kill_character)
         ev_types = {t for t, _, _ in ev_out}
         self.assertIn("QUEST_COMPLETED", ev_types)
+
+    def test_world_driven_quest_board_generation_escalation_and_expiration(self) -> None:
+        import random
+        from simworld.adventurers import _try_form_party
+        from simworld.fiends import _open_abyssal_rift, ensure_fiendish_factions, sign_infernal_pact
+        from simworld.models import Biome, War
+        from simworld.quests import (
+            claim_best_quest_for_party,
+            generate_world_quests,
+            reopen_escalated_quest_after_tpk,
+            serialize_active_quests,
+        )
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 120
+        ensure_fiendish_factions(w)
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        # Trigger all 7 world conditions simultaneously
+        # 1. Demon Rift
+        _open_abyssal_rift(w, random.Random(2), emit, "test rift")
+        # 2. Lost ancient tech in a discovered ruin region
+        from simworld.worldgen import create_region_for_tile
+
+        w.lost_techs.add("gunpowder")
+        ruin_tile = next(t for t in w.world_map.tiles if t.habitable)
+        r_ruin = create_region_for_tile(w, ruin_tile, random.Random(1), set(), forced_name="Sunken Citadel")
+        r_ruin.discovered = True
+        r_ruin.settled_by = None
+        r_ruin.relic_richness = 2.0
+        r_ruin.buried_techs.add("gunpowder")
+        # 3. Active Infernal Pact
+        sign_infernal_pact(w, w.factions[2], None, "desperation", emit)
+        # 4. Active Noble War
+        w.wars[1] = War(1, 1, 3, 118, "territorial_conquest", active=True)
+        # 5. Surging monster population
+        any_zone = next(iter(w.eco_zones.values()))
+        any_sp = next(iter(any_zone.apex_populations.keys()))
+        any_zone.apex_populations[any_sp] = 85.0
+        # 6. Coastal trade route attacked
+        coastal_z = next((z for z in w.eco_zones.values() if z.biome == Biome.COASTAL), None)
+        if coastal_z:
+            coastal_z.trade_blocked_until = 140
+
+        posted = generate_world_quests(w, random.Random(3), emit, force=True)
+        self.assertGreaterEqual(posted, 6)
+        qtypes = {q.quest_type for q in w.quests.values() if q.status == "OPEN"}
+        self.assertIn("SEAL_ABYSSAL_RIFT", qtypes)
+        self.assertIn("RECOVER_LOST_KNOWLEDGE", qtypes)
+        self.assertIn("FREE_THE_ENSLAVED", qtypes)
+        self.assertIn("HUNT_THE_BEAST", qtypes)
+        self.assertIn("PROTECT_TRADE_ROUTE", qtypes)
+        self.assertTrue("NOBLE_RESCUE" in qtypes or "NOBLE_ASSASSINATION" in qtypes)
+
+        # Claim -> TPK Escalation -> Reopened with higher urgency & failed_attempts == 1
+        party = _try_form_party(w, random.Random(7), emit)
+        assert party is not None
+        claimed = claim_best_quest_for_party(w, party, party_tier=3, rng=random.Random(8), emit=emit)
+        self.assertIsNotNone(claimed)
+        assert claimed is not None
+        self.assertEqual(claimed.status, "CLAIMED")
+        self.assertGreater(len(serialize_active_quests(w)), 0)
+
+        reopen_escalated_quest_after_tpk(w, claimed.id, party.name, emit)
+        self.assertEqual(claimed.status, "OPEN")
+        self.assertEqual(claimed.failed_attempts, 1)
+        self.assertIn("QUEST_ESCALATED", [t for t, _, _ in ev_out])
+
+        # Expiration when unanswered past expires_year
+        w.year = claimed.expires_year + 2
+        generate_world_quests(w, random.Random(9), emit, force=True)
+        self.assertEqual(claimed.status, "EXPIRED")
 
 
 if __name__ == "__main__":

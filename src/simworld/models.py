@@ -138,6 +138,28 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class Quest:
+    """World-condition-driven contract posted to the global Quest Board for Adventuring Parties."""
+
+    id: int
+    quest_type: str
+    title: str
+    trigger_condition: str
+    x: float
+    y: float
+    target_id: int | str | None = None
+    sponsor_settlement_id: int | None = None
+    min_tier: int = 1
+    urgency: int = 5
+    status: str = "OPEN"  # OPEN, CLAIMED, COMPLETED, EXPIRED
+    posted_year: int = 1
+    expires_year: int = 35
+    claimed_by_party_id: int | None = None
+    failed_attempts: int = 0
+    completed_year: int | None = None
+
+
+@dataclass(slots=True)
 class AdventuringParty:
     """Micro-scale cross-race party of 3-5 D&D adventurers taking local & world-threat quests."""
 
@@ -151,6 +173,7 @@ class AdventuringParty:
     target_y: float
     quest_type: str
     quest_label: str
+    quest_id: int | None = None
     quest_target_id: int | str | None = None
     quest_tier: int = 1
     founded_year: int = 1
@@ -357,6 +380,7 @@ class YearlySnapshot:
     spellplague_active: bool = False
     migration_year: bool = False
     active_parties: list[dict[str, object]] = field(default_factory=list)
+    active_quests: list[dict[str, object]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -419,6 +443,7 @@ class World:
     shadow_orders: dict[str, ShadowOrder] = field(default_factory=dict)
     zhentarim_mercenaries: dict[int, int] = field(default_factory=dict)
     adventuring_parties: dict[int, AdventuringParty] = field(default_factory=dict)
+    quests: dict[int, Quest] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -447,6 +472,7 @@ class World:
     next_host_id: int = 1
     next_dmz_id: int = 1
     next_party_id: int = 1
+    next_quest_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -521,3 +547,8 @@ class World:
         pid = self.next_party_id
         self.next_party_id += 1
         return pid
+
+    def allocate_quest_id(self) -> int:
+        qid = self.next_quest_id
+        self.next_quest_id += 1
+        return qid

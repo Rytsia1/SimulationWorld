@@ -85,6 +85,17 @@ export interface ActivePartyFrame {
   members: PartyMemberInfo[];
 }
 
+export interface ActiveQuestFrame {
+  id: number;
+  questType: string;
+  title: string;
+  x: number;
+  y: number;
+  status: 'OPEN' | 'CLAIMED' | string;
+  minTier: number;
+  failedAttempts: number;
+}
+
 export interface SettlementFrame {
   id: number;
   name: string;
@@ -121,6 +132,7 @@ export interface SnapshotFrame {
   spellplagueActive?: boolean;
   migrationYear: boolean;
   activeParties?: ActivePartyFrame[];
+  activeQuests?: ActiveQuestFrame[];
   settlements: SettlementFrame[];
 }
 
@@ -193,7 +205,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'DEAD_MAGIC_ZONE_FORMED' ||
     upper === 'NECROPOLIS_RISEN' ||
     upper === 'CULT_WHISPER' ||
-    upper === 'PARTY_TPK'
+    upper === 'PARTY_TPK' ||
+    upper === 'QUEST_ESCALATED' ||
+    upper === 'QUEST_EXPIRED'
   ) {
     return 'CATASTROPHE';
   }
@@ -236,6 +250,7 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'HARPER_RESCUE' ||
     upper === 'ENCLAVE_INTERVENTION' ||
     upper === 'PARTY_FORMED' ||
+    upper === 'QUEST_POSTED' ||
     upper === 'QUEST_COMPLETED' ||
     upper === 'HERO_RETIRED'
   ) {

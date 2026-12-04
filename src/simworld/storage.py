@@ -707,6 +707,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "spellplagueActive": sn.spellplague_active,
                 "migrationYear": sn.migration_year,
                 "activeParties": sn.active_parties,
+                "activeQuests": sn.active_quests,
                 "settlements": by_year.get(sn.year, []),
             }
             for sn in result.snapshots

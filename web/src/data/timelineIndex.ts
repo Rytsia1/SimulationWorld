@@ -121,6 +121,7 @@ export function getInterpolatedSnapshot(
     spellplagueActive: t >= 0.5 ? Boolean(b.spellplagueActive) : Boolean(a.spellplagueActive),
     migrationYear: a.migrationYear || b.migrationYear,
     activeParties: mergedParties,
+    activeQuests: t >= 0.5 ? (b.activeQuests ?? []) : (a.activeQuests ?? []),
     settlements: merged,
   };
 }

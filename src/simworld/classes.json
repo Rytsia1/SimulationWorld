@@ -12,7 +12,7 @@
       "food_bonus": 0.0,
       "faith_bonus": 0.0,
       "espionage_bonus": 0.0,
-      "quest_tags": ["DUNGEON_DELVE", "APEX_HUNT", "LICH_HUNT"]
+      "quest_tags": ["EXPLORE_ANCIENT_RUINS", "HUNT_THE_BEAST", "PROTECT_TRADE_ROUTE", "HUNT_LICH_PHYLACTERY"]
     },
     {
       "id": "Barbarian",
@@ -26,7 +26,7 @@
       "food_bonus": 0.0,
       "faith_bonus": 0.0,
       "espionage_bonus": 0.0,
-      "quest_tags": ["APEX_HUNT", "DUNGEON_DELVE", "RIFT_ASSAULT"]
+      "quest_tags": ["HUNT_THE_BEAST", "EXPLORE_ANCIENT_RUINS", "SEAL_ABYSSAL_RIFT", "FREE_THE_ENSLAVED"]
     },
     {
       "id": "Paladin",
@@ -40,7 +40,7 @@
       "food_bonus": 0.0,
       "faith_bonus": 0.9,
       "espionage_bonus": 0.0,
-      "quest_tags": ["LICH_HUNT", "RIFT_ASSAULT", "APEX_HUNT"]
+      "quest_tags": ["HUNT_LICH_PHYLACTERY", "SEAL_ABYSSAL_RIFT", "FREE_THE_ENSLAVED", "NOBLE_RESCUE"]
     },
     {
       "id": "Monk",
@@ -54,7 +54,7 @@
       "food_bonus": 0.0,
       "faith_bonus": 0.5,
       "espionage_bonus": 0.20,
-      "quest_tags": ["DUNGEON_DELVE", "SHADOW_RAID", "RIFT_ASSAULT"]
+      "quest_tags": ["EXPLORE_ANCIENT_RUINS", "PURGE_SHADOW_CELL", "PROTECT_TRADE_ROUTE", "SEAL_ABYSSAL_RIFT"]
     },
     {
       "id": "Ranger",
@@ -68,7 +68,7 @@
       "food_bonus": 0.06,
       "faith_bonus": 0.0,
       "espionage_bonus": 0.35,
-      "quest_tags": ["APEX_HUNT", "SHADOW_RAID", "RUIN_EXCAVATION"]
+      "quest_tags": ["HUNT_THE_BEAST", "PROTECT_TRADE_ROUTE", "PURGE_SHADOW_CELL", "RECOVER_LOST_KNOWLEDGE"]
     },
     {
       "id": "Rogue",
@@ -82,7 +82,7 @@
       "food_bonus": 0.0,
       "faith_bonus": 0.0,
       "espionage_bonus": 0.55,
-      "quest_tags": ["SHADOW_RAID", "RUIN_EXCAVATION", "DUNGEON_DELVE", "LICH_HUNT"]
+      "quest_tags": ["NOBLE_ASSASSINATION", "PURGE_SHADOW_CELL", "RECOVER_LOST_KNOWLEDGE", "EXPLORE_ANCIENT_RUINS", "HUNT_LICH_PHYLACTERY"]
     },
     {
       "id": "Wizard",
@@ -96,7 +96,7 @@
       "food_bonus": 0.0,
       "faith_bonus": 0.0,
       "espionage_bonus": 0.10,
-      "quest_tags": ["RUIN_EXCAVATION", "RIFT_ASSAULT", "LICH_HUNT"]
+      "quest_tags": ["RECOVER_LOST_KNOWLEDGE", "SEAL_ABYSSAL_RIFT", "HUNT_LICH_PHYLACTERY", "EXPLORE_ANCIENT_RUINS"]
     },
     {
       "id": "Sorcerer",
@@ -110,7 +110,7 @@
       "food_bonus": 0.0,
       "faith_bonus": 0.0,
       "espionage_bonus": 0.0,
-      "quest_tags": ["RIFT_ASSAULT", "APEX_HUNT", "DUNGEON_DELVE"]
+      "quest_tags": ["SEAL_ABYSSAL_RIFT", "HUNT_THE_BEAST", "FREE_THE_ENSLAVED", "EXPLORE_ANCIENT_RUINS"]
     },
     {
       "id": "Warlock",
@@ -124,7 +124,7 @@
       "food_bonus": 0.0,
       "faith_bonus": -0.4,
       "espionage_bonus": 0.25,
-      "quest_tags": ["SHADOW_RAID", "LICH_HUNT", "RUIN_EXCAVATION"]
+      "quest_tags": ["NOBLE_ASSASSINATION", "PURGE_SHADOW_CELL", "HUNT_LICH_PHYLACTERY", "FREE_THE_ENSLAVED"]
     },
     {
       "id": "Cleric",
@@ -138,7 +138,7 @@
       "food_bonus": 0.04,
       "faith_bonus": 1.1,
       "espionage_bonus": 0.0,
-      "quest_tags": ["LICH_HUNT", "RIFT_ASSAULT", "DUNGEON_DELVE"]
+      "quest_tags": ["HUNT_LICH_PHYLACTERY", "SEAL_ABYSSAL_RIFT", "FREE_THE_ENSLAVED", "NOBLE_RESCUE"]
     },
     {
       "id": "Druid",
@@ -152,7 +152,7 @@
       "food_bonus": 0.10,
       "faith_bonus": 0.4,
       "espionage_bonus": 0.15,
-      "quest_tags": ["APEX_HUNT", "RIFT_ASSAULT", "RUIN_EXCAVATION"]
+      "quest_tags": ["HUNT_THE_BEAST", "SEAL_ABYSSAL_RIFT", "PROTECT_TRADE_ROUTE", "RECOVER_LOST_KNOWLEDGE"]
     },
     {
       "id": "Bard",
@@ -166,7 +166,7 @@
       "food_bonus": 0.04,
       "faith_bonus": 0.2,
       "espionage_bonus": 0.30,
-      "quest_tags": ["SHADOW_RAID", "RUIN_EXCAVATION", "DUNGEON_DELVE"]
+      "quest_tags": ["NOBLE_RESCUE", "PURGE_SHADOW_CELL", "RECOVER_LOST_KNOWLEDGE", "PROTECT_TRADE_ROUTE"]
     }
   ]
 }

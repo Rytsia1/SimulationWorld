@@ -6,11 +6,17 @@ import math
 import random
 from typing import Callable
 
-from simworld.celestials import purify_tiles_around
+from simworld.celestials import liberate_infernal_vassal, purify_tiles_around
+from simworld.diplomacy import get_or_create_relation
 from simworld.dnd_classes import assign_dnd_class, get_class_spec
 from simworld.knowledge import TECH_CATALOG, recompute_settlement_derived_stats
 from simworld.lichdom import destroy_lich_permanently
 from simworld.models import AdventuringParty, Character, Settlement, World
+from simworld.quests import (
+    claim_best_quest_for_party,
+    complete_quest,
+    reopen_escalated_quest_after_tpk,
+)
 from simworld.races import get_race_spec
 from simworld.weave import is_in_dead_magic_zone, is_spellplague_active
 from simworld.worldgen import clamp, generate_house_name, spawn_character
@@ -131,106 +137,30 @@ def _pick_quest_for_party(
     party: AdventuringParty,
     members: list[Character],
     rng: random.Random,
+    emit: EmitFn | None = None,
 ) -> None:
     """
-    Assign a tiered quest:
-      - Tier 1-2 (Lv 1-10): Local Dungeon Delves & Apex Monster Hunts
-      - Tier 3-4 (Lv 11-20): World-Threat Quests (Lich Phylactery Hunts, Abyssal Rift Assaults,
-        Lost Tech Ruin Excavations, Shadow Cell Raids)
+    Claim a live World-Driven Quest from world.quests matching the party's Tier & proximity.
+    Falls back to exploring frontier ruins only if the world is completely at peace with zero open quests.
     """
     avg_lv = _party_avg_level(members)
     tier = _tier_for_level(avg_lv)
     party.quest_tier = tier
 
-    # Tier 3-4: World-Threat Quests!
-    if tier >= 3:
-        # 1. Hunt an active Undying Lich Lord's Phylactery
-        lich_towns = [
-            s
-            for s in world.living_settlements()
-            if s.ruler_id is not None
-            and (r := world.characters.get(s.ruler_id)) is not None
-            and r.alive
-            and r.is_lich
-        ]
-        if lich_towns and rng.random() < 0.45:
-            lt = rng.choice(lich_towns)
-            lr = world.characters[lt.ruler_id]
-            party.quest_type = "LICH_HUNT"
-            party.quest_label = f"Hunt Lich Lord {lr.name} in {lt.name}"
-            party.quest_target_id = lt.id
-            party.target_x = lt.x
-            party.target_y = lt.y
-            return
+    noop_emit: EmitFn = emit if emit is not None else (lambda *_a, **_k: None)
+    claimed = claim_best_quest_for_party(world, party, tier, rng, noop_emit)
+    if claimed is not None:
+        return
 
-        # 2. Assault an active Abyssal Rift
-        active_rifts = [r for r in world.abyssal_rifts.values() if r.active]
-        if active_rifts and rng.random() < 0.55:
-            rift = rng.choice(active_rifts)
-            party.quest_type = "RIFT_ASSAULT"
-            party.quest_label = f"Assault Abyssal Rift ({rift.x}, {rift.y})"
-            party.quest_target_id = rift.id
-            party.target_x = float(rift.x)
-            party.target_y = float(rift.y)
-            return
-
-        # 3. Excavate a civilization-wide lost technology from buried ruins
-        if world.lost_techs:
-            ruin_regions = [r for r in world.regions.values() if r.buried_techs & world.lost_techs]
-            if ruin_regions:
-                reg = rng.choice(ruin_regions)
-                party.quest_type = "RUIN_EXCAVATION"
-                party.quest_label = f"Recover Lost Lore in {reg.name}"
-                party.quest_target_id = reg.id
-                party.target_x = reg.x
-                party.target_y = reg.y
-                return
-
-        # 4. Dismantle a Cult of the Wyrm or Black Network Shadow Cell
-        dark_cells: list[tuple[str, Settlement]] = []
-        for oid in ("cult_of_the_wyrm", "black_network"):
-            order = world.shadow_orders.get(oid)
-            if order:
-                for sid in sorted(order.cell_settlement_ids):
-                    st = world.settlements.get(sid)
-                    if st and st.alive:
-                        dark_cells.append((oid, st))
-        if dark_cells and rng.random() < 0.55:
-            oid, st = rng.choice(dark_cells)
-            oname = world.shadow_orders[oid].short_label
-            party.quest_type = "SHADOW_RAID"
-            party.quest_label = f"Purge {oname} cell in {st.name}"
-            party.quest_target_id = f"{oid}:{st.id}"
-            party.target_x = st.x
-            party.target_y = st.y
-            return
-
-    # Tier 1-2 (and peaceful Tier 3-4 fallback): Apex Monster Hunts & Local Dungeon Delves
-    if world.eco_zones and rng.random() < 0.50:
-        hunts: list[tuple[float, str, str]] = []
-        for zid, zone in world.eco_zones.items():
-            for sp, val in zone.apex_populations.items():
-                if sp not in world.extinct_species and val >= 52.0:
-                    hunts.append((val, zid, sp))
-        if hunts:
-            hunts.sort(key=lambda item: item[0], reverse=True)
-            _, zid, sp = rng.choice(hunts[: min(6, len(hunts))])
-            zone = world.eco_zones[zid]
-            party.quest_type = "APEX_HUNT"
-            party.quest_label = f"Hunt {sp} in {zid.replace('_', ' ')}"
-            party.quest_target_id = f"{zid}:{sp}"
-            party.target_x = zone.center_x
-            party.target_y = zone.center_y
-            return
-
-    # Local Dungeon / Ancient Vault Delve
+    # Fallback when the continent has no open threats on the Quest Board
     home = world.settlements.get(party.home_settlement_id)
     hx = home.x if home else party.x
     hy = home.y if home else party.y
     tx = clamp(hx + rng.uniform(-14.0, 14.0), 2.0, world.map_width - 3.0)
     ty = clamp(hy + rng.uniform(-14.0, 14.0), 2.0, world.map_height - 3.0)
-    party.quest_type = "DUNGEON_DELVE"
-    party.quest_label = "Delve Ancient Vault" if tier >= 3 else "Clear Frontier Dungeon"
+    party.quest_id = None
+    party.quest_type = "EXPLORE_ANCIENT_RUINS"
+    party.quest_label = "Explore Uncharted Frontier Ruins"
     party.quest_target_id = None
     party.target_x = round(tx, 1)
     party.target_y = round(ty, 1)
@@ -314,7 +244,7 @@ def _try_form_party(
         founded_year=world.year,
         active=True,
     )
-    _pick_quest_for_party(world, party, members, rng)
+    _pick_quest_for_party(world, party, members, rng, emit)
     world.adventuring_parties[pid] = party
 
     roster_str = ", ".join(f"{m.name} ({m.race} {m.dnd_class})" for m in members)
@@ -362,12 +292,16 @@ def _resolve_party_quest(
     if has_bard:
         synergy += 0.12
     difficulty = {
-        "DUNGEON_DELVE": 0.24,
-        "APEX_HUNT": 0.30,
-        "RUIN_EXCAVATION": 0.42,
-        "SHADOW_RAID": 0.40,
-        "RIFT_ASSAULT": 0.56,
-        "LICH_HUNT": 0.62,
+        "EXPLORE_ANCIENT_RUINS": 0.24,
+        "PROTECT_TRADE_ROUTE": 0.28,
+        "HUNT_THE_BEAST": 0.30,
+        "NOBLE_RESCUE": 0.36,
+        "NOBLE_ASSASSINATION": 0.42,
+        "PURGE_SHADOW_CELL": 0.40,
+        "RECOVER_LOST_KNOWLEDGE": 0.42,
+        "FREE_THE_ENSLAVED": 0.50,
+        "SEAL_ABYSSAL_RIFT": 0.56,
+        "HUNT_LICH_PHYLACTERY": 0.62,
     }.get(qtype, 0.32)
 
     success_prob = clamp(0.46 + (avg_lv * 0.024) + synergy - difficulty, 0.18, 0.92)
@@ -375,7 +309,9 @@ def _resolve_party_quest(
     actor_ids = [m.id for m in members]
 
     if rng.random() < success_prob:
-        # VICTORY! Apply macro-world impact and level up surviving heroes
+        # VICTORY! Mark Quest COMPLETED on the board, apply macro-world impact, and level up heroes
+        complete_quest(world, party.quest_id)
+        party.quest_id = None
         party.quests_completed += 1
         lv_gain = 2 if tier <= 2 else (2 if rng.random() < 0.55 else 1)
         for m in members:
@@ -384,17 +320,17 @@ def _resolve_party_quest(
         reward_note = ""
         impact = 7 if tier <= 2 else 8
 
-        if qtype == "DUNGEON_DELVE":
+        if qtype == "EXPLORE_ANCIENT_RUINS":
             if home and home.alive:
                 relic_gain = 2 + tier
                 home.relics += relic_gain
                 home.food = min(max(400.0, home.population * 3.0), home.food + 120.0 * tier)
                 recompute_settlement_derived_stats(home)
-                reward_note = f"returning +{relic_gain} relics and supplies to {home.name}"
+                reward_note = f"returning +{relic_gain} ancient relics and supplies to {home.name}"
             else:
-                reward_note = "recovering ancient treasure"
+                reward_note = "recovering ancient relics"
 
-        elif qtype == "APEX_HUNT" and isinstance(party.quest_target_id, str) and ":" in party.quest_target_id:
+        elif qtype == "HUNT_THE_BEAST" and isinstance(party.quest_target_id, str) and ":" in party.quest_target_id:
             zid, sp = party.quest_target_id.split(":", 1)
             zone = world.eco_zones.get(zid)
             if zone and sp in zone.apex_populations and zone.apex_populations[sp] > 0.0:
@@ -404,7 +340,63 @@ def _resolve_party_quest(
             else:
                 reward_note = f"clearing {sp} hunting grounds"
 
-        elif qtype == "RUIN_EXCAVATION" and isinstance(party.quest_target_id, int):
+        elif qtype == "PROTECT_TRADE_ROUTE":
+            if isinstance(party.quest_target_id, str) and party.quest_target_id.startswith("zone:"):
+                zid = party.quest_target_id[5:]
+                zone = world.eco_zones.get(zid)
+                if zone:
+                    zone.trade_blocked_until = 0
+                reward_note = f"reopening maritime sea lanes across {zid.replace('_', ' ')}"
+            elif isinstance(party.quest_target_id, int):
+                st = world.settlements.get(party.quest_target_id)
+                if st and st.alive:
+                    st.food = min(max(400.0, st.population * 3.0), st.food + st.population * 0.35)
+                    zhent = world.shadow_orders.get("black_network")
+                    if zhent and st.id in zhent.cell_settlement_ids and rng.random() < 0.45:
+                        zhent.cell_settlement_ids.discard(st.id)
+                    reward_note = f"securing caravans and delivering trade supplies into {st.name}"
+                else:
+                    reward_note = "clearing highway raiders"
+            else:
+                reward_note = "guarding merchant convoys"
+
+        elif qtype == "NOBLE_RESCUE" and isinstance(party.quest_target_id, int):
+            w_obj = world.wars.get(party.quest_target_id)
+            if w_obj:
+                rel = get_or_create_relation(world, w_obj.attacker_faction_id, w_obj.defender_faction_id)
+                rel.grudge = round(max(0.0, rel.grudge - 15.0), 2)
+                rel.score = round(min(100.0, rel.score + 16.0), 2)
+                dfn = world.factions.get(w_obj.defender_faction_id)
+                reward_note = f"rescuing captive nobles of {dfn.name if dfn else 'the realm'} and easing war bitterness"
+            else:
+                reward_note = "escorting displaced nobles to safety"
+
+        elif qtype == "NOBLE_ASSASSINATION" and isinstance(party.quest_target_id, int):
+            w_obj = world.wars.get(party.quest_target_id)
+            atk = world.factions.get(w_obj.attacker_faction_id) if w_obj else None
+            target_ruler = world.characters.get(atk.ruler_id) if (atk and atk.ruler_id) else None
+            if target_ruler and target_ruler.alive and not target_ruler.is_lich:
+                impact = 8
+                kill_char_fn(target_ruler, f"assassinated during a noble contract by {party.name}")
+                reward_note = f"assassinating {target_ruler.name} of House {target_ruler.house} ({atk.name if atk else 'rival realm'})"
+            else:
+                reward_note = "crippling a rival warlord's command tent"
+
+        elif qtype == "FREE_THE_ENSLAVED" and isinstance(party.quest_target_id, int):
+            vfac = world.factions.get(party.quest_target_id)
+            if vfac and vfac.alive and vfac.has_infernal_pact:
+                if tier >= 3 and rng.random() < 0.55:
+                    impact = 9
+                    liberate_infernal_vassal(world, vfac, f"adventuring party {party.name}", emit, actor_ids)
+                    reward_note = f"shattering {vfac.name}'s Infernal Pact and freeing its captive souls"
+                else:
+                    for st in world.faction_settlements(vfac.id):
+                        st.faith_level = round(min(100.0, st.faith_level + 16.0), 1)
+                    reward_note = f"smuggling captive families out of {vfac.name}'s Infernal Soul Tax"
+            else:
+                reward_note = "freeing war captives"
+
+        elif qtype == "RECOVER_LOST_KNOWLEDGE" and isinstance(party.quest_target_id, int):
             reg = world.regions.get(party.quest_target_id)
             recovered_set = (reg.buried_techs & world.lost_techs) if reg else set()
             if recovered_set and home and home.alive:
@@ -427,7 +419,7 @@ def _resolve_party_quest(
             else:
                 reward_note = "mapping ancient buried vaults"
 
-        elif qtype == "RIFT_ASSAULT" and isinstance(party.quest_target_id, int):
+        elif qtype == "SEAL_ABYSSAL_RIFT" and isinstance(party.quest_target_id, int):
             rift = world.abyssal_rifts.get(party.quest_target_id)
             if rift and rift.active:
                 dmg = rng.uniform(220.0, 380.0) * (1.25 if (has_paladin or has_cleric) else 1.0)
@@ -454,7 +446,7 @@ def _resolve_party_quest(
             else:
                 reward_note = "cleansing lingering abyssal spawn"
 
-        elif qtype == "LICH_HUNT" and isinstance(party.quest_target_id, int):
+        elif qtype == "HUNT_LICH_PHYLACTERY" and isinstance(party.quest_target_id, int):
             lt = world.settlements.get(party.quest_target_id)
             lr = world.characters.get(lt.ruler_id) if (lt and lt.ruler_id) else None
             if lt and lt.alive and lr and lr.alive and lr.is_lich:
@@ -472,7 +464,7 @@ def _resolve_party_quest(
             else:
                 reward_note = "purging undead remnants"
 
-        elif qtype == "SHADOW_RAID" and isinstance(party.quest_target_id, str) and ":" in party.quest_target_id:
+        elif qtype == "PURGE_SHADOW_CELL" and isinstance(party.quest_target_id, str) and ":" in party.quest_target_id:
             oid, sid_str = party.quest_target_id.split(":", 1)
             sid = int(sid_str)
             order = world.shadow_orders.get(oid)
@@ -507,7 +499,7 @@ def _resolve_party_quest(
             _retire_legendary_party(world, party, members, rng, emit)
             return
 
-        _pick_quest_for_party(world, party, members, rng)
+        _pick_quest_for_party(world, party, members, rng, emit)
         return
 
     # FAILURE -> TPK Risk (halved by Cleric healing!) or single fallen hero
@@ -526,14 +518,17 @@ def _resolve_party_quest(
             actor_ids,
             None,
         )
+        reopen_escalated_quest_after_tpk(world, party.quest_id, party.name, emit)
         return
 
-    # Partial defeat: lose one hero and regroup on a safer quest
+    # Partial defeat: reopen quest for someone else or re-claim a safer quest after losing one hero
     fallen = rng.choice(members)
     kill_char_fn(fallen, f"slain during '{party.quest_label}'")
     survivors = [m for m in members if m.alive]
     party.member_ids = [m.id for m in survivors]
-    _pick_quest_for_party(world, party, survivors, rng)
+    reopen_escalated_quest_after_tpk(world, party.quest_id, party.name, emit)
+    party.quest_id = None
+    _pick_quest_for_party(world, party, survivors, rng, emit)
 
 
 def _retire_legendary_party(

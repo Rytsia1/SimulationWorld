@@ -3,6 +3,7 @@ import {
   extractHouseHint,
   mapRawEventTypeToCategory,
   type ActivePartyFrame,
+  type ActiveQuestFrame,
   type BiomeGridData,
   type DeadMagicZoneSite,
   type HistoryEvent,
@@ -55,6 +56,7 @@ interface RawJsonBundle {
     migrationYear?: boolean;
     migration_year?: boolean;
     activeParties?: ActivePartyFrame[];
+    activeQuests?: ActiveQuestFrame[];
     settlements?: Array<{
       id: number;
       name: string;
@@ -247,6 +249,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
     spellplagueActive: Boolean(sn.spellplagueActive ?? sn.spellplague_active ?? false),
     migrationYear: Boolean(sn.migrationYear ?? sn.migration_year ?? false),
     activeParties: Array.isArray(sn.activeParties) ? sn.activeParties : [],
+    activeQuests: Array.isArray(sn.activeQuests) ? sn.activeQuests : [],
     settlements: (sn.settlements ?? []).map((s) => ({
       id: s.id,
       name: s.name,

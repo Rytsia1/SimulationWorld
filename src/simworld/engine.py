@@ -40,6 +40,7 @@ from simworld.knowledge import (
     research_settlement_knowledge,
 )
 from simworld.lichdom import try_lichdom_ritual, update_lichdom_year
+from simworld.quests import generate_world_quests, serialize_active_quests
 from simworld.models import (
     Biome,
     Character,
@@ -279,6 +280,9 @@ class SimulationEngine:
             "quests_completed": sum(1 for e in self.events if e.event_type == "QUEST_COMPLETED"),
             "party_tpks": sum(1 for e in self.events if e.event_type == "PARTY_TPK"),
             "heroes_retired": sum(1 for e in self.events if e.event_type == "HERO_RETIRED"),
+            "quests_posted": len(self.world.quests),
+            "quests_escalated": sum(1 for e in self.events if e.event_type == "QUEST_ESCALATED"),
+            "quests_expired": sum(1 for q in self.world.quests.values() if q.status == "EXPIRED"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -314,6 +318,7 @@ class SimulationEngine:
                 spellplague_active=is_spellplague_active(self.world),
                 migration_year=migration_year,
                 active_parties=serialize_active_parties(self.world),
+                active_quests=serialize_active_quests(self.world),
             )
         )
         # Capture per-settlement states (active + recently razed within 80y so ruins fade naturally)
@@ -440,7 +445,8 @@ class SimulationEngine:
             recompute_stats_fn=recompute_settlement_derived_stats,
         )
 
-        # Phase 2.11: Micro-Scale Cross-Race Adventuring Parties (3-5 D&D Heroes, Tiers 1-4)
+        # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
+        generate_world_quests(self.world, self.rng, self._emit)
         update_adventuring_parties(
             world=self.world,
             rng=self.rng,
