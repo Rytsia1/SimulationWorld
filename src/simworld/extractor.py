@@ -52,8 +52,14 @@ def format_chronicle(
         "-" * 78,
     ])
     for ev in events:
+        cause_tag = (
+            f" [<- #{ev['cause_event_id']} {ev.get('cause_relation') or 'CAUSED_BY'}]"
+            if ev.get("cause_event_id")
+            else ""
+        )
         lines.append(
-            f"[Year {ev['year']:5d}] (Impact {ev['impact_score']:2d} | {ev['event_type']:<23}) {ev['summary']}"
+            f"[Year {ev['year']:5d}] (#{ev['id']:<5d} | Impact {ev['impact_score']:2d} | {ev['event_type']:<23}) "
+            f"{ev['summary']}{cause_tag}"
         )
     if not events:
         lines.append("No historical events matched the requested filter.")
@@ -997,4 +1003,189 @@ def format_cultures_report(db_path: str | Path, limit: int = 15) -> str:
             f"   Marriage/Funeral : {c['marriage_custom']} | {c['funeral_tradition']}\n"
             f"   Traditions       : {', '.join(c['cultural_traditions'])} | Lineage: {parents}"
         )
+    return "\n".join(lines)
+
+
+def _load_causal_events_index(db_path: str | Path) -> tuple[dict[int, dict[str, Any]], dict[int, list[int]]]:
+    """Load all events from SQLite and build O(N) by_id and children_by_id adjacency maps."""
+    events = load_events(db_path, min_impact=1, limit=None)
+    by_id: dict[int, dict[str, Any]] = {}
+    children: dict[int, list[int]] = {}
+    for ev in events:
+        eid = int(ev["id"])
+        by_id[eid] = ev
+        cid = ev.get("cause_event_id")
+        if cid is not None:
+            children.setdefault(int(cid), []).append(eid)
+    return by_id, children
+
+
+def extract_causal_chains(db_path: str | Path, top_n: int = 5) -> list[dict[str, Any]]:
+    """
+    Find the highest-narrative multi-step historical domino chains (ranked by cross-subsystem diversity,
+    chain depth, and combined impact score).
+    """
+    from simworld.causality import EVENT_SUBSYSTEM
+
+    by_id, children = _load_causal_events_index(db_path)
+    if not by_id:
+        return []
+
+    # Compute deepest representative path from each causal root via iterative/memoized DFS
+    memo_path: dict[int, list[int]] = {}
+    memo_size: dict[int, int] = {}
+
+    def best_path(eid: int) -> list[int]:
+        cached = memo_path.get(eid)
+        if cached is not None:
+            return cached
+        kids = children.get(eid, ())
+        if not kids:
+            res = [eid]
+            memo_path[eid] = res
+            memo_size[eid] = 1
+            return res
+        best_sub: list[int] = []
+        best_score = (-1, -1, -1)
+        total_desc = 1
+        for k in kids:
+            sub = best_path(k)
+            total_desc += memo_size.get(k, 1)
+            subs = {EVENT_SUBSYSTEM.get(by_id[x]["event_type"], "OTHER") for x in sub}
+            imp = sum(int(by_id[x]["impact_score"]) for x in sub)
+            sc = (len(subs), len(sub), imp)
+            if sc > best_score:
+                best_score = sc
+                best_sub = sub
+        res = [eid] + best_sub
+        memo_path[eid] = res
+        memo_size[eid] = total_desc
+        return res
+
+    roots = [eid for eid, ev in by_id.items() if ev.get("cause_event_id") is None and eid in children]
+    chains: list[dict[str, Any]] = []
+    for rid in roots:
+        path_ids = best_path(rid)
+        if len(path_ids) < 3:
+            continue
+        path_evs = [by_id[x] for x in path_ids]
+        subsystems = list(dict.fromkeys(EVENT_SUBSYSTEM.get(e["event_type"], "OTHER") for e in path_evs))
+        total_impact = sum(int(e["impact_score"]) for e in path_evs)
+        chains.append(
+            {
+                "root_id": rid,
+                "depth": len(path_ids),
+                "total_descendants": memo_size.get(rid, len(path_ids)),
+                "subsystems": subsystems,
+                "total_impact": total_impact,
+                "start_year": int(path_evs[0]["year"]),
+                "end_year": int(path_evs[-1]["year"]),
+                "path": path_evs,
+            }
+        )
+
+    chains.sort(
+        key=lambda c: (len(c["subsystems"]), c["depth"], c["total_impact"], c["total_descendants"]),
+        reverse=True,
+    )
+    return chains[:top_n]
+
+
+def trace_event_causality(db_path: str | Path, event_id: int) -> dict[str, Any] | None:
+    """Explain WHY event_id happened (root-to-event ancestor chain) and WHAT it triggered (descendant cascade)."""
+    by_id, children = _load_causal_events_index(db_path)
+    target = by_id.get(event_id)
+    if target is None:
+        return None
+
+    # Walk backward to root cause
+    ancestors: list[dict[str, Any]] = []
+    cur: dict[str, Any] | None = target
+    seen: set[int] = set()
+    while cur is not None and int(cur["id"]) not in seen:
+        seen.add(int(cur["id"]))
+        ancestors.append(cur)
+        cid = cur.get("cause_event_id")
+        cur = by_id.get(int(cid)) if cid is not None else None
+    ancestors.reverse()
+
+    # Collect downstream cascade up to depth 4 (capped at 24 descendants for clean output)
+    descendants: list[tuple[int, dict[str, Any]]] = []
+
+    def walk_down(eid: int, level: int) -> None:
+        if level > 4 or len(descendants) >= 24:
+            return
+        for k in children.get(eid, ()):
+            if len(descendants) >= 24:
+                return
+            descendants.append((level, by_id[k]))
+            walk_down(k, level + 1)
+
+    walk_down(event_id, 1)
+    return {
+        "target": target,
+        "ancestors": ancestors,
+        "descendants": descendants,
+    }
+
+
+def format_causes_report(db_path: str | Path, top_n: int = 5, event_id: int | None = None) -> str:
+    """Format either a single-event 'Why It Happened' trace or the Top Historical Domino Chains."""
+    meta = load_run_meta(db_path)
+    total_ev = int(meta.get("total_events", 0) or 1)
+    linked = int(meta.get("causal_links_total", 0))
+    pct = 100.0 * linked / max(1, total_ev)
+
+    if event_id is not None:
+        trace = trace_event_causality(db_path, event_id)
+        if trace is None:
+            return f"Event #{event_id} was not found in {db_path}."
+        lines: list[str] = [
+            f"=== CAUSAL EXPLANATION FOR EVENT #{event_id} (Seed {meta.get('seed')}) ===",
+            "Why it happened (Root Cause -> Consequence Chain):",
+        ]
+        for idx, ev in enumerate(trace["ancestors"], start=1):
+            rel = f" [{ev['cause_relation']}]" if ev.get("cause_relation") else " [ROOT CAUSE]"
+            marker = " <<< TARGET" if int(ev["id"]) == event_id else ""
+            lines.append(
+                f"  {idx}. [Year {int(ev['year']):5d}] #{int(ev['id'])} {ev['event_type']}{rel}{marker}\n"
+                f"     {ev['summary']}"
+            )
+        if trace["descendants"]:
+            lines.append("\nDownstream Consequences Triggered:")
+            for lvl, ev in trace["descendants"]:
+                indent = "  " * lvl
+                lines.append(
+                    f"{indent}-> [Year {int(ev['year']):5d}] #{int(ev['id'])} {ev['event_type']} "
+                    f"({ev.get('cause_relation') or 'CAUSED_BY'}): {ev['summary']}"
+                )
+        else:
+            lines.append("\nDownstream Consequences: None recorded.")
+        return "\n".join(lines)
+
+    chains = extract_causal_chains(db_path, top_n=top_n)
+    lines = [
+        f"=== HISTORICAL CAUSALITY & DOMINO CHAINS (Seed {meta.get('seed')}) ===",
+        (
+            f"Linked Events: {linked:,}/{total_ev:,} ({pct:.1f}%) | "
+            f"Causal Trees: {meta.get('causal_chains_count', 0):,} | "
+            f"Longest Chain: {meta.get('longest_causal_chain', 1)} steps"
+        ),
+    ]
+    if not chains:
+        lines.append("\nNo multi-step causal chains (>= 3 steps) recorded.")
+        return "\n".join(lines)
+
+    for idx, ch in enumerate(chains, start=1):
+        arc = " -> ".join(ch["subsystems"])
+        lines.append(
+            f"\n--- Domino Chain #{idx}: {ch['depth']} steps ({ch['total_descendants']} total events · "
+            f"Y{ch['start_year']:,}..Y{ch['end_year']:,}) | Arc: {arc} ---"
+        )
+        for step_i, ev in enumerate(ch["path"], start=1):
+            rel = f" <-- {ev['cause_relation']} #{ev['cause_event_id']}" if ev.get("cause_event_id") else " [ROOT CAUSE]"
+            lines.append(
+                f"  {step_i}. [Y{int(ev['year']):5d}] #{int(ev['id'])} {ev['event_type']}{rel}\n"
+                f"     {ev['summary']}"
+            )
     return "\n".join(lines)

@@ -22,6 +22,7 @@ from simworld.artifacts import (
     transfer_artifacts_on_succession,
     try_rediscover_buried_artifact,
 )
+from simworld.causality import CausalityTracker
 from simworld.celestials import initialize_settlement_faith, update_divine_balance
 from simworld.cultures import (
     celebrate_royal_funeral,
@@ -218,6 +219,7 @@ class SimulationEngine:
         self._expedition_cd: dict[int, int] = {}
         self._bond_cd: dict[int, int] = {}
         self._war_cd: dict[int, int] = {}
+        self._causality = CausalityTracker()
 
     def _emit(
         self,
@@ -226,17 +228,21 @@ class SimulationEngine:
         summary: str,
         actor_ids: list[int] | None = None,
         settlement_id: int | None = None,
-    ) -> None:
-        self.events.append(
-            EventLog(
-                year=self.world.year,
-                event_type=event_type,
-                impact_score=max(1, min(10, impact_score)),
-                actor_ids=actor_ids or [],
-                settlement_id=settlement_id,
-                summary=summary,
-            )
+        cause_event_id: int | None = None,
+        cause_relation: str | None = None,
+    ) -> EventLog:
+        ev = EventLog(
+            id=len(self.events) + 1,
+            year=self.world.year,
+            event_type=event_type,
+            impact_score=max(1, min(10, impact_score)),
+            actor_ids=actor_ids or [],
+            settlement_id=settlement_id,
+            summary=summary,
         )
+        self._causality.link_event(ev, explicit_cause_id=cause_event_id, explicit_relation=cause_relation)
+        self.events.append(ev)
+        return ev
 
     def run(self) -> SimulationResult:
         """Execute the full simulation up to config.years or early continent extinction."""
@@ -448,6 +454,9 @@ class SimulationEngine:
             "cultures_diverged": sum(1 for e in self.events if e.event_type == "CULTURE_DIVERGED"),
             "cultural_shifts": sum(1 for e in self.events if e.event_type == "CULTURE_SHIFTED"),
             "royal_funerals": sum(1 for e in self.events if e.event_type == "ROYAL_FUNERAL"),
+            "causal_links_total": self._causality.linked_count,
+            "causal_chains_count": len(self._causality.root_ids_with_children),
+            "longest_causal_chain": self._causality.max_chain_depth,
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),

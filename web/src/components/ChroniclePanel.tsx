@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { findLastEventIndexAtYear } from '../data/timelineIndex';
 import {
   ALL_EVENT_CATEGORIES,
@@ -46,6 +46,42 @@ export function ChroniclePanel({
   onSelectEvent,
   onResetFilters,
 }: ChroniclePanelProps) {
+  const [inspectedEventId, setInspectedEventId] = useState<number | null>(null);
+
+  const { eventById, childrenById } = useMemo(() => {
+    const byId = new Map<number, HistoryEvent>();
+    const kids = new Map<number, HistoryEvent[]>();
+    for (const ev of events) {
+      byId.set(ev.id, ev);
+      if (ev.causeEventId !== undefined && ev.causeEventId !== null) {
+        const arr = kids.get(ev.causeEventId);
+        if (arr) {
+          arr.push(ev);
+        } else {
+          kids.set(ev.causeEventId, [ev]);
+        }
+      }
+    }
+    return { eventById: byId, childrenById: kids };
+  }, [events]);
+
+  const activeChain = useMemo(() => {
+    if (inspectedEventId === null) return null;
+    const target = eventById.get(inspectedEventId);
+    if (!target) return null;
+    const ancestors: HistoryEvent[] = [];
+    const seen = new Set<number>();
+    let cur: HistoryEvent | undefined = target;
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      ancestors.push(cur);
+      cur = cur.causeEventId ? eventById.get(cur.causeEventId) : undefined;
+    }
+    ancestors.reverse();
+    const directChildren = (childrenById.get(target.id) ?? []).slice(0, 8);
+    return { target, ancestors, directChildren };
+  }, [inspectedEventId, eventById, childrenById]);
+
   const { visibleEvents, totalMatching } = useMemo(() => {
     const endIdx = findLastEventIndexAtYear(events, currentYear);
     if (endIdx < 0) return { visibleEvents: [] as HistoryEvent[], totalMatching: 0 };
@@ -173,6 +209,96 @@ export function ChroniclePanel({
         </div>
       </div>
 
+      {/* Interactive Causal Chain Explorer */}
+      {activeChain && (
+        <div
+          className="border-b p-3 text-xs"
+          style={{
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: 'var(--border-strong)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-atlas text-[11px] font-bold tracking-wide" style={{ color: 'var(--accent-gold)' }}>
+              CAUSAL CHAIN · EVENT #{activeChain.target.id}
+            </span>
+            <button
+              type="button"
+              onClick={() => setInspectedEventId(null)}
+              className="rounded border px-1.5 py-0.5 text-[10px] hover:underline"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+            >
+              Close
+            </button>
+          </div>
+          <div className="mt-2 max-h-56 space-y-1.5 overflow-y-auto pr-1">
+            {activeChain.ancestors.map((step, idx) => {
+              const isTarget = step.id === activeChain.target.id;
+              return (
+                <button
+                  key={step.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectEvent(step);
+                    setInspectedEventId(step.id);
+                  }}
+                  className="w-full rounded border px-2 py-1.5 text-left transition-colors hover:brightness-110"
+                  style={{
+                    borderColor: isTarget ? 'var(--accent-gold)' : 'var(--border-subtle)',
+                    backgroundColor: isTarget ? 'var(--bg-ground)' : 'transparent',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                    <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      {idx + 1}. Yr {step.year.toLocaleString()} · {step.eventType.replace(/_/g, ' ')}
+                    </span>
+                    <span style={{ color: isTarget ? 'var(--accent-gold)' : 'var(--text-secondary)' }}>
+                      {idx === 0 ? 'ROOT' : (step.causeRelation?.replace(/_/g, ' ') ?? 'CAUSED BY')}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    {step.summary}
+                  </p>
+                </button>
+              );
+            })}
+            {activeChain.directChildren.length > 0 && (
+              <div className="pt-1">
+                <div className="mb-1 text-[10px] font-semibold uppercase" style={{ color: 'var(--text-secondary)' }}>
+                  Triggered Consequences ({childrenById.get(activeChain.target.id)?.length ?? 0})
+                </div>
+                <div className="space-y-1 pl-2">
+                  {activeChain.directChildren.map((child) => (
+                    <button
+                      key={child.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectEvent(child);
+                        setInspectedEventId(child.id);
+                      }}
+                      className="w-full rounded border px-2 py-1 text-left transition-colors hover:brightness-110"
+                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'transparent' }}
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[10px]">
+                        <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                          → Yr {child.year.toLocaleString()} · {child.eventType.replace(/_/g, ' ')}
+                        </span>
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          {child.causeRelation?.replace(/_/g, ' ') ?? 'EFFECT'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-1 text-[10.5px]" style={{ color: 'var(--text-secondary)' }}>
+                        {child.summary}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Synchronized Event List */}
       <div className="atlas-scroll flex-1 overflow-y-auto p-3">
         {visibleEvents.length === 0 ? (
@@ -207,45 +333,83 @@ export function ChroniclePanel({
             {visibleEvents.map((ev) => {
               const catColor = getCategoryColor(ev.category, theme);
               const isRecent = Math.abs(ev.year - currentYear) <= 15;
+              const childCount = childrenById.get(ev.id)?.length ?? 0;
+              const hasCausality = Boolean(ev.causeEventId) || childCount > 0;
               return (
                 <li key={ev.id}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectEvent(ev)}
-                    className="w-full rounded border p-2.5 text-left transition-colors hover:brightness-110"
+                  <div
+                    className="w-full rounded border p-2.5 text-left transition-colors"
                     style={{
                       backgroundColor: isRecent ? 'var(--bg-elevated)' : 'transparent',
-                      borderColor: isRecent ? catColor : 'var(--border-subtle)',
+                      borderColor:
+                        inspectedEventId === ev.id
+                          ? 'var(--accent-gold)'
+                          : isRecent
+                            ? catColor
+                            : 'var(--border-subtle)',
                     }}
                   >
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <div className="flex items-center gap-2">
-                        <span className="font-atlas font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>
-                          Yr {ev.year.toLocaleString()}
-                        </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectEvent(ev)}
+                      className="w-full text-left hover:brightness-110"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <div className="flex items-center gap-2">
+                          <span className="font-atlas font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                            Yr {ev.year.toLocaleString()}
+                          </span>
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                            style={{
+                              color: catColor,
+                              backgroundColor: 'var(--bg-ground)',
+                            }}
+                          >
+                            {CATEGORY_LABELS[ev.category]}
+                          </span>
+                        </div>
                         <span
-                          className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                          className="font-semibold tabular-nums"
                           style={{
-                            color: catColor,
-                            backgroundColor: 'var(--bg-ground)',
+                            color: ev.impactScore >= 9 ? 'var(--accent-gold)' : 'var(--text-secondary)',
                           }}
                         >
-                          {CATEGORY_LABELS[ev.category]}
+                          Impact {ev.impactScore}
                         </span>
                       </div>
-                      <span
-                        className="font-semibold tabular-nums"
-                        style={{
-                          color: ev.impactScore >= 9 ? 'var(--accent-gold)' : 'var(--text-secondary)',
-                        }}
-                      >
-                        Impact {ev.impactScore}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed" style={{ color: 'var(--text-primary)' }}>
-                      {ev.summary}
-                    </p>
-                  </button>
+                      <p className="mt-1.5 text-xs leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+                        {ev.summary}
+                      </p>
+                    </button>
+                    {hasCausality && (
+                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 border-t pt-1.5 text-[10px]" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <div className="flex flex-wrap items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+                          {ev.causeEventId && (
+                            <span>
+                              ← {(ev.causeRelation ?? 'CAUSED_BY').replace(/_/g, ' ')} #{ev.causeEventId}
+                            </span>
+                          )}
+                          {childCount > 0 && (
+                            <span style={{ color: 'var(--accent-teal)' }}>
+                              → {childCount} consequence{childCount === 1 ? '' : 's'}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setInspectedEventId(inspectedEventId === ev.id ? null : ev.id)}
+                          className="rounded border px-1.5 py-0.5 text-[10px] font-semibold hover:underline"
+                          style={{
+                            borderColor: 'var(--accent-gold)',
+                            color: 'var(--accent-gold)',
+                          }}
+                        >
+                          {inspectedEventId === ev.id ? 'Hide Chain' : 'Trace Chain'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </li>
               );
             })}

@@ -157,6 +157,12 @@ interface RawJsonBundle {
     settlement_id?: number | null;
     settlementId?: number | null;
     summary: string;
+    cause_event_id?: number | null;
+    causeEventId?: number | null;
+    root_event_id?: number | null;
+    rootEventId?: number | null;
+    cause_relation?: string | null;
+    causeRelation?: string | null;
   }>;
 }
 
@@ -198,7 +204,7 @@ export function parseJsonOrJsonl(text: string, filename: string): SimulationData
     const rawType = String(obj.event_type ?? obj.eventType ?? 'DECISION');
     const summary = String(obj.summary ?? '');
     events.push({
-      id: i + 1,
+      id: obj.id !== undefined && obj.id !== null ? Number(obj.id) : i + 1,
       year: yr,
       eventType: rawType,
       category: mapRawEventTypeToCategory(rawType),
@@ -207,6 +213,24 @@ export function parseJsonOrJsonl(text: string, filename: string): SimulationData
       settlementId: obj.settlement_id !== undefined && obj.settlement_id !== null ? Number(obj.settlement_id) : null,
       houseHint: extractHouseHint(summary),
       summary,
+      causeEventId:
+        obj.cause_event_id !== undefined && obj.cause_event_id !== null
+          ? Number(obj.cause_event_id)
+          : obj.causeEventId !== undefined && obj.causeEventId !== null
+            ? Number(obj.causeEventId)
+            : null,
+      rootEventId:
+        obj.root_event_id !== undefined && obj.root_event_id !== null
+          ? Number(obj.root_event_id)
+          : obj.rootEventId !== undefined && obj.rootEventId !== null
+            ? Number(obj.rootEventId)
+            : null,
+      causeRelation:
+        typeof obj.cause_relation === 'string'
+          ? obj.cause_relation
+          : typeof obj.causeRelation === 'string'
+            ? obj.causeRelation
+            : null,
     });
   }
 
@@ -387,6 +411,9 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       settlementId: e.settlement_id ?? e.settlementId ?? null,
       houseHint: extractHouseHint(e.summary),
       summary: e.summary,
+      causeEventId: e.causeEventId ?? e.cause_event_id ?? null,
+      rootEventId: e.rootEventId ?? e.root_event_id ?? null,
+      causeRelation: e.causeRelation ?? e.cause_relation ?? null,
     };
   });
 

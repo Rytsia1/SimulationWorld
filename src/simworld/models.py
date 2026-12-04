@@ -676,7 +676,7 @@ class Settlement:
 
 @dataclass(slots=True)
 class EventLog:
-    """Structured historical event emitted by the simulation."""
+    """Structured historical event emitted by the simulation with causal lineage."""
 
     year: int
     event_type: str
@@ -684,6 +684,10 @@ class EventLog:
     actor_ids: list[int]
     settlement_id: int | None
     summary: str
+    id: int = 0
+    cause_event_id: int | None = None
+    root_event_id: int | None = None
+    cause_relation: str | None = None
 
 
 @dataclass(slots=True)

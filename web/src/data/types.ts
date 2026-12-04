@@ -428,6 +428,9 @@ export interface HistoryEvent {
   summary: string;
   x?: number;
   y?: number;
+  causeEventId?: number | null;
+  rootEventId?: number | null;
+  causeRelation?: string | null;
 }
 
 export interface HouseInfo {

@@ -379,7 +379,10 @@ CREATE TABLE IF NOT EXISTS events (
     impact_score INTEGER NOT NULL,
     actor_ids_json TEXT NOT NULL,
     settlement_id INTEGER,
-    summary TEXT NOT NULL
+    summary TEXT NOT NULL,
+    cause_event_id INTEGER,
+    root_event_id INTEGER,
+    cause_relation TEXT
 );
 
 CREATE TABLE IF NOT EXISTS snapshots (
@@ -1059,19 +1062,24 @@ def save_simulation(
             conn.executemany(
                 """
                 INSERT INTO events (
-                    year, event_type, impact_score, actor_ids_json, settlement_id, summary
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    id, year, event_type, impact_score, actor_ids_json, settlement_id,
+                    summary, cause_event_id, root_event_id, cause_relation
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
+                        e.id if e.id > 0 else idx,
                         e.year,
                         e.event_type,
                         e.impact_score,
                         json.dumps(e.actor_ids),
                         e.settlement_id,
                         e.summary,
+                        e.cause_event_id,
+                        e.root_event_id,
+                        e.cause_relation,
                     )
-                    for e in result.events
+                    for idx, e in enumerate(result.events, start=1)
                 ],
             )
 
@@ -1141,21 +1149,21 @@ def save_simulation(
         )
         exported_jsonl.parent.mkdir(parents=True, exist_ok=True)
         with exported_jsonl.open("w", encoding="utf-8") as fh:
-            for e in result.events:
-                fh.write(
-                    json.dumps(
-                        {
-                            "year": e.year,
-                            "event_type": e.event_type,
-                            "impact_score": e.impact_score,
-                            "actor_ids": e.actor_ids,
-                            "settlement_id": e.settlement_id,
-                            "summary": e.summary,
-                        },
-                        ensure_ascii=False,
-                    )
-                    + "\n"
-                )
+            for idx, e in enumerate(result.events, start=1):
+                rec: dict[str, Any] = {
+                    "id": e.id if e.id > 0 else idx,
+                    "year": e.year,
+                    "event_type": e.event_type,
+                    "impact_score": e.impact_score,
+                    "actor_ids": e.actor_ids,
+                    "settlement_id": e.settlement_id,
+                    "summary": e.summary,
+                }
+                if e.cause_event_id is not None:
+                    rec["cause_event_id"] = e.cause_event_id
+                    rec["root_event_id"] = e.root_event_id
+                    rec["cause_relation"] = e.cause_relation
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     return db_file, exported_jsonl
 
@@ -1201,6 +1209,9 @@ def load_events(
                 "actor_ids": json.loads(r["actor_ids_json"]),
                 "settlement_id": r["settlement_id"],
                 "summary": r["summary"],
+                "cause_event_id": r["cause_event_id"] if "cause_event_id" in r.keys() else None,
+                "root_event_id": r["root_event_id"] if "root_event_id" in r.keys() else None,
+                "cause_relation": r["cause_relation"] if "cause_relation" in r.keys() else None,
             }
             for r in rows
         ]
@@ -1765,14 +1776,24 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
         ],
         "events": [
             {
+                "id": e.id if e.id > 0 else idx,
                 "year": e.year,
                 "event_type": e.event_type,
                 "impact_score": e.impact_score,
                 "actor_ids": e.actor_ids,
                 "settlement_id": e.settlement_id,
                 "summary": e.summary,
+                **(
+                    {
+                        "causeEventId": e.cause_event_id,
+                        "rootEventId": e.root_event_id,
+                        "causeRelation": e.cause_relation,
+                    }
+                    if e.cause_event_id is not None
+                    else {}
+                ),
             }
-            for e in result.events
+            for idx, e in enumerate(result.events, start=1)
         ],
     }
     out.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")

@@ -2295,6 +2295,97 @@ class SimulationTests(unittest.TestCase):
             report = format_cultures_report(db_path, limit=10)
             self.assertIn("TRUE CULTURAL IDENTITIES", report)
 
+    def test_historical_causality_domino_chains_tracer_persistence_and_report(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        from simworld.extractor import (
+            extract_causal_chains,
+            format_causes_report,
+            format_chronicle,
+            trace_event_causality,
+        )
+        from simworld.storage import export_web_json, load_events, save_simulation
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        s1 = w.living_settlements()[0]
+        s2 = w.living_settlements()[1]
+
+        # Simulate the exact 7-step historical consequence domino chain!
+        w.year = 300
+        e1 = eng._emit("WAR_DECLARED", 8, "Two kingdoms began fighting over territorial claims.", [], s1.id)
+        w.year = 301
+        e2 = eng._emit("TRADE_ROUTE_DISRUPTED", 7, "Merchant caravans stopped crossing the disputed border.", [], s1.id)
+        w.year = 302
+        e3 = eng._emit("TRADE_SUPPLY_SHOCK", 7, "Iron and food shortages struck nearby settlements.", [], s1.id)
+        w.year = 303
+        e4 = eng._emit("REFUGEE_EXODUS", 7, "Refugees fled economic hardship toward neighboring cities.", [], s2.id)
+        w.year = 304
+        e5 = eng._emit("GUILD_LEVERAGE", 8, "The Merchant Guild offered escort protection for political concessions.", [], s1.id)
+        w.year = 305
+        e6 = eng._emit("QUEST_POSTED", 6, "Quest posted to clear raiders and reopen the trade lane.", [], s1.id)
+        w.year = 306
+        e7 = eng._emit("QUEST_COMPLETED", 7, "An adventuring party cleared the threat along the road.", [], s1.id)
+        w.year = 306
+        e8 = eng._emit("TRADE_ROUTE_RESTORED", 7, "Trade reopened as the Merchant Guild cemented regional power.", [], s1.id)
+
+        # Verify causal pointers & shared root across all 8 steps!
+        self.assertIsNone(e1.cause_event_id)
+        self.assertEqual(e2.cause_event_id, e1.id)
+        self.assertEqual(e3.cause_event_id, e2.id)
+        self.assertEqual(e4.cause_event_id, e3.id)
+        self.assertEqual(e5.cause_event_id, e3.id)
+        self.assertEqual(e6.cause_event_id, e3.id)
+        self.assertEqual(e7.cause_event_id, e6.id)
+        self.assertEqual(e8.cause_event_id, e7.id)
+        for ev in (e2, e3, e4, e5, e6, e7, e8):
+            self.assertEqual(ev.root_event_id, e1.id)
+            self.assertIsNotNone(ev.cause_relation)
+
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "causality_test.db"
+            jsonl_path = Path(td) / "causality_events.jsonl"
+            web_path = Path(td) / "causality_web.json"
+            save_simulation(res, db_path, export_jsonl=True, jsonl_path=jsonl_path)
+            export_web_json(res, web_path)
+
+            # 1. SQLite load_events preserves id, cause_event_id, root_event_id, cause_relation
+            rows = load_events(db_path, min_impact=1, limit=None)
+            row_e8 = next(r for r in rows if r["id"] == e8.id)
+            self.assertEqual(row_e8["cause_event_id"], e7.id)
+            self.assertEqual(row_e8["root_event_id"], e1.id)
+            self.assertEqual(row_e8["cause_relation"], "REOPENED_BY")
+
+            # 2. JSONL and Web JSON carry causal metadata
+            jsonl_lines = [json.loads(ln) for ln in jsonl_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertTrue(any(j.get("cause_event_id") == e7.id for j in jsonl_lines))
+            web_data = json.loads(web_path.read_text(encoding="utf-8"))
+            self.assertTrue(any(ev.get("causeEventId") == e7.id for ev in web_data["events"]))
+
+            # 3. Story Extractor: Top Domino Chains & Single-Event "Why It Happened" Tracer
+            chains = extract_causal_chains(db_path, top_n=5)
+            self.assertGreaterEqual(len(chains), 1)
+            top_chain = next(c for c in chains if c["root_id"] == e1.id)
+            self.assertGreaterEqual(top_chain["depth"], 5)
+            self.assertGreaterEqual(len(top_chain["subsystems"]), 3)
+
+            trace = trace_event_causality(db_path, e8.id)
+            self.assertIsNotNone(trace)
+            assert trace is not None
+            anc_ids = [int(a["id"]) for a in trace["ancestors"]]
+            self.assertEqual(anc_ids[0], e1.id)
+            self.assertEqual(anc_ids[-1], e8.id)
+
+            # 4. Reports render cleanly
+            report_top = format_causes_report(db_path, top_n=3)
+            self.assertIn("HISTORICAL CAUSALITY & DOMINO CHAINS", report_top)
+            report_ev = format_causes_report(db_path, event_id=e8.id)
+            self.assertIn(f"CAUSAL EXPLANATION FOR EVENT #{e8.id}", report_ev)
+            chron = format_chronicle(db_path, min_impact=7, limit=50)
+            self.assertIn(f"<- #{e7.id}", chron)
+
 
 if __name__ == "__main__":
     unittest.main()

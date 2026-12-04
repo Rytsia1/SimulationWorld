@@ -11,6 +11,7 @@ from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.extractor import (
     format_ages_report,
     format_ancients_report,
+    format_causes_report,
     format_chronicle,
     format_cultures_report,
     format_festivals_report,
@@ -145,6 +146,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_cul = sub.add_parser("cultures", help="Inspect True Cultural Identities, Languages, Legal Systems & Hybridizations.")
     p_cul.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_cul.add_argument("--limit", type=int, default=15, help="Max cultures to print (default: 15; 0=all)")
+
+    # 16. causes
+    p_cau = sub.add_parser("causes", help="Inspect Historical Causality domino chains or explain why Event #N happened.")
+    p_cau.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_cau.add_argument("--top", type=int, default=5, help="Top multi-step domino chains to print (default: 5)")
+    p_cau.add_argument("--event-id", type=int, default=None, help="Explain why a specific Event #ID happened & its cascade")
 
     return parser
 
@@ -289,6 +296,13 @@ def main(argv: list[str] | None = None) -> int:
             f"  Cultures -> Living/Total: {st.get('cultures_living', 0)}/{st.get('cultures_total', 0)} | "
             f"Hybridized: {st.get('cultures_hybridized', 0)} | Diverged: {st.get('cultures_diverged', 0)} | "
             f"Reforms: {st.get('cultural_shifts', 0)} | Royal Funerals: {st.get('royal_funerals', 0)}"
+        )
+        total_ev = max(1, int(st.get("total_events", 1)))
+        linked_ev = int(st.get("causal_links_total", 0))
+        print(
+            f"  Causality -> Linked Events: {linked_ev:,}/{total_ev:,} ({100.0 * linked_ev / total_ev:.1f}%) | "
+            f"Causal Trees: {st.get('causal_chains_count', 0):,} | "
+            f"Longest Domino Chain: {st.get('longest_causal_chain', 1)} steps"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
@@ -435,6 +449,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "cultures":
         print(format_cultures_report(args.db, limit=args.limit))
+        return 0
+
+    if args.command == "causes":
+        print(format_causes_report(args.db, top_n=args.top, event_id=args.event_id))
         return 0
 
     return 1
