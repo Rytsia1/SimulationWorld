@@ -136,6 +136,12 @@ def main(argv: list[str] | None = None) -> int:
             f"Lands Purified: {st.get('lands_purified', 0)} | "
             f"Holy Wars: {st.get('holy_wars', 0)}"
         )
+        print(
+            f"  The Weave -> Final Stability: {st.get('final_weave_stability', 100.0)}/100 | "
+            f"Spellplagues: {st.get('spellplagues', 0)} | "
+            f"Dead Magic Zones: {st.get('dead_magic_zones', 0)} | "
+            f"Arcane Golden Ages: {st.get('forbidden_rituals_succeeded', 0)}"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:

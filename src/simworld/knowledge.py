@@ -35,7 +35,22 @@ TECH_CATALOG: dict[str, TechSpec] = {
     "alchemical_fire": TechSpec("alchemical_fire", "Alchemical Fire", 3, 0.85, ("archival_ink",), "+20% city defense & battle lethality"),
     "wyrm_lore": TechSpec("wyrm_lore", "Ancient Wyrm Lore", 3, 0.95, ("dragon_calendar", "archival_ink"), "+45% Dragonbond ritual success chance"),
     "runic_metallurgy": TechSpec("runic_metallurgy", "Runic Metallurgy", 4, 1.00, ("ironworking", "wyrm_lore"), "+25% military strength & +2.2 defense"),
+    "mythallar_core": TechSpec("mythallar_core", "Mythallar Arcane Core", 4, 1.10, ("alchemical_fire", "wyrm_lore"), "High-magic floating city core: booms while The Weave holds, collapses in Spellplague"),
+    "netherese_arcana": TechSpec("netherese_arcana", "Netherese High Arcana", 5, 1.20, ("mythallar_core", "runic_metallurgy"), "Apex forbidden magic enabling Ascension Rituals (Karsus's Folly risk)"),
 }
+
+ARCANE_TECH_IDS: frozenset[str] = frozenset({
+    "alchemical_fire",
+    "wyrm_lore",
+    "runic_metallurgy",
+    "mythallar_core",
+    "netherese_arcana",
+})
+
+APEX_ARCANE_TECH_IDS: frozenset[str] = frozenset({
+    "mythallar_core",
+    "netherese_arcana",
+})
 
 TECH_IDS_ORDERED: tuple[str, ...] = tuple(TECH_CATALOG.keys())
 
@@ -70,7 +85,8 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
     if spec.has_trait("forest_defense") and s.biome == Biome.FOREST:
         race_def += 2.5
     biome_base_def = BIOME_PROFILES.get(s.biome, BIOME_PROFILES[Biome.PLAINS]).base_defense
-    s.defense_level = round(min(10.0, biome_base_def + s.fortification * 4.5 + tech_def + race_def + s.eco_defense_bonus), 2)
+    raw_def = biome_base_def + s.fortification * 4.5 + tech_def + race_def + s.eco_defense_bonus + s.weave_defense_delta
+    s.defense_level = round(max(0.5, min(10.0, raw_def)), 2)
 
 
 def research_settlement_knowledge(
@@ -115,10 +131,17 @@ def research_settlement_knowledge(
             )
 
     # 2. Candidate technologies whose prerequisites are satisfied
+    # Block arcane tech research during a global Spellplague or inside a Dead Magic Zone
+    magic_blocked = (world.year <= world.spellplague_until) or any(
+        dmz.active and ((s.x - dmz.x) ** 2 + (s.y - dmz.y) ** 2 <= dmz.radius * dmz.radius)
+        for dmz in world.dead_magic_zones.values()
+    )
     candidates = [
         tid
         for tid in TECH_IDS_ORDERED
-        if tid not in s.known_techs and all(pr in s.known_techs for pr in TECH_CATALOG[tid].prereqs)
+        if tid not in s.known_techs
+        and not (magic_blocked and tid in ARCANE_TECH_IDS)
+        and all(pr in s.known_techs for pr in TECH_CATALOG[tid].prereqs)
     ]
     if not candidates:
         return

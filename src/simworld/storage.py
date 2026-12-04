@@ -665,6 +665,18 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 }
                 for r in world.abyssal_rifts.values()
             ],
+            "deadMagicZones": [
+                {
+                    "id": d.id,
+                    "x": d.x,
+                    "y": d.y,
+                    "radius": d.radius,
+                    "createdYear": d.created_year,
+                    "expiresYear": d.expires_year,
+                    "originName": d.origin_name,
+                }
+                for d in world.dead_magic_zones.values()
+            ],
             "stats": result.stats,
         },
         "regions": [
@@ -686,6 +698,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "avgTechLevel": sn.avg_tech_level,
                 "dragonbondHouses": sn.dragonbond_houses,
                 "dragonPopulation": sn.dragon_population,
+                "weaveStability": sn.weave_stability,
+                "spellplagueActive": sn.spellplague_active,
                 "migrationYear": sn.migration_year,
                 "settlements": by_year.get(sn.year, []),
             }

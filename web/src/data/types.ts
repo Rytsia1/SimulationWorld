@@ -30,6 +30,16 @@ export interface RiftSite {
   closedYear: number | null;
 }
 
+export interface DeadMagicZoneSite {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  createdYear: number;
+  expiresYear: number;
+  originName: string;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -41,6 +51,7 @@ export interface WorldMetadata {
   everBondedHouses: string[];
   biomeGrid?: BiomeGridData | null;
   rifts?: RiftSite[];
+  deadMagicZones?: DeadMagicZoneSite[];
 }
 
 export interface RegionSite {
@@ -79,6 +90,8 @@ export interface SnapshotFrame {
   avgTechLevel: number;
   dragonbondHouses: number;
   dragonPopulation: number;
+  weaveStability?: number;
+  spellplagueActive?: boolean;
   migrationYear: boolean;
   settlements: SettlementFrame[];
 }
@@ -147,7 +160,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'APEX_RAMPAGE' ||
     upper === 'TRADE_ROUTE_BLOCKED' ||
     upper === 'CORPSE_BOMB_OUTBREAK' ||
-    upper === 'SPECIES_EXTINCT'
+    upper === 'SPECIES_EXTINCT' ||
+    upper === 'SPELLPLAGUE_TRIGGERED' ||
+    upper === 'DEAD_MAGIC_ZONE_FORMED'
   ) {
     return 'CATASTROPHE';
   }
@@ -179,7 +194,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'DIVINE_CHOSEN_ANOINTED' ||
     upper === 'CELESTIAL_HOST_DESCENDED' ||
     upper === 'CELESTIAL_HOST_ASCENDED' ||
-    upper === 'LAND_PURIFIED'
+    upper === 'LAND_PURIFIED' ||
+    upper === 'FORBIDDEN_RITUAL_SUCCEEDED' ||
+    upper === 'SPELLPLAGUE_ENDED' ||
+    upper === 'DEAD_MAGIC_ZONE_HEALED'
   ) {
     return 'DISCOVERY';
   }

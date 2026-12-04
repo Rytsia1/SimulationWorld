@@ -54,6 +54,12 @@ from simworld.races import (
     step_emergent_races_decadal,
 )
 from simworld.warfare import declare_war, step_war_declarations, step_war_resolution
+from simworld.weave import (
+    get_weave_settlement_modifiers,
+    is_in_dead_magic_zone,
+    is_spellplague_active,
+    update_weave_year,
+)
 from simworld.worldgen import (
     clamp,
     create_initial_world,
@@ -238,6 +244,10 @@ class SimulationEngine:
             "celestial_descents": sum(1 for e in self.events if e.event_type == "CELESTIAL_HOST_DESCENDED"),
             "lands_purified": sum(1 for e in self.events if e.event_type == "LAND_PURIFIED"),
             "holy_wars": sum(1 for e in self.events if e.event_type == "HOLY_WAR_DECLARED"),
+            "spellplagues": self.world.spellplague_count,
+            "dead_magic_zones": len(self.world.dead_magic_zones),
+            "forbidden_rituals_succeeded": sum(1 for e in self.events if e.event_type == "FORBIDDEN_RITUAL_SUCCEEDED"),
+            "final_weave_stability": round(self.world.weave_stability, 1),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -269,6 +279,8 @@ class SimulationEngine:
                 total_food=total_food,
                 dragon_population=self.world.dragon_population,
                 active_rifts=sum(1 for r in self.world.abyssal_rifts.values() if r.active),
+                weave_stability=round(self.world.weave_stability, 1),
+                spellplague_active=is_spellplague_active(self.world),
                 migration_year=migration_year,
             )
         )
@@ -357,6 +369,17 @@ class SimulationEngine:
             spawn_char_fn=self._spawn_and_register_char,
             create_faction_fn=create_faction_for_settlement,
             max_active_settlements=self.config.max_active_settlements,
+        )
+        if self._check_continent_extinction():
+            return migration_year
+
+        # Phase 2.8: The Weave Fluctuation, Forbidden Rituals (Karsus's Folly), Spellplague & Dead Magic Zones
+        update_weave_year(
+            world=self.world,
+            rng=self.rng,
+            emit=self._emit,
+            kill_char_fn=self._kill_character,
+            destroy_settlement_fn=self._destroy_settlement,
         )
         if self._check_continent_extinction():
             return migration_year
@@ -494,6 +517,7 @@ class SimulationEngine:
             trade_bonus = 0.06 if spec.has_trait("trade_bonus") else 0.0
             coastal_trade = 0.0 if trade_blocked else (0.07 if (s.biome == Biome.COASTAL and spec.has_trait("coastal_trade")) else 0.0)
             eco_food_bonus = get_settlement_eco_food_bonus(self.world, s, eco_zone)
+            weave_food_mod, weave_cap_mult, _ = get_weave_settlement_modifiers(self.world, s)
 
             # Habitat Fitness from 60x60 WorldMap links race/sub-race synergy directly to terrain!
             tile = self.world.world_map.tile_at(s.x, s.y) if self.world.world_map is not None else None
@@ -527,6 +551,7 @@ class SimulationEngine:
                 + trade_bonus
                 + coastal_trade
                 + eco_food_bonus
+                + weave_food_mod
             ) * eff_harvest * self.rng.uniform(0.90, 1.10)
 
             produced = s.population * yield_per_capita
@@ -538,8 +563,11 @@ class SimulationEngine:
             if s.food > max_food:
                 s.food = max_food
 
-            # Carrying capacity scales with biome, Habitat Fitness & arcane tech
-            cap = int(region.carrying_capacity * (0.80 + 0.25 * fitness) * (1.0 + 0.30 * s.tech_level))
+            # Carrying capacity scales with biome, Habitat Fitness, arcane tech & The Weave
+            cap = max(
+                180,
+                int(region.carrying_capacity * (0.80 + 0.25 * fitness) * (1.0 + 0.30 * s.tech_level) * weave_cap_mult),
+            )
             food_ratio = s.food / max(s.population, 1)
 
             if food_ratio >= 0.45:
@@ -665,7 +693,9 @@ class SimulationEngine:
         for s in targets:
             migration_hit_factions.add(s.faction_id)
             ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
-            if self.world.settlement_is_dragon_shielded(s) and ruler:
+            magic_disrupted = is_spellplague_active(self.world) or is_in_dead_magic_zone(self.world, s.x, s.y)
+            ward_holds = (not magic_disrupted) or (self.rng.random() >= 0.50)
+            if self.world.settlement_is_dragon_shielded(s) and ruler and ward_holds:
                 warded += 1
                 s.tech_level = round(min(10.0, s.tech_level + 0.05), 3)
                 self._emit(

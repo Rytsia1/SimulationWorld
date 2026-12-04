@@ -132,6 +132,20 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class DeadMagicZone:
+    """Localized arcane void scarred onto the 60x60 map by a Spellplague / Forbidden Ritual backlash."""
+
+    id: int
+    x: float
+    y: float
+    radius: float
+    created_year: int
+    expires_year: int
+    origin_name: str
+    active: bool = True
+
+
+@dataclass(slots=True)
 class CelestialHost:
     """Temporary non-expanding Tier-2 Celestial Host (Solars, Planetars, Devas) combating fiendish corruption."""
 
@@ -260,6 +274,9 @@ class Settlement:
     zealotry: float = 0.0
     celestial_saved_year: int | None = None
     chosen_bloodline_gens: int = 0
+    magic_dependency: float = 0.0
+    arcane_golden_age_until: int = 0
+    weave_defense_delta: float = 0.0
     relics: int = 0
     allies: set[int] = field(default_factory=set)
     rivals: set[int] = field(default_factory=set)
@@ -290,6 +307,8 @@ class YearlySnapshot:
     total_food: float
     dragon_population: int = 35
     active_rifts: int = 0
+    weave_stability: float = 100.0
+    spellplague_active: bool = False
     migration_year: bool = False
 
 
@@ -339,6 +358,10 @@ class World:
     fiend_threat: float = 0.0
     celestial_cooldown_until: int = 0
     celestial_hosts: dict[int, CelestialHost] = field(default_factory=dict)
+    weave_stability: float = 100.0
+    spellplague_until: int = 0
+    spellplague_count: int = 0
+    dead_magic_zones: dict[int, DeadMagicZone] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -365,6 +388,7 @@ class World:
     next_rift_id: int = 1
     next_pact_id: int = 1
     next_host_id: int = 1
+    next_dmz_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -429,3 +453,8 @@ class World:
         hid = self.next_host_id
         self.next_host_id += 1
         return hid
+
+    def allocate_dmz_id(self) -> int:
+        did = self.next_dmz_id
+        self.next_dmz_id += 1
+        return did

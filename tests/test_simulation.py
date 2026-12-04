@@ -617,6 +617,100 @@ class SimulationTests(unittest.TestCase):
                 break
         self.assertIn("aasimar", w.emerged_races)
 
+    def test_weave_fluctuation_forbidden_ritual_spellplague_and_dead_magic_zone(self) -> None:
+        import random
+        from simworld.knowledge import TECH_CATALOG, research_settlement_knowledge
+        from simworld.weave import (
+            attempt_forbidden_ritual,
+            compute_magic_dependency,
+            get_weave_settlement_modifiers,
+            is_in_dead_magic_zone,
+            is_spellplague_active,
+            trigger_spellplague,
+            update_weave_year,
+        )
+
+        # 1. Verify apex arcane techs & stark contrast between high-magic vs mundane cities
+        self.assertIn("mythallar_core", TECH_CATALOG)
+        self.assertIn("netherese_arcana", TECH_CATALOG)
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 300
+        s_arcane = w.settlements[1]
+        s_mundane = w.settlements[2]
+        s_arcane.known_techs.update({"alchemical_fire", "wyrm_lore", "runic_metallurgy", "mythallar_core", "netherese_arcana"})
+        s_arcane.relics = 8
+        s_arcane.archive_level = 2
+        s_mundane.known_techs = {"crop_rotation", "ironworking", "gunpowder", "stone_vaults"}
+        s_mundane.relics = 0
+        s_mundane.archive_level = 0
+        s_mundane.subrace_id = "mountain_dwarf"
+
+        dep_arc = compute_magic_dependency(s_arcane)
+        dep_mun = compute_magic_dependency(s_mundane)
+        self.assertGreaterEqual(dep_arc, 0.80)
+        self.assertLessEqual(dep_mun, 0.05)
+
+        # Stable Weave boosts arcane city
+        f_arc_ok, cap_arc_ok, def_arc_ok = get_weave_settlement_modifiers(w, s_arcane)
+        self.assertGreater(f_arc_ok, 0.10)
+        self.assertGreater(cap_arc_ok, 1.20)
+        self.assertGreater(def_arc_ok, 1.0)
+
+        # 2. Trigger Spellplague (Karsus's Folly) -> arcane city crashes, mundane city insulated, DMZ formed
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+        caster = w.characters[s_arcane.ruler_id]
+        s_arcane.population = 800
+        dmz = trigger_spellplague(
+            w, s_arcane, caster, "Karsus's Ascension Ritual", random.Random(7), emit, eng._kill_character, eng._destroy_settlement
+        )
+        self.assertTrue(is_spellplague_active(w))
+        self.assertEqual(w.weave_stability, 5.0)
+        self.assertTrue(is_in_dead_magic_zone(w, s_arcane.x, s_arcane.y))
+        self.assertFalse(caster.alive)
+        self.assertIn("SPELLPLAGUE_TRIGGERED", [t for t, _, _ in ev_out])
+        self.assertIn("DEAD_MAGIC_ZONE_FORMED", [t for t, _, _ in ev_out])
+        self.assertIn("netherese_arcana", w.lost_techs)
+        self.assertIn("mythallar_core", w.lost_techs)
+
+        # Arcane blackout hits magic-dependent city hard while mundane fortress is untouched
+        s_arcane.magic_dependency = 0.85
+        f_arc_bad, cap_arc_bad, def_arc_bad = get_weave_settlement_modifiers(w, s_arcane)
+        f_mun_bad, cap_mun_bad, def_mun_bad = get_weave_settlement_modifiers(w, s_mundane)
+        self.assertLess(f_arc_bad, -0.35)
+        self.assertLess(cap_arc_bad, 0.65)
+        self.assertLess(def_arc_bad, -1.5)
+        self.assertEqual((f_mun_bad, cap_mun_bad, def_mun_bad), (0.0, 1.0, 0.0))
+
+        # Dead Magic Zone heals after expiration
+        w.year = dmz.expires_year
+        update_weave_year(w, random.Random(1), emit, eng._kill_character, eng._destroy_settlement)
+        self.assertFalse(dmz.active)
+        self.assertIn("DEAD_MAGIC_ZONE_HEALED", [t for t, _, _ in ev_out])
+
+        # 3. High-risk / High-reward Forbidden Ritual success drains -25 Weave Stability & grants Arcane Golden Age
+        w.spellplague_until = 0
+        w.weave_stability = 100.0
+        s_test = w.settlements[2]
+        r_test = w.characters[s_test.ruler_id]
+        r_test.alive = True
+        succeeded = False
+        for try_seed in range(30):
+            w.weave_stability = 100.0
+            w.spellplague_until = 0
+            outcome = attempt_forbidden_ritual(
+                w, s_test, r_test, random.Random(try_seed), emit, eng._kill_character, eng._destroy_settlement
+            )
+            if outcome == "SUCCEEDED":
+                succeeded = True
+                break
+        self.assertTrue(succeeded)
+        self.assertEqual(w.weave_stability, 75.0)
+        self.assertGreater(s_test.arcane_golden_age_until, w.year)
+        self.assertIn("FORBIDDEN_RITUAL_SUCCEEDED", [t for t, _, _ in ev_out])
+
 
 if __name__ == "__main__":
     unittest.main()

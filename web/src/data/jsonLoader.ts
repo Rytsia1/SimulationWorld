@@ -3,6 +3,7 @@ import {
   extractHouseHint,
   mapRawEventTypeToCategory,
   type BiomeGridData,
+  type DeadMagicZoneSite,
   type HistoryEvent,
   type RegionSite,
   type RiftSite,
@@ -23,6 +24,7 @@ interface RawJsonBundle {
     everBondedHouses?: string[];
     biomeGrid?: BiomeGridData | null;
     rifts?: RiftSite[];
+    deadMagicZones?: DeadMagicZoneSite[];
   };
   regions?: Array<{
     id: number;
@@ -45,6 +47,10 @@ interface RawJsonBundle {
     dragonbond_houses?: number;
     dragonPopulation?: number;
     dragon_population?: number;
+    weaveStability?: number;
+    weave_stability?: number;
+    spellplagueActive?: boolean;
+    spellplague_active?: boolean;
     migrationYear?: boolean;
     migration_year?: boolean;
     settlements?: Array<{
@@ -230,6 +236,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
     avgTechLevel: sn.avgTechLevel ?? sn.avg_tech_level ?? 1.0,
     dragonbondHouses: sn.dragonbondHouses ?? sn.dragonbond_houses ?? 0,
     dragonPopulation: sn.dragonPopulation ?? sn.dragon_population ?? 35,
+    weaveStability: sn.weaveStability ?? sn.weave_stability ?? 100,
+    spellplagueActive: Boolean(sn.spellplagueActive ?? sn.spellplague_active ?? false),
     migrationYear: Boolean(sn.migrationYear ?? sn.migration_year ?? false),
     settlements: (sn.settlements ?? []).map((s) => ({
       id: s.id,
@@ -287,6 +295,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       everBondedHouses: meta.everBondedHouses ?? [],
       biomeGrid: meta.biomeGrid ?? null,
       rifts: meta.rifts ?? [],
+      deadMagicZones: meta.deadMagicZones ?? [],
     },
     regions,
     snapshots,

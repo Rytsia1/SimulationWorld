@@ -403,6 +403,69 @@ export function WorldMapCanvas({
         ctx.restore();
       }
 
+      // 5.6 Render active Dead Magic Zones & global Spellplague blue-fire aura
+      for (const dmz of ds.metadata.deadMagicZones ?? []) {
+        if (yr < dmz.createdYear || yr >= dmz.expiresYear) continue;
+        const dx = wx(dmz.x);
+        const dy = wy(dmz.y);
+        const rad = dmz.radius * scale;
+        const pulse = reducedMotion ? 1.0 : 0.94 + 0.06 * Math.sin(now * 0.004 + dmz.id);
+        ctx.save();
+        const grad = ctx.createRadialGradient(dx, dy, 3, dx, dy, rad * pulse);
+        grad.addColorStop(0, isDark ? 'rgba(56, 189, 248, 0.28)' : 'rgba(14, 116, 144, 0.22)');
+        grad.addColorStop(0.65, isDark ? 'rgba(30, 58, 138, 0.16)' : 'rgba(30, 64, 175, 0.12)');
+        grad.addColorStop(1, 'rgba(30, 58, 138, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(dx, dy, rad * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = isDark ? 'rgba(125, 211, 252, 0.78)' : 'rgba(14, 116, 144, 0.75)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(dx, dy, rad, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.font = '700 9px "Cinzel", Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = isDark ? '#bae6fd' : '#155e75';
+        ctx.fillText('DEAD MAGIC ZONE', dx, dy - rad * 0.45);
+        ctx.restore();
+      }
+
+      const weaveStab = frame.weaveStability ?? 100;
+      if (frame.spellplagueActive || weaveStab < 85) {
+        ctx.save();
+        if (frame.spellplagueActive) {
+          ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.55)' : 'rgba(14, 116, 144, 0.45)';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(ox + 1.5, oy + 1.5, mapW * scale - 3, mapH * scale - 3);
+        }
+        const badgeText = frame.spellplagueActive
+          ? `SPELLPLAGUE · WEAVE ${Math.round(weaveStab)}%`
+          : `WEAVE STABILITY ${Math.round(weaveStab)}%`;
+        ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+        const tw = ctx.measureText(badgeText).width;
+        const bx = ox + mapW * scale - tw - 24;
+        const by = oy + 12;
+        ctx.fillStyle = frame.spellplagueActive
+          ? (isDark ? 'rgba(12, 74, 110, 0.90)' : 'rgba(224, 242, 254, 0.92)')
+          : (isDark ? 'rgba(30, 41, 59, 0.85)' : 'rgba(245, 240, 228, 0.88)');
+        ctx.fillRect(bx, by, tw + 16, 22);
+        ctx.strokeStyle = frame.spellplagueActive
+          ? (isDark ? '#38bdf8' : '#0284c7')
+          : (isDark ? '#475569' : '#b5a385');
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, by, tw + 16, 22);
+        ctx.fillStyle = frame.spellplagueActive
+          ? (isDark ? '#e0f2fe' : '#0c4a6e')
+          : (isDark ? '#cbd5e1' : '#443a2b');
+        ctx.textAlign = 'left';
+        ctx.fillText(badgeText, bx + 8, by + 14.5);
+        ctx.restore();
+      }
+
       // 6. Dynastic Lineage connecting arcs when a House filter is active
       if (selHouse) {
         const houseTowns = frame.settlements.filter(

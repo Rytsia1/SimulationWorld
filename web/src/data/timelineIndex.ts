@@ -96,6 +96,10 @@ export function getInterpolatedSnapshot(
     avgTechLevel: Number((a.avgTechLevel + (b.avgTechLevel - a.avgTechLevel) * t).toFixed(2)),
     dragonbondHouses: t >= 0.5 ? b.dragonbondHouses : a.dragonbondHouses,
     dragonPopulation: Math.round(a.dragonPopulation + (b.dragonPopulation - a.dragonPopulation) * t),
+    weaveStability: Number(
+      ((a.weaveStability ?? 100) + ((b.weaveStability ?? 100) - (a.weaveStability ?? 100)) * t).toFixed(1),
+    ),
+    spellplagueActive: t >= 0.5 ? Boolean(b.spellplagueActive) : Boolean(a.spellplagueActive),
     migrationYear: a.migrationYear || b.migrationYear,
     settlements: merged,
   };

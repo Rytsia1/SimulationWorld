@@ -283,7 +283,11 @@ def _step_chosen_crusades(world: World, rng: random.Random, emit: EmitFn) -> Non
         if active_rifts:
             nearest = min(active_rifts, key=lambda r: (r.x - s.x) ** 2 + (r.y - s.y) ** 2)
             if math.hypot(nearest.x - s.x, nearest.y - s.y) <= 24.0 and nearest.active:
-                smite = rng.uniform(75.0, 125.0)
+                magic_dead = (world.year <= world.spellplague_until and world.spellplague_until > 0) or any(
+                    dmz.active and ((s.x - dmz.x) ** 2 + (s.y - dmz.y) ** 2 <= dmz.radius * dmz.radius)
+                    for dmz in world.dead_magic_zones.values()
+                )
+                smite = rng.uniform(75.0, 125.0) * (0.5 if magic_dead else 1.0)
                 nearest.strength -= smite
                 purify_tiles_around(
                     world,

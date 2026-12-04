@@ -23,6 +23,7 @@ from simworld.models import (
     World,
 )
 from simworld.races import get_race_spec
+from simworld.weave import is_in_dead_magic_zone, is_spellplague_active
 from simworld.worldgen import clamp, spawn_character
 
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
@@ -51,22 +52,27 @@ def _side_military_strength(
 
     total_strength = 0.0
     mobilized = 0
+    plague_now = is_spellplague_active(world)
     for s in all_towns:
         mob_rate = 0.18 if s.faction_id == leader_id else 0.10
         troops = max(12, int(s.population * mob_rate))
         mobilized += troops
+        magic_dead = plague_now or is_in_dead_magic_zone(world, s.x, s.y)
         tech_mult = 1.0 + 0.10 * s.tech_level
         if "ironworking" in s.known_techs:
             tech_mult += 0.18
         if "gunpowder" in s.known_techs:
             tech_mult += 0.30
-        if "alchemical_fire" in s.known_techs:
-            tech_mult += 0.15
-        if "runic_metallurgy" in s.known_techs:
-            tech_mult += 0.25
+        if not magic_dead:
+            if "alchemical_fire" in s.known_techs:
+                tech_mult += 0.15
+            if "runic_metallurgy" in s.known_techs:
+                tech_mult += 0.25
+            if world.year <= s.arcane_golden_age_until:
+                tech_mult += 0.35
         if get_race_spec(s.subrace_id).has_trait("military_ferocity"):
             tech_mult += 0.25
-        dragon_mult = 1.75 if world.settlement_is_dragon_shielded(s) else 1.0
+        dragon_mult = (1.25 if magic_dead else 1.75) if world.settlement_is_dragon_shielded(s) else 1.0
         total_strength += troops * tech_mult * dragon_mult
 
     # Infernal Pact temporary 15-year military surge
