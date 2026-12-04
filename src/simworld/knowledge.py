@@ -99,6 +99,7 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
         + s.faith_defense_bonus
         + s.mythal_defense_bonus
         + s.urban_defense_bonus
+        + s.ancient_defense_bonus
     )
     s.defense_level = round(max(0.5, min(10.0, raw_def)), 2)
 
@@ -207,6 +208,10 @@ def research_settlement_knowledge(
         from simworld.migrations import get_settlement_cultural_research_bonus
 
         race_research_mult += get_settlement_cultural_research_bonus(s)
+    if s.ancient_secrets:
+        from simworld.ancients import get_settlement_ancient_research_bonus
+
+        race_research_mult += get_settlement_ancient_research_bonus(s)
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))

@@ -193,6 +193,36 @@ class MigrationWave:
 
 
 @dataclass(slots=True)
+class AncientCivilization:
+    """Extinct pre-timeline civilization (Year < 0) leaving Primordial Ruins, Artifacts, Forgotten Languages & Magical Secrets."""
+
+    id: str
+    name: str
+    archetype: str  # ARCANE_SPIRES, DEEP_FORGE, WYRM_SPEAKERS, STAR_NAVIGATORS
+    race_label: str
+    rise_year: int
+    fall_year: int
+    fall_cause: str
+    ruin_dungeon_id: int
+    ruin_name: str
+    artifact_id: int | None
+    artifact_name: str | None
+    language_name: str
+    secret_id: str
+    secret_name: str
+    secret_effect: str
+    decipher_progress: float = 0.0  # 0.0..100.0
+    language_deciphered: bool = False
+    deciphered_year: int | None = None
+    deciphered_by_settlement_id: int | None = None
+    deciphered_by_name: str | None = None
+    secret_unlocked: bool = False
+    secret_unlocked_year: int | None = None
+    secret_holder_settlement_ids: set[int] = field(default_factory=set)
+    backfires_count: int = 0
+
+
+@dataclass(slots=True)
 class GuildOrganization:
     """Independent supra-kingdom Guild, Order, or Institution with leader, chapters, rivalries & historical records."""
 
@@ -308,6 +338,8 @@ class LivingDungeon:
     delves_count: int = 0
     last_delve_year: int = 0
     discoveries: list[str] = field(default_factory=list)
+    is_primordial: bool = False
+    ancient_civ_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -599,6 +631,9 @@ class Settlement:
     refugee_strain_years: int = 0
     cultural_exchanges_count: int = 0
     last_migration_year: int = -100
+    ancient_secrets: set[str] = field(default_factory=set)
+    deciphered_languages: set[str] = field(default_factory=set)
+    ancient_defense_bonus: float = 0.0
     arcane_golden_age_until: int = 0
     weave_defense_delta: float = 0.0
     undead_ratio: float = 0.0
@@ -697,6 +732,8 @@ class SettlementSnapshot:
     diaspora: dict[str, int] = field(default_factory=dict)
     cultural_diversity: float = 0.0
     refugee_strain_years: int = 0
+    ancient_secrets: list[str] = field(default_factory=list)
+    deciphered_languages: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -744,6 +781,7 @@ class World:
     noble_houses: dict[str, NobleHouse] = field(default_factory=dict)
     inheritance_claims: dict[int, InheritanceClaim] = field(default_factory=dict)
     migration_waves: dict[int, MigrationWave] = field(default_factory=dict)
+    ancient_civilizations: dict[str, AncientCivilization] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0

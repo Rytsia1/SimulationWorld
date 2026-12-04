@@ -1095,6 +1095,7 @@ class SimulationTests(unittest.TestCase):
             finder_race=s_finder.race,
             rng=random.Random(4),
             emit=emit,
+            region_id=s_conqueror.region_id,
             min_burial_years=250,
             prob=1.0,
         )
@@ -1248,7 +1249,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(dungeon.status, "INTACT")
         self.assertEqual(dungeon.sealed_threat, "ABYSSAL_SEAL")
         self.assertIn("gunpowder", dungeon.buried_techs)
-        self.assertEqual(len(serialize_living_dungeons(w)), 1)
+        self.assertTrue(any(d["id"] == dungeon.id for d in serialize_living_dungeons(w)))
 
         # Millennia later (Year 2400): different civilization delves Layer 1 -> Layer 2 -> Layer 3!
         w.year = 2400
@@ -2019,6 +2020,90 @@ class SimulationTests(unittest.TestCase):
             self.assertIsInstance(json.loads(row[0]), dict)
             report = format_migrations_report(db_path, limit=10)
             self.assertIn("MIGRATION WAVES & REFUGEE EXODUSES", report)
+
+    def test_ancient_civilizations_primordial_ruins_languages_secrets_and_backfire(self) -> None:
+        import random
+        import tempfile
+        from pathlib import Path
+        from simworld.ancients import (
+            advance_language_decipherment,
+            get_faction_ancient_military_bonus,
+            get_settlement_ancient_defense_bonus,
+            get_settlement_ancient_research_bonus,
+            get_settlement_wyrm_ward_bonus,
+            trigger_premature_translation_backfire,
+        )
+        from simworld.dungeons import delve_living_dungeon, serialize_living_dungeons
+        from simworld.extractor import format_ancients_report
+        from simworld.storage import load_ancient_civilizations, save_simulation
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 120
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        # 1. Year-0 Pre-Timeline Ancient Civilizations, Primordial Ruins & Ancient Buried Artifacts
+        self.assertEqual(len(w.ancient_civilizations), 4)
+        primordial_dungeons = [d for d in w.dungeons.values() if d.is_primordial]
+        self.assertEqual(len(primordial_dungeons), 4)
+        for civ in w.ancient_civilizations.values():
+            self.assertLess(civ.rise_year, civ.fall_year)
+            self.assertLess(civ.fall_year, 0)
+            self.assertIn(civ.ruin_dungeon_id, w.dungeons)
+            self.assertIsNotNone(civ.artifact_id)
+            assert civ.artifact_id is not None
+            art = w.artifacts[civ.artifact_id]
+            self.assertEqual(art.status, "BURIED")
+            self.assertLess(art.origin_year, 0)
+        self.assertTrue(any(d["isPrimordial"] for d in serialize_living_dungeons(w)))
+
+        s = w.living_settlements()[0]
+
+        # 2. Delving a Primordial Ruin advances Forgotten Language Decipherment
+        civ_aether = w.ancient_civilizations["aether_spires"]
+        ruin_aether = w.dungeons[civ_aether.ruin_dungeon_id]
+        delve_living_dungeon(w, ruin_aether, s, f"scholars of {s.name}", s.race, random.Random(3), emit)
+        self.assertGreater(civ_aether.decipher_progress, 0.0)
+        self.assertIn("ANCIENT_INSCRIPTION_FOUND", {t for t, _, _ in ev_out})
+
+        # 3. Completing 100% Decipherment unlocks Forgotten Language & Ancient Magical Secret bonuses!
+        unlocked = advance_language_decipherment(w, civ_aether, s, f"scholars of {s.name}", 90.0, random.Random(4), emit)
+        self.assertTrue(unlocked)
+        self.assertTrue(civ_aether.language_deciphered)
+        self.assertTrue(civ_aether.secret_unlocked)
+        self.assertIn(civ_aether.language_name, s.deciphered_languages)
+        self.assertIn("mythallar_resonance", s.ancient_secrets)
+        self.assertGreaterEqual(get_settlement_ancient_defense_bonus(s), 2.2)
+        self.assertGreater(get_settlement_ancient_research_bonus(s), 0.0)
+        self.assertIn("LANGUAGE_DECIPHERED", {t for t, _, _ in ev_out})
+        self.assertIn("ANCIENT_SECRET_UNLOCKED", {t for t, _, _ in ev_out})
+
+        # Unlock Deep Forge & Wyrm-Speakers secrets too -> military & Wyrm ward bonuses
+        advance_language_decipherment(w, w.ancient_civilizations["deep_forge"], s, "smiths", 100.0, random.Random(5), emit)
+        advance_language_decipherment(w, w.ancient_civilizations["wyrm_speakers"], s, "seers", 100.0, random.Random(6), emit)
+        self.assertGreater(get_faction_ancient_military_bonus(w, s.faction_id), 0.0)
+        self.assertGreater(get_settlement_wyrm_ward_bonus(s), 0.0)
+
+        # 4. Premature translation backfire triggers Ancient Curse & Wild Magic Zone
+        civ_star = w.ancient_civilizations["star_navigators"]
+        wmz_before = len(w.wild_magic_zones)
+        weave_before = w.weave_stability
+        trigger_premature_translation_backfire(w, civ_star, s, "reckless mage", random.Random(7), emit)
+        self.assertEqual(civ_star.backfires_count, 1)
+        self.assertLess(w.weave_stability, weave_before)
+        self.assertGreater(len(w.wild_magic_zones), wmz_before)
+        self.assertIn("ANCIENT_CURSE_BACKFIRE", {t for t, _, _ in ev_out})
+
+        # 5. SQLite persistence + CLI report roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "ancients_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_ancient_civilizations(db_path)
+            self.assertEqual(len(loaded), 4)
+            report = format_ancients_report(db_path)
+            self.assertIn("PRE-TIMELINE ANCIENT CIVILIZATIONS", report)
 
 
 if __name__ == "__main__":

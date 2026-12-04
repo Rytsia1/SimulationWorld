@@ -390,6 +390,7 @@ _AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
         "MAGICAL_CATASTROPHE",
         "WILD_MAGIC_ZONE_FORMED",
         "MYTHAL_SHATTERED",
+        "ANCIENT_CURSE_BACKFIRE",
     },
     "UNDEAD": {
         "LICH_ASCENDED",
@@ -454,6 +455,9 @@ _AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
         "ARCANE_ORDER_FOUNDED",
         "MYTHAL_WOVEN",
         "MAGE_MIGRATION",
+        "ANCIENT_INSCRIPTION_FOUND",
+        "LANGUAGE_DECIPHERED",
+        "ANCIENT_SECRET_UNLOCKED",
     },
 }
 
@@ -863,5 +867,42 @@ def format_migrations_report(db_path: str | Path, limit: int = 20) -> str:
         lines.append(
             f"Y{w['year']:5d} | {w['cause']:<14} | {w['migrant_race']:<10} | {w['migrants_count']:5d} | "
             f"{route:<34} | {outcome}"
+        )
+    return "\n".join(lines)
+
+
+def format_ancients_report(db_path: str | Path) -> str:
+    """Format dossiers of all pre-timeline Ancient Civilizations, Ruins, Forgotten Languages & Magical Secrets."""
+    from simworld.storage import load_ancient_civilizations
+
+    meta = load_run_meta(db_path)
+    civs = load_ancient_civilizations(db_path)
+    if not civs:
+        return "No Ancient Civilizations recorded in this simulation."
+    lines: list[str] = [
+        f"=== PRE-TIMELINE ANCIENT CIVILIZATIONS ({len(civs)} · Seed {meta.get('seed')}) ===",
+        (
+            f"Languages Deciphered: {meta.get('languages_deciphered', 0)}/{len(civs)} | "
+            f"Magical Secrets Unlocked: {meta.get('ancient_secrets_unlocked', 0)}/{len(civs)} | "
+            f"Translation Backfires: {meta.get('ancient_backfires', 0)}"
+        ),
+    ]
+    for c in civs:
+        lang_status = (
+            f"DECIPHERED Y{c['deciphered_year']:,} by {c['deciphered_by_name']}"
+            if c["language_deciphered"]
+            else f"UNDECIPHERED ({c['decipher_progress']:.0f}%)"
+        )
+        sec_status = (
+            f"UNLOCKED Y{c['secret_unlocked_year']:,} ({len(c['secret_holder_settlement_ids'])} cities)"
+            if c["secret_unlocked"]
+            else "SEALED"
+        )
+        lines.append(
+            f"\n[{c['archetype']}] {c['name']} ({c['race_label']})\n"
+            f"   Pre-Timeline Era: Year {c['rise_year']:,} to {c['fall_year']:,} | Fell to: {c['fall_cause']}\n"
+            f"   Primordial Ruin : {c['ruin_name']} (#{c['ruin_dungeon_id']}) | Ancient Artifact: {c['artifact_name'] or 'None'}\n"
+            f"   Forgotten Lang  : {c['language_name']} — {lang_status}\n"
+            f"   Magical Secret  : {c['secret_name']} [{sec_status}] — {c['secret_effect']} (Backfires: {c['backfires_count']})"
         )
     return "\n".join(lines)

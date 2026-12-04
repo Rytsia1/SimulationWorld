@@ -175,6 +175,29 @@ export interface NobleHouseSummary {
   claimsPressed: number;
 }
 
+export interface AncientCivilizationSummary {
+  id: string;
+  name: string;
+  archetype: string;
+  raceLabel: string;
+  riseYear: number;
+  fallYear: number;
+  fallCause: string;
+  ruinName: string;
+  artifactName: string | null;
+  languageName: string;
+  secretId: string;
+  secretName: string;
+  secretEffect: string;
+  decipherProgress: number;
+  languageDeciphered: boolean;
+  decipheredYear: number | null;
+  decipheredByName: string | null;
+  secretUnlocked: boolean;
+  secretUnlockedYear: number | null;
+  backfiresCount: number;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -195,6 +218,7 @@ export interface WorldMetadata {
   arcaneOrders?: ArcaneOrderSummary[];
   guilds?: GuildProfile[];
   nobleHouses?: NobleHouseSummary[];
+  ancientCivilizations?: AncientCivilizationSummary[];
   ages?: HistoricalAge[];
 }
 
@@ -274,6 +298,8 @@ export interface LivingDungeonFrame {
   buriedTechsCount: number;
   sealedThreat: string | null;
   sealedThreatAwakened: boolean;
+  isPrimordial?: boolean;
+  ancientCivName?: string | null;
 }
 
 export interface ActiveMigrationFrame {
@@ -343,6 +369,8 @@ export interface SettlementFrame {
   diaspora?: Record<string, number>;
   culturalDiversity?: number;
   refugeeStrainYears?: number;
+  ancientSecrets?: string[];
+  decipheredLanguages?: string[];
 }
 
 export interface SnapshotFrame {
@@ -438,6 +466,7 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'QUEST_EXPIRED' ||
     upper === 'ARTIFACT_BURIED' ||
     upper === 'TRADE_ROUTE_DISRUPTED' ||
+    upper === 'ANCIENT_CURSE_BACKFIRE' ||
     upper === 'TRADE_SUPPLY_SHOCK' ||
     upper === 'DUNGEON_THREAT_AWAKENED' ||
     upper === 'DEITY_FALLEN' ||
@@ -521,7 +550,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'QUEST_COMPLETED' ||
     upper === 'HERO_RETIRED' ||
     upper === 'ECONOMIC_MIGRATION' ||
-    upper === 'CULTURAL_EXCHANGE'
+    upper === 'CULTURAL_EXCHANGE' ||
+    upper === 'ANCIENT_INSCRIPTION_FOUND' ||
+    upper === 'LANGUAGE_DECIPHERED' ||
+    upper === 'ANCIENT_SECRET_UNLOCKED'
   ) {
     return 'DISCOVERY';
   }

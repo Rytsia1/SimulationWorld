@@ -6,6 +6,7 @@ import {
   type ActivePartyFrame,
   type ActiveQuestFrame,
   type ActiveTradeRouteFrame,
+  type AncientCivilizationSummary,
   type ArcaneOrderSummary,
   type ArtifactBadge,
   type ArtifactBiography,
@@ -49,6 +50,7 @@ interface RawJsonBundle {
     arcaneOrders?: ArcaneOrderSummary[];
     guilds?: GuildProfile[];
     nobleHouses?: NobleHouseSummary[];
+    ancientCivilizations?: AncientCivilizationSummary[];
     ages?: HistoricalAge[];
   };
   regions?: Array<{
@@ -133,6 +135,8 @@ interface RawJsonBundle {
       diaspora?: Record<string, number>;
       culturalDiversity?: number;
       refugeeStrainYears?: number;
+      ancientSecrets?: string[];
+      decipheredLanguages?: string[];
     }>;
   }>;
   events?: Array<{
@@ -356,6 +360,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       diaspora: s.diaspora && typeof s.diaspora === 'object' ? s.diaspora : {},
       culturalDiversity: s.culturalDiversity ?? 0,
       refugeeStrainYears: s.refugeeStrainYears ?? 0,
+      ancientSecrets: Array.isArray(s.ancientSecrets) ? s.ancientSecrets : [],
+      decipheredLanguages: Array.isArray(s.decipheredLanguages) ? s.decipheredLanguages : [],
     })),
   }));
 
@@ -403,6 +409,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       arcaneOrders: meta.arcaneOrders ?? [],
       guilds: meta.guilds ?? [],
       nobleHouses: meta.nobleHouses ?? [],
+      ancientCivilizations: meta.ancientCivilizations ?? [],
       ages: meta.ages ?? [],
     },
     regions,

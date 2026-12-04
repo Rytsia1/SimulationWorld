@@ -658,11 +658,28 @@ export function WorldMapCanvas({
         const dx = wx(d.x);
         const dy = wy(d.y);
         const isDepleted = d.status === 'DEPLETED';
+        const isPrimordial = Boolean(d.isPrimordial);
         const hasSeal = Boolean(d.sealedThreat && !d.sealedThreatAwakened);
-        const r = isDepleted ? 4.4 : 5.4;
+        const r = isPrimordial ? (isDepleted ? 5.2 : 6.4) : (isDepleted ? 4.4 : 5.4);
 
         ctx.save();
-        if (hasSeal) {
+        if (isPrimordial) {
+          const pulse = reducedMotion ? 1.0 : 0.88 + 0.16 * Math.sin(now * 0.004 + d.id * 1.3);
+          const halo = ctx.createRadialGradient(dx, dy, 1, dx, dy, (r + 8.5) * pulse);
+          halo.addColorStop(0, isDark ? 'rgba(250, 204, 21, 0.34)' : 'rgba(202, 138, 4, 0.28)');
+          halo.addColorStop(0.55, isDark ? 'rgba(168, 85, 247, 0.22)' : 'rgba(126, 34, 206, 0.18)');
+          halo.addColorStop(1, 'rgba(168, 85, 247, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(dx, dy, (r + 8.5) * pulse, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(dx, dy, (r + 4.4) * pulse, 0, Math.PI * 2);
+          ctx.strokeStyle = isDark ? 'rgba(253, 224, 71, 0.82)' : 'rgba(161, 98, 7, 0.80)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        } else if (hasSeal) {
           const pulse = reducedMotion ? 1.0 : 0.85 + 0.25 * Math.sin(now * 0.005 + d.id);
           ctx.beginPath();
           ctx.arc(dx, dy, (r + 3.8) * pulse, 0, Math.PI * 2);
@@ -670,25 +687,37 @@ export function WorldMapCanvas({
           ctx.lineWidth = 1.4;
           ctx.stroke();
         }
-        // Ancient ruin stone arch / octagonal vault marker
+        // Ancient ruin stone arch / primordial obelisk marker
         ctx.beginPath();
-        ctx.moveTo(dx - r, dy + r * 0.85);
-        ctx.lineTo(dx - r, dy - r * 0.25);
-        ctx.arc(dx, dy - r * 0.25, r, Math.PI, 0, false);
-        ctx.lineTo(dx + r, dy + r * 0.85);
+        if (isPrimordial) {
+          ctx.moveTo(dx, dy - r * 1.25);
+          ctx.lineTo(dx + r * 0.82, dy - r * 0.15);
+          ctx.lineTo(dx + r * 0.95, dy + r * 0.95);
+          ctx.lineTo(dx - r * 0.95, dy + r * 0.95);
+          ctx.lineTo(dx - r * 0.82, dy - r * 0.15);
+        } else {
+          ctx.moveTo(dx - r, dy + r * 0.85);
+          ctx.lineTo(dx - r, dy - r * 0.25);
+          ctx.arc(dx, dy - r * 0.25, r, Math.PI, 0, false);
+          ctx.lineTo(dx + r, dy + r * 0.85);
+        }
         ctx.closePath();
-        ctx.fillStyle = isDepleted
-          ? (isDark ? 'rgba(71, 85, 105, 0.70)' : 'rgba(120, 113, 108, 0.65)')
-          : hasSeal
-            ? (isDark ? 'rgba(88, 28, 135, 0.88)' : 'rgba(107, 33, 168, 0.85)')
-            : (isDark ? 'rgba(120, 82, 34, 0.85)' : 'rgba(146, 104, 46, 0.85)');
+        ctx.fillStyle = isPrimordial
+          ? (isDark ? 'rgba(109, 40, 217, 0.92)' : 'rgba(88, 28, 135, 0.90)')
+          : isDepleted
+            ? (isDark ? 'rgba(71, 85, 105, 0.70)' : 'rgba(120, 113, 108, 0.65)')
+            : hasSeal
+              ? (isDark ? 'rgba(88, 28, 135, 0.88)' : 'rgba(107, 33, 168, 0.85)')
+              : (isDark ? 'rgba(120, 82, 34, 0.85)' : 'rgba(146, 104, 46, 0.85)');
         ctx.fill();
-        ctx.lineWidth = 1.1;
-        ctx.strokeStyle = isDepleted
-          ? (isDark ? '#94a3b8' : '#57534e')
-          : hasSeal
-            ? (isDark ? '#f0abfc' : '#581c87')
-            : (isDark ? '#fcd34d' : '#78350f');
+        ctx.lineWidth = isPrimordial ? 1.5 : 1.1;
+        ctx.strokeStyle = isPrimordial
+          ? (isDark ? '#fde047' : '#ca8a04')
+          : isDepleted
+            ? (isDark ? '#94a3b8' : '#57534e')
+            : hasSeal
+              ? (isDark ? '#f0abfc' : '#581c87')
+              : (isDark ? '#fcd34d' : '#78350f');
         ctx.stroke();
         ctx.restore();
       }
@@ -1368,6 +1397,11 @@ export function WorldMapCanvas({
             </span>
           </div>
           <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            {hoverDungeon.dungeon.isPrimordial && (
+              <div className="font-semibold" style={{ color: theme === 'dark' ? '#fde047' : '#a16207' }}>
+                Pre-Timeline Ruin · {hoverDungeon.dungeon.ancientCivName ?? 'Extinct Empire'}
+              </div>
+            )}
             <div>
               Origin: <strong style={{ color: 'var(--text-primary)' }}>{hoverDungeon.dungeon.originRace}</strong> · Fallen Yr {hoverDungeon.dungeon.createdYear.toLocaleString()}
             </div>

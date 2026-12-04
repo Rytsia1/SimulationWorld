@@ -282,6 +282,26 @@ def delve_living_dungeon(
             outcome["artifact_recovered"] = art.name
             dungeon.discoveries.append(f"Y{world.year}: Unearthed Legendary Artifact '{art.name}' in {layer_name}")
 
+    # 3b. Primordial Ruin -> Language Decipherment progress or Ancient Curse Backfire!
+    if dungeon.is_primordial and dungeon.ancient_civ_id and dungeon.ancient_civ_id in world.ancient_civilizations:
+        from simworld.ancients import advance_language_decipherment, trigger_premature_translation_backfire
+
+        civ = world.ancient_civilizations[dungeon.ancient_civ_id]
+        if not civ.language_deciphered and layer >= 3 and rng.random() < 0.30:
+            trigger_premature_translation_backfire(world, civ, delver_settlement, delver_label, rng, emit)
+            dungeon.discoveries.append(
+                f"Y{world.year}: Misreading {civ.language_name} triggered an Ancient Curse Backfire!"
+            )
+        else:
+            gain = 24.0 + 8.0 * layer
+            deciphered_now = advance_language_decipherment(
+                world, civ, delver_settlement, delver_label, gain, rng, emit
+            )
+            if deciphered_now:
+                dungeon.discoveries.append(
+                    f"Y{world.year}: Deciphered {civ.language_name} & unlocked '{civ.secret_name}'"
+                )
+
     recompute_settlement_derived_stats(delver_settlement)
 
     # Emit expedition chronicle
@@ -392,6 +412,12 @@ def serialize_living_dungeons(world: World) -> list[dict[str, object]]:
             "buriedTechsCount": len(d.buried_techs),
             "sealedThreat": d.sealed_threat if not d.sealed_threat_awakened else None,
             "sealedThreatAwakened": d.sealed_threat_awakened,
+            "isPrimordial": d.is_primordial,
+            "ancientCivName": (
+                world.ancient_civilizations[d.ancient_civ_id].name
+                if (d.ancient_civ_id and d.ancient_civ_id in world.ancient_civilizations)
+                else None
+            ),
         }
         for d in sorted(world.dungeons.values(), key=lambda x: x.id)
     ]

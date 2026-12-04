@@ -9,7 +9,7 @@ from simworld.models import Character, Faction, LegendaryArtifact, Settlement, W
 
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
 
-MAX_ARTIFACTS = 14
+MAX_ARTIFACTS = 18
 
 HEROIC_NAMES: dict[str, tuple[str, ...]] = {
     "Blade": ("Dawnbreaker", "Sunblade of Valor", "Wyrmbane", "Starlight Edge", "Oathkeeper"),

@@ -9,6 +9,11 @@ from dataclasses import dataclass, field
 
 from simworld.adventurers import serialize_active_parties, update_adventuring_parties
 from simworld.ai import choose_ruler_action
+from simworld.ancients import (
+    get_settlement_wyrm_ward_bonus,
+    initialize_ancient_civilizations,
+    update_ancient_scholarship_5y,
+)
 from simworld.artifacts import (
     bury_artifacts_on_city_razed,
     forge_legendary_artifact,
@@ -178,6 +183,7 @@ class SimulationEngine:
         initialize_guilds(self.world, self.rng)
         initialize_urban_state(self.world)
         initialize_noble_houses(self.world)
+        initialize_ancient_civilizations(self.world, self.rng)
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
         self.settlement_snapshots: list[SettlementSnapshot] = []
@@ -413,6 +419,10 @@ class SimulationEngine:
             "cultural_exchanges": sum(1 for w in self.world.migration_waves.values() if w.cultural_exchange),
             "refugees_turned_away": sum(1 for w in self.world.migration_waves.values() if not w.accepted),
             "total_migrants_moved": sum(w.migrants_count for w in self.world.migration_waves.values() if w.accepted),
+            "ancient_civs_total": len(self.world.ancient_civilizations),
+            "languages_deciphered": sum(1 for c in self.world.ancient_civilizations.values() if c.language_deciphered),
+            "ancient_secrets_unlocked": sum(1 for c in self.world.ancient_civilizations.values() if c.secret_unlocked),
+            "ancient_backfires": sum(c.backfires_count for c in self.world.ancient_civilizations.values()),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -525,6 +535,8 @@ class SimulationEngine:
                     diaspora=dict(s.diaspora) if s.alive else {},
                     cultural_diversity=round(s.cultural_diversity, 3) if s.alive else 0.0,
                     refugee_strain_years=s.refugee_strain_years if s.alive else 0,
+                    ancient_secrets=sorted(s.ancient_secrets) if s.alive else [],
+                    deciphered_languages=sorted(s.deciphered_languages) if s.alive else [],
                 )
             )
 
@@ -653,6 +665,9 @@ class SimulationEngine:
 
         # Phase 2.10f: Migration & Refugees (Persecution Exoduses, Economic Pull, Diaspora & Cultural Exchange, 5-year tick)
         update_migrations_5y(self.world, self.rng, self._emit)
+
+        # Phase 2.10g: Ancient Civilizations Scholarship (Forgotten Language Decipherment & Magical Secrets, 5-year tick)
+        update_ancient_scholarship_5y(self.world, self.rng, self._emit)
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
@@ -1019,9 +1034,10 @@ class SimulationEngine:
             base_intensity = (0.78 if in_corridor else 0.46) * dragon_eco_scale
             vault_bonus = 0.12 if "stone_vaults" in s.known_techs else 0.0
             mythal_bonus = 0.36 if has_active_mythal(self.world, s) else 0.0
+            wyrm_ward_bonus = get_settlement_wyrm_ward_bonus(s)
             fire_res = get_race_spec(s.subrace_id).resistance("dragonfire")
             protection = clamp(
-                s.fortification * 0.56 + vault_bonus + mythal_bonus + fire_res * 0.45 + min(s.tech_level, 8.0) * 0.022,
+                s.fortification * 0.56 + vault_bonus + mythal_bonus + wyrm_ward_bonus + fire_res * 0.45 + min(s.tech_level, 8.0) * 0.022,
                 0.0,
                 0.92,
             )

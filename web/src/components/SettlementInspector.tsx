@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   getCategoryColor,
+  type AncientCivilizationSummary,
   type ArtifactBiography,
   type DeitySummary,
   type GuildProfile,
@@ -16,6 +17,7 @@ interface SettlementInspectorProps {
   artifacts?: ArtifactBiography[];
   pantheon?: DeitySummary[];
   guilds?: GuildProfile[];
+  ancientCivilizations?: AncientCivilizationSummary[];
   currentYear: number;
   theme: ThemeMode;
   selectedHouse: string | null;
@@ -30,6 +32,7 @@ export function SettlementInspector({
   artifacts = [],
   pantheon = [],
   guilds = [],
+  ancientCivilizations = [],
   currentYear,
   theme,
   selectedHouse,
@@ -45,6 +48,12 @@ export function SettlementInspector({
     for (const g of guilds) map.set(g.id, g);
     return map;
   }, [guilds]);
+
+  const secretById = useMemo(() => {
+    const map = new Map<string, AncientCivilizationSummary>();
+    for (const c of ancientCivilizations) map.set(c.secretId, c);
+    return map;
+  }, [ancientCivilizations]);
 
   const deityInfo = useMemo(() => {
     if (!settlement.dominantFaithId) return null;
@@ -310,6 +319,49 @@ export function SettlementInspector({
                         {raceName}: {cnt.toLocaleString()}
                       </span>
                     ))}
+                </div>
+              )}
+            </div>
+          )}
+          {((settlement.ancientSecrets && settlement.ancientSecrets.length > 0) ||
+            (settlement.decipheredLanguages && settlement.decipheredLanguages.length > 0)) && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Ancient Lore &amp; Magical Secrets
+              </div>
+              {settlement.decipheredLanguages && settlement.decipheredLanguages.length > 0 && (
+                <div className="mt-1 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                  Deciphered Tongues:{' '}
+                  <strong style={{ color: theme === 'dark' ? '#fde047' : '#a16207' }}>
+                    {settlement.decipheredLanguages.join(', ')}
+                  </strong>
+                </div>
+              )}
+              {settlement.ancientSecrets && settlement.ancientSecrets.length > 0 && (
+                <div className="mt-1 space-y-1">
+                  {settlement.ancientSecrets.map((sid) => {
+                    const civ = secretById.get(sid);
+                    return (
+                      <div
+                        key={sid}
+                        className="rounded border px-2 py-1 text-[10px]"
+                        style={{
+                          borderColor: theme === 'dark' ? 'rgba(192, 132, 252, 0.45)' : 'rgba(126, 34, 206, 0.40)',
+                          backgroundColor: theme === 'dark' ? 'rgba(109, 40, 217, 0.16)' : 'rgba(126, 34, 206, 0.08)',
+                          color: theme === 'dark' ? '#e9d5ff' : '#581c87',
+                        }}
+                      >
+                        <div className="font-semibold">
+                          {civ ? civ.secretName : sid.replace(/_/g, ' ')}
+                        </div>
+                        {civ && (
+                          <div style={{ color: 'var(--text-secondary)' }}>
+                            {civ.secretEffect} ({civ.name})
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

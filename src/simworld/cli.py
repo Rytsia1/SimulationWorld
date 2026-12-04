@@ -10,6 +10,7 @@ from pathlib import Path
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.extractor import (
     format_ages_report,
+    format_ancients_report,
     format_chronicle,
     format_guilds_report,
     format_houses_report,
@@ -128,6 +129,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_mig = sub.add_parser("migrations", help="Inspect Migration Waves, Refugee Exoduses & Cultural Exchanges.")
     p_mig.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_mig.add_argument("--limit", type=int, default=20, help="Max migration waves to print (default: 20; 0=all)")
+
+    # 13. ancients
+    p_anc = sub.add_parser("ancients", help="Inspect Pre-Timeline Ancient Civilizations, Forgotten Languages & Magical Secrets.")
+    p_anc.add_argument("db", type=str, help="Path to simulation SQLite .db file")
 
     return parser
 
@@ -255,6 +260,12 @@ def main(argv: list[str] | None = None) -> int:
             f"War/Disaster: {st.get('refugees_war', 0)}/{st.get('refugees_disaster', 0)} | "
             f"Persecution: {st.get('persecution_exoduses', 0)} | Economic: {st.get('economic_migrations', 0)} | "
             f"Cultural Exchanges: {st.get('cultural_exchanges', 0)} | Turned Away: {st.get('refugees_turned_away', 0)}"
+        )
+        print(
+            f"  Ancients -> Pre-Timeline Civs: {st.get('ancient_civs_total', 0)} | "
+            f"Languages Deciphered: {st.get('languages_deciphered', 0)}/{st.get('ancient_civs_total', 0)} | "
+            f"Secrets Unlocked: {st.get('ancient_secrets_unlocked', 0)}/{st.get('ancient_civs_total', 0)} | "
+            f"Curse Backfires: {st.get('ancient_backfires', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
@@ -389,6 +400,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "migrations":
         print(format_migrations_report(args.db, limit=args.limit))
+        return 0
+
+    if args.command == "ancients":
+        print(format_ancients_report(args.db))
         return 0
 
     return 1

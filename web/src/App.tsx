@@ -425,6 +425,7 @@ export function App() {
                 artifacts={dataset.metadata.artifacts}
                 pantheon={dataset.metadata.pantheon}
                 guilds={dataset.metadata.guilds}
+                ancientCivilizations={dataset.metadata.ancientCivilizations}
                 currentYear={currentYear}
                 theme={theme}
                 selectedHouse={selectedHouse}

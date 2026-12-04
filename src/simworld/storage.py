@@ -305,6 +305,32 @@ CREATE TABLE IF NOT EXISTS migration_waves (
     tech_shared TEXT
 );
 
+CREATE TABLE IF NOT EXISTS ancient_civilizations (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    archetype TEXT NOT NULL,
+    race_label TEXT NOT NULL,
+    rise_year INTEGER NOT NULL,
+    fall_year INTEGER NOT NULL,
+    fall_cause TEXT NOT NULL,
+    ruin_dungeon_id INTEGER NOT NULL,
+    ruin_name TEXT NOT NULL,
+    artifact_id INTEGER,
+    artifact_name TEXT,
+    language_name TEXT NOT NULL,
+    secret_id TEXT NOT NULL,
+    secret_name TEXT NOT NULL,
+    secret_effect TEXT NOT NULL,
+    decipher_progress REAL NOT NULL,
+    language_deciphered INTEGER NOT NULL,
+    deciphered_year INTEGER,
+    deciphered_by_name TEXT,
+    secret_unlocked INTEGER NOT NULL,
+    secret_unlocked_year INTEGER,
+    secret_holder_settlement_ids_json TEXT NOT NULL,
+    backfires_count INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -902,6 +928,47 @@ def save_simulation(
 
             conn.executemany(
                 """
+                INSERT INTO ancient_civilizations (
+                    id, name, archetype, race_label, rise_year, fall_year, fall_cause,
+                    ruin_dungeon_id, ruin_name, artifact_id, artifact_name, language_name,
+                    secret_id, secret_name, secret_effect, decipher_progress,
+                    language_deciphered, deciphered_year, deciphered_by_name,
+                    secret_unlocked, secret_unlocked_year, secret_holder_settlement_ids_json,
+                    backfires_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        c.id,
+                        c.name,
+                        c.archetype,
+                        c.race_label,
+                        c.rise_year,
+                        c.fall_year,
+                        c.fall_cause,
+                        c.ruin_dungeon_id,
+                        c.ruin_name,
+                        c.artifact_id,
+                        c.artifact_name,
+                        c.language_name,
+                        c.secret_id,
+                        c.secret_name,
+                        c.secret_effect,
+                        round(c.decipher_progress, 1),
+                        int(c.language_deciphered),
+                        c.deciphered_year,
+                        c.deciphered_by_name,
+                        int(c.secret_unlocked),
+                        c.secret_unlocked_year,
+                        json.dumps(sorted(c.secret_holder_settlement_ids)),
+                        c.backfires_count,
+                    )
+                    for c in world.ancient_civilizations.values()
+                ],
+            )
+
+            conn.executemany(
+                """
                 INSERT INTO characters (
                     id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
@@ -1294,6 +1361,26 @@ def load_migration_waves(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_ancient_civilizations(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted pre-timeline Ancient Civilizations ordered by fall_year ASC."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            "SELECT * FROM ancient_civilizations ORDER BY fall_year ASC, id ASC"
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["language_deciphered"] = bool(d["language_deciphered"])
+            d["secret_unlocked"] = bool(d["secret_unlocked"])
+            d["secret_holder_settlement_ids"] = json.loads(d.pop("secret_holder_settlement_ids_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -1356,6 +1443,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "diaspora": ss.diaspora,
                 "culturalDiversity": ss.cultural_diversity,
                 "refugeeStrainYears": ss.refugee_strain_years,
+                "ancientSecrets": ss.ancient_secrets,
+                "decipheredLanguages": ss.deciphered_languages,
             }
         )
 
@@ -1504,6 +1593,31 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     key=lambda x: (x.prestige, x.marriages_count),
                     reverse=True,
                 )[:40]
+            ],
+            "ancientCivilizations": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "archetype": c.archetype,
+                    "raceLabel": c.race_label,
+                    "riseYear": c.rise_year,
+                    "fallYear": c.fall_year,
+                    "fallCause": c.fall_cause,
+                    "ruinName": c.ruin_name,
+                    "artifactName": c.artifact_name,
+                    "languageName": c.language_name,
+                    "secretId": c.secret_id,
+                    "secretName": c.secret_name,
+                    "secretEffect": c.secret_effect,
+                    "decipherProgress": round(c.decipher_progress, 1),
+                    "languageDeciphered": c.language_deciphered,
+                    "decipheredYear": c.deciphered_year,
+                    "decipheredByName": c.deciphered_by_name,
+                    "secretUnlocked": c.secret_unlocked,
+                    "secretUnlockedYear": c.secret_unlocked_year,
+                    "backfiresCount": c.backfires_count,
+                }
+                for c in world.ancient_civilizations.values()
             ],
             "ages": dynamic_ages,
             "stats": result.stats,
