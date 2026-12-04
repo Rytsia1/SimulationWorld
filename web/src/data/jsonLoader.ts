@@ -57,6 +57,8 @@ interface RawJsonBundle {
       danger?: boolean;
       shielded?: boolean;
       status?: string;
+      hasArchive?: boolean;
+      knownTechsCount?: number;
     }>;
   }>;
   events?: Array<{
@@ -236,6 +238,9 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       danger: Boolean(s.danger ?? s.x >= 52),
       shielded: Boolean(s.shielded ?? false),
       status: s.status === 'destroyed' ? 'destroyed' : 'active',
+      faction: s.faction,
+      hasArchive: s.hasArchive,
+      knownTechsCount: s.knownTechsCount,
     })),
   }));
 

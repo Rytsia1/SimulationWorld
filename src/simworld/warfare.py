@@ -1,0 +1,423 @@
+"""Multi-year Coalition Warfare, Battles, Sieges, City Sacking, and Peace Treaties."""
+
+from __future__ import annotations
+
+import math
+import random
+from typing import Callable
+
+from simworld.diplomacy import get_or_create_relation, rel_key
+from simworld.knowledge import burn_archive_and_check_loss, recompute_settlement_derived_stats
+from simworld.models import (
+    Character,
+    DiplomacyStatus,
+    Faction,
+    Settlement,
+    War,
+    World,
+)
+from simworld.worldgen import clamp, generate_person_name, inherit_traits
+
+EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
+KillCharFn = Callable[[Character, str], None]
+RegisterCharFn = Callable[[Character], None]
+DestroySettlementFn = Callable[[Settlement, str, int], None]
+
+
+def _side_military_strength(
+    world: World,
+    leader_id: int,
+    ally_ids: set[int],
+    rng: random.Random,
+) -> tuple[float, int, Character | None, list[Settlement]]:
+    """Compute effective military strength, mobilized troops, commander, and side settlements."""
+    leader = world.factions.get(leader_id)
+    commander = world.characters.get(leader.ruler_id) if (leader and leader.ruler_id) else None
+    leader_towns = world.faction_settlements(leader_id)
+    ally_towns: list[Settlement] = []
+    for aid in sorted(ally_ids):
+        ally_towns.extend(world.faction_settlements(aid))
+
+    all_towns = leader_towns + ally_towns
+    if not all_towns:
+        return 0.0, 0, commander, []
+
+    total_strength = 0.0
+    mobilized = 0
+    for s in all_towns:
+        mob_rate = 0.18 if s.faction_id == leader_id else 0.10
+        troops = max(12, int(s.population * mob_rate))
+        mobilized += troops
+        tech_mult = 1.0 + 0.10 * s.tech_level
+        if "ironworking" in s.known_techs:
+            tech_mult += 0.18
+        if "gunpowder" in s.known_techs:
+            tech_mult += 0.30
+        if "alchemical_fire" in s.known_techs:
+            tech_mult += 0.15
+        if "runic_metallurgy" in s.known_techs:
+            tech_mult += 0.25
+        dragon_mult = 1.75 if world.settlement_is_dragon_shielded(s) else 1.0
+        total_strength += troops * tech_mult * dragon_mult
+
+    # Commander traits modify tactical effectiveness
+    courage = commander.trait("courage") if (commander and commander.alive) else 0.5
+    cunning = commander.trait("cunning") if (commander and commander.alive) else 0.5
+    tactical_mult = (0.85 + 0.28 * courage + 0.24 * cunning) * rng.uniform(0.82, 1.18)
+    return total_strength * tactical_mult, mobilized, commander, leader_towns
+
+
+def declare_war(
+    world: World,
+    attacker: Faction,
+    defender: Faction,
+    casus_belli: str,
+    rng: random.Random,
+    emit: EmitFn,
+) -> War:
+    """Create a War object, pull strong allies (ALLIED, score >= 50) into coalitions, and emit WAR_DECLARED."""
+    rel = get_or_create_relation(world, attacker.id, defender.id)
+    rel.status = DiplomacyStatus.AT_WAR
+    rel.score = clamp(rel.score - 25.0, -100.0, 100.0)
+    rel.grudge += 15.0
+
+    war = War(
+        id=world.allocate_war_id(),
+        attacker_faction_id=attacker.id,
+        defender_faction_id=defender.id,
+        start_year=world.year,
+        casus_belli=casus_belli,
+    )
+
+    # Coalition Call-to-Arms: allies with relation >= +50 join the war
+    living_factions = sorted(world.living_factions(), key=lambda f: f.id)
+    for other in living_factions:
+        if other.id in (attacker.id, defender.id):
+            continue
+        r_atk = get_or_create_relation(world, other.id, attacker.id)
+        r_def = get_or_create_relation(world, other.id, defender.id)
+        if r_def.status == DiplomacyStatus.ALLIED and r_def.score >= 50.0 and r_atk.status != DiplomacyStatus.ALLIED:
+            if r_atk.status != DiplomacyStatus.TRUCE:
+                war.defender_allies.add(other.id)
+                r_atk.status = DiplomacyStatus.AT_WAR
+        elif r_atk.status == DiplomacyStatus.ALLIED and r_atk.score >= 50.0 and r_def.status != DiplomacyStatus.ALLIED:
+            if r_def.status != DiplomacyStatus.TRUCE:
+                war.attacker_allies.add(other.id)
+                r_def.status = DiplomacyStatus.AT_WAR
+
+    world.wars[war.id] = war
+
+    cb_label = casus_belli.replace("_", " ")
+    ally_note = ""
+    if war.attacker_allies or war.defender_allies:
+        ally_note = f" Coalition allies joined ({len(war.attacker_allies)} with attacker, {len(war.defender_allies)} with defender)."
+    emit(
+        "WAR_DECLARED",
+        7,
+        f"WAR DECLARED: {attacker.name} (House {attacker.ruling_house}) declared war on {defender.name} "
+        f"(House {defender.ruling_house}) over {cb_label}.{ally_note}",
+        [cid for cid in (attacker.ruler_id, defender.ruler_id) if cid is not None],
+        attacker.capital_settlement_id,
+    )
+    return war
+
+
+def step_war_declarations(world: World, rng: random.Random, emit: EmitFn) -> None:
+    """Evaluate Utility Scoring for ambitious Faction leaders to declare war when relation < -40."""
+    active_wars = [w for w in world.wars.values() if w.active]
+    if len(active_wars) >= 3:
+        return
+
+    busy_factions: set[int] = set()
+    for w in active_wars:
+        busy_factions.add(w.attacker_faction_id)
+        busy_factions.add(w.defender_faction_id)
+
+    factions = sorted(world.living_factions(), key=lambda f: f.id)
+    if len(factions) < 2:
+        return
+
+    for atk in factions:
+        if atk.id in busy_factions or len(active_wars) >= 3:
+            continue
+        ruler = world.characters.get(atk.ruler_id) if atk.ruler_id else None
+        if not ruler or not ruler.alive:
+            continue
+        atk_towns = world.faction_settlements(atk.id)
+        atk_pop = sum(s.population for s in atk_towns)
+        if atk_pop < 160:
+            continue
+
+        best_target: Faction | None = None
+        best_utility = 0.0
+        best_cb = "territorial_conquest"
+
+        for dfn in factions:
+            if dfn.id == atk.id or dfn.id in busy_factions:
+                continue
+            rel = get_or_create_relation(world, atk.id, dfn.id)
+            if rel.status != DiplomacyStatus.NEUTRAL or rel.score > -40.0:
+                continue
+
+            dfn_towns = world.faction_settlements(dfn.id)
+            dfn_pop = max(1, sum(s.population for s in dfn_towns))
+            atk_tech = sum(s.tech_level for s in atk_towns) / max(1, len(atk_towns))
+            dfn_tech = sum(s.tech_level for s in dfn_towns) / max(1, len(dfn_towns))
+
+            power_adv = (atk_pop * (1.0 + 0.15 * atk_tech)) / (dfn_pop * (1.0 + 0.15 * dfn_tech))
+            if atk.ruling_house in world.dragonbond_houses and dfn.ruling_house not in world.dragonbond_houses:
+                power_adv *= 1.65
+
+            hostility = (-rel.score - 40.0) / 60.0
+            utility = (
+                0.75 * ruler.trait("ambition")
+                + 0.35 * ruler.trait("courage")
+                - 0.50 * ruler.trait("empathy")
+                - 0.45 * ruler.trait("caution")
+                + 0.45 * clamp(power_adv - 0.85, -0.5, 1.4)
+                + 0.45 * hostility
+            )
+            if utility > best_utility:
+                best_utility = utility
+                best_target = dfn
+                if rel.grudge >= 15.0:
+                    best_cb = "ancient_grudge"
+                elif atk.ruling_house in world.dragonbond_houses and dfn.ruling_house not in world.dragonbond_houses:
+                    best_cb = "dragon_supremacy"
+                elif atk.ideology != dfn.ideology:
+                    best_cb = "ideological_schism"
+                else:
+                    best_cb = "territorial_conquest"
+
+        if best_target is not None and best_utility >= 0.78 and rng.random() < clamp((best_utility - 0.65) * 0.28, 0.04, 0.30):
+            war = declare_war(world, atk, best_target, best_cb, rng, emit)
+            active_wars.append(war)
+            busy_factions.add(atk.id)
+            busy_factions.add(best_target.id)
+
+
+def _pick_frontier_target(attacker_towns: list[Settlement], defender_towns: list[Settlement]) -> Settlement:
+    if not attacker_towns:
+        return defender_towns[0]
+    ax = sum(s.x for s in attacker_towns) / len(attacker_towns)
+    ay = sum(s.y for s in attacker_towns) / len(attacker_towns)
+    return min(defender_towns, key=lambda d: math.hypot(d.x - ax, d.y - ay))
+
+
+def _conclude_war(
+    world: World,
+    war: War,
+    outcome: str,
+    emit: EmitFn,
+    truce_years: int = 20,
+) -> None:
+    war.active = False
+    war.end_year = world.year
+    war.outcome = outcome
+
+    atk_side = {war.attacker_faction_id} | war.attacker_allies
+    def_side = {war.defender_faction_id} | war.defender_allies
+
+    # Transition bilateral relations from AT_WAR -> TRUCE (only if no other active war links them)
+    other_war_pairs: set[tuple[int, int]] = set()
+    for ow in world.wars.values():
+        if ow.active and ow.id != war.id:
+            for a in ({ow.attacker_faction_id} | ow.attacker_allies):
+                for b in ({ow.defender_faction_id} | ow.defender_allies):
+                    other_war_pairs.add(rel_key(a, b))
+
+    for a in atk_side:
+        for b in def_side:
+            if a == b or rel_key(a, b) in other_war_pairs:
+                continue
+            rel = get_or_create_relation(world, a, b)
+            if rel.status == DiplomacyStatus.AT_WAR:
+                rel.status = DiplomacyStatus.TRUCE
+                rel.truce_until_year = world.year + truce_years
+
+    fa = world.factions.get(war.attacker_faction_id)
+    fb = world.factions.get(war.defender_faction_id)
+    duration = max(1, world.year - war.start_year)
+    emit(
+        "PEACE_TREATY",
+        7,
+        f"PEACE TREATY: The {duration}-year war between {fa.name if fa else 'Attacker'} and "
+        f"{fb.name if fb else 'Defender'} ended ({outcome}; {war.casualties:,} total casualties). "
+        f"A {truce_years}-year truce was sworn.",
+        [cid for cid in (fa.ruler_id if fa else None, fb.ruler_id if fb else None) if cid is not None],
+        fa.capital_settlement_id if fa else None,
+    )
+
+
+def step_war_resolution(
+    world: World,
+    rng: random.Random,
+    emit: EmitFn,
+    kill_char_fn: KillCharFn,
+    register_char_fn: RegisterCharFn,
+    destroy_settlement_fn: DestroySettlementFn,
+) -> None:
+    """Resolve yearly battles, sieges, city sacking (with Archive Destruction), and peace treaties."""
+    active_wars = sorted((w for w in world.wars.values() if w.active), key=lambda w: w.id)
+    for war in active_wars:
+        fa = world.factions.get(war.attacker_faction_id)
+        fb = world.factions.get(war.defender_faction_id)
+        if not fa or not fb or not fa.alive or not fb.alive:
+            _conclude_war(world, war, "total collapse of belligerent", emit)
+            continue
+
+        atk_str, atk_mob, atk_cmd, atk_towns = _side_military_strength(
+            world, war.attacker_faction_id, war.attacker_allies, rng
+        )
+        def_str, def_mob, def_cmd, def_towns = _side_military_strength(
+            world, war.defender_faction_id, war.defender_allies, rng
+        )
+        if not atk_towns or not def_towns:
+            _conclude_war(world, war, "territorial exhaustion", emit)
+            continue
+
+        war.battles_fought += 1
+        # Determine who holds the initiative this campaign year
+        atk_leads = atk_str >= def_str
+        winner_faction = fa if atk_leads else fb
+        loser_faction = fb if atk_leads else fa
+        win_cmd = atk_cmd if atk_leads else def_cmd
+        lose_cmd = def_cmd if atk_leads else atk_cmd
+        win_towns = atk_towns if atk_leads else def_towns
+        lose_towns = def_towns if atk_leads else atk_towns
+        win_str = atk_str if atk_leads else def_str
+        lose_str = def_str if atk_leads else atk_str
+
+        target_city = _pick_frontier_target(win_towns, lose_towns)
+        win_courage = win_cmd.trait("courage") if (win_cmd and win_cmd.alive) else 0.5
+        win_cunning = win_cmd.trait("cunning") if (win_cmd and win_cmd.alive) else 0.5
+
+        # Siege power vs. city defense_level (cunning enables ambush/gate betrayal bypassing walls!)
+        has_siege_tech = any("siege_engineering" in s.known_techs for s in win_towns)
+        has_gunpowder = any("gunpowder" in s.known_techs for s in win_towns)
+        gate_betrayal = win_cunning >= 0.68 and rng.random() < (0.20 + 0.25 * (win_cunning - 0.5))
+
+        effective_defense = target_city.defense_level * (0.50 if gate_betrayal else 1.0)
+        siege_attack_power = (
+            win_str
+            * (1.25 if has_siege_tech else 1.0)
+            * (1.22 if has_gunpowder else 1.0)
+            * (1.0 + 0.18 * win_courage)
+        )
+        siege_defense_power = lose_str * (1.0 + 0.14 * effective_defense)
+
+        # Compute battle casualties
+        win_loss_frac = clamp(0.05 + 0.05 * win_courage * (lose_str / max(win_str, 1.0)), 0.03, 0.16)
+        lose_loss_frac = clamp(0.11 + 0.10 * (win_str / max(lose_str, 1.0)), 0.06, 0.26)
+        win_cas = max(8, int((atk_mob if atk_leads else def_mob) * win_loss_frac))
+        lose_cas = max(12, int(target_city.population * lose_loss_frac))
+
+        # Apply losses to target city and largest winning town
+        lead_win_town = max(win_towns, key=lambda s: s.population)
+        lead_win_town.population = max(25, lead_win_town.population - win_cas)
+        target_city.population = max(15, target_city.population - lose_cas)
+        war.casualties += win_cas + lose_cas
+
+        # Risk of losing a commander in fierce fighting
+        cmd_slain: Character | None = None
+        if lose_cmd and lose_cmd.alive and lose_cmd.settlement_id == target_city.id and rng.random() < 0.16:
+            kill_char_fn(lose_cmd, f"slain in battle against the {winner_faction.name}")
+            cmd_slain = lose_cmd
+        elif win_cmd and win_cmd.alive and win_courage > 0.72 and rng.random() < 0.09:
+            kill_char_fn(win_cmd, f"slain leading a frontal charge at {target_city.name}")
+            cmd_slain = win_cmd
+
+        # Emit MAJOR_BATTLE if bloody or commander slain
+        if (win_cas + lose_cas) >= 160 or cmd_slain is not None:
+            tactic = (
+                "an ambush and gate betrayal"
+                if gate_betrayal
+                else ("a ferocious frontal assault" if win_courage >= 0.65 else "a grinding siege")
+            )
+            slain_note = f" Commander {cmd_slain.name} (House {cmd_slain.house}) fell in combat." if cmd_slain else ""
+            emit(
+                "MAJOR_BATTLE",
+                8,
+                f"MAJOR BATTLE outside {target_city.name}: {winner_faction.name} defeated {loser_faction.name} "
+                f"via {tactic} ({win_cas + lose_cas:,} casualties).{slain_note}",
+                [cid for cid in (win_cmd.id if win_cmd else None, lose_cmd.id if lose_cmd else None) if cid],
+                target_city.id,
+            )
+
+        # Check Siege Breach -> CITY_SACKED + Archive Destruction check!
+        city_fell = siege_attack_power > siege_defense_power * 1.18 and rng.random() < (0.48 if gate_betrayal else 0.36)
+        if city_fell:
+            target_city.fortification = round(max(0.0, target_city.fortification - 0.45), 3)
+            loot = target_city.food * 0.35
+            target_city.food = max(0.0, target_city.food - loot)
+            lead_win_town.food += loot
+            recompute_settlement_derived_stats(target_city)
+
+            breach_text = "after a treacherous gate betrayal" if gate_betrayal else "after breaching its walls"
+            emit(
+                "CITY_SACKED",
+                9,
+                f"CITY SACKED: Forces of {winner_faction.name} stormed {target_city.name} {breach_text}, "
+                f"seizing the city from {loser_faction.name}!",
+                [cid for cid in (win_cmd.id if win_cmd else None, target_city.ruler_id) if cid],
+                target_city.id,
+            )
+
+            # Archive destruction & global tech regression check!
+            burn_archive_and_check_loss(
+                world,
+                target_city,
+                cause=f"the sack of {target_city.name} by {winner_faction.name}",
+                rng=rng,
+                emit=emit,
+                severity=0.76,
+                actor_ids=[cid for cid in (win_cmd.id if win_cmd else None, target_city.ruler_id) if cid],
+            )
+
+            if target_city.population < 25:
+                destroy_settlement_fn(target_city, f"the sack by {winner_faction.name}", 9)
+            else:
+                # Transfer conquered settlement to winner Faction & install a governor (usually winner's House)
+                old_ruler = world.characters.get(target_city.ruler_id) if target_city.ruler_id else None
+                if old_ruler and old_ruler.alive and rng.random() < 0.65:
+                    kill_char_fn(old_ruler, f"executed during the sack of {target_city.name}")
+
+                target_city.faction_id = winner_faction.id
+                if win_cmd and rng.random() < 0.72:
+                    gov_age = rng.randint(22, 36)
+                    gov = Character(
+                        id=world.allocate_character_id(),
+                        name=generate_person_name(rng),
+                        house=winner_faction.ruling_house,
+                        age=gov_age,
+                        parent_id=win_cmd.id,
+                        alive=True,
+                        traits=inherit_traits(win_cmd.traits, rng),
+                        birth_year=world.year - gov_age,
+                        settlement_id=target_city.id,
+                        role="RULER",
+                    )
+                    win_cmd.children_count += 1
+                    world.characters[gov.id] = gov
+                    register_char_fn(gov)
+                    target_city.ruler_id = gov.id
+
+            # End war if defender lost its last city or suffered decisive sack
+            remaining_def = world.faction_settlements(loser_faction.id)
+            if not remaining_def:
+                _conclude_war(world, war, f"decisive victory by {winner_faction.name}", emit)
+                continue
+            if len(remaining_def) <= 1 and rng.random() < 0.60:
+                _conclude_war(world, war, f"fall of {target_city.name}", emit)
+                continue
+
+        # Exhaustion / negotiated peace check
+        duration = world.year - war.start_year
+        total_atk_pop = sum(s.population for s in atk_towns)
+        total_def_pop = sum(s.population for s in def_towns)
+        if (
+            duration >= 9
+            or min(total_atk_pop, total_def_pop) < 110
+            or (duration >= 4 and rng.random() < 0.22)
+        ):
+            _conclude_war(world, war, "negotiated peace after war exhaustion", emit)

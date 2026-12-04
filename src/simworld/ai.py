@@ -64,9 +64,10 @@ def choose_ruler_action(
         + 0.22 * region.relic_richness
     )
 
-    # 3. FORTIFY_SHELTER: critical in danger zones before migration when not Dragonbound
+    # 3. FORTIFY_SHELTER: critical in danger zones before migration (Dragon Calendar improves foresight)
+    warning_window = 34 if "dragon_calendar" in settlement.known_techs else 22
     if settlement.is_danger_zone and not shielded and settlement.fortification < 0.95:
-        imminence = max(0.0, (22 - years_to_migration) / 22.0)
+        imminence = max(0.0, (warning_window - years_to_migration) / float(warning_window))
         fort_gap = 1.0 - settlement.fortification
         scores["FORTIFY_SHELTER"] = (
             0.25
@@ -146,8 +147,11 @@ def choose_ruler_action(
     else:
         scores["DIPLOMACY_TRADE"] = -1.0
 
-    # 8. RAID_CONQUER: military expansion / raiding neighbors
-    raid_targets = [s for s in living_others if s.id not in settlement.allies]
+    # 8. RAID_CONQUER: border raids against foreign rivals (feeds diplomatic grievances & wars)
+    raid_targets = [
+        s for s in living_others
+        if s.faction_id != settlement.faction_id and s.id not in settlement.allies
+    ]
     if raid_targets and settlement.population >= 160 and food_ratio >= 1.0:
         dragon_power_bonus = 0.55 if shielded else 0.0
         scores["RAID_CONQUER"] = (

@@ -72,6 +72,9 @@ export function getInterpolatedSnapshot(
         ruler: t >= 0.5 ? sb.ruler : sa.ruler,
         shielded: t >= 0.5 ? sb.shielded : sa.shielded,
         status: t >= 0.5 ? sb.status : sa.status,
+        faction: t >= 0.5 ? sb.faction : sa.faction,
+        hasArchive: t >= 0.5 ? sb.hasArchive : sa.hasArchive,
+        knownTechsCount: t >= 0.5 ? sb.knownTechsCount : sa.knownTechsCount,
       });
     } else {
       merged.push(sa);

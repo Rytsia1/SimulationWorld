@@ -5,7 +5,17 @@ from __future__ import annotations
 import math
 import random
 
-from simworld.models import Biome, Character, GlobalThreat, Region, Settlement, TRAIT_NAMES, World
+from simworld.models import (
+    Biome,
+    Character,
+    Faction,
+    FactionTier,
+    GlobalThreat,
+    Region,
+    Settlement,
+    TRAIT_NAMES,
+    World,
+)
 
 GIVEN_NAMES: tuple[str, ...] = (
     "Aelar", "Baelen", "Caelum", "Daria", "Elowen", "Faelar", "Garrick", "Halia",
@@ -236,6 +246,20 @@ def create_initial_world(seed: int, rng: random.Random) -> World:
     )
     world.characters[heir.id] = heir
 
+    first_faction_id = world.allocate_faction_id()
+    first_faction = Faction(
+        id=first_faction_id,
+        name=f"Free City of {start_region.name}",
+        ruling_house=founding_house,
+        capital_settlement_id=settlement_id,
+        ruler_id=founder.id,
+        ideology=rng.choice(("Flamebound", "Archivist", "Mercantile", "Expansionist", "Traditionalist")),
+        founded_year=1,
+        tier=FactionTier.CITY_STATE,
+        alive=True,
+    )
+    world.factions[first_faction_id] = first_faction
+
     first_settlement = Settlement(
         id=settlement_id,
         name=start_region.name,
@@ -249,7 +273,9 @@ def create_initial_world(seed: int, rng: random.Random) -> World:
         biome=start_region.biome,
         region_id=start_region.id,
         founded_year=1,
+        faction_id=first_faction_id,
         fortification=0.10,
+        defense_level=1.45,
     )
     world.settlements[first_settlement.id] = first_settlement
     start_region.settled_by = first_settlement.id

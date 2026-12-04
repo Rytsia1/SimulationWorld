@@ -1,4 +1,4 @@
-"""Core data models for the headless history simulator."""
+"""Core data models for the headless history simulator (with Factions, Diplomacy, Wars & Archives)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,19 @@ class Biome(str, Enum):
     MYSTIC_HIGHLANDS = "Mystic Highlands"
     SUNKEN_RUINS = "Sunken Ruins"
     DRAGON_PEAKS = "Dragon Peaks"
+
+
+class DiplomacyStatus(str, Enum):
+    NEUTRAL = "NEUTRAL"
+    ALLIED = "ALLIED"
+    AT_WAR = "AT_WAR"
+    TRUCE = "TRUCE"
+
+
+class FactionTier(str, Enum):
+    CITY_STATE = "City-State"
+    KINGDOM = "Kingdom"
+    EMPIRE = "Empire"
 
 
 TRAIT_NAMES: tuple[str, ...] = (
@@ -34,11 +47,12 @@ class Region:
     x: float
     y: float
     is_danger_zone: bool
-    fertility: float  # Food multiplier (e.g., 0.65 to 1.45)
-    relic_richness: float  # Arcane/tech discovery multiplier (0.5 to 2.2)
-    carrying_capacity: int  # Base sustainable population before tech scaling
+    fertility: float
+    relic_richness: float
+    carrying_capacity: int
     discovered: bool = False
     settled_by: int | None = None
+    buried_techs: set[str] = field(default_factory=set)
 
 
 @dataclass(slots=True)
@@ -76,8 +90,54 @@ class Character:
 
 
 @dataclass(slots=True)
+class Faction:
+    """External political state (City-State, Kingdom, or Empire) ruled by a House."""
+
+    id: int
+    name: str
+    ruling_house: str
+    capital_settlement_id: int
+    ruler_id: int | None
+    ideology: str
+    founded_year: int
+    tier: FactionTier = FactionTier.CITY_STATE
+    alive: bool = True
+    collapsed_year: int | None = None
+
+
+@dataclass(slots=True)
+class DiplomacyRelation:
+    """Bilateral diplomatic standing between two Factions (-100 to +100)."""
+
+    faction_a: int
+    faction_b: int
+    score: float = 0.0
+    status: DiplomacyStatus = DiplomacyStatus.NEUTRAL
+    truce_until_year: int = 0
+    grudge: float = 0.0
+
+
+@dataclass(slots=True)
+class War:
+    """Multi-year armed conflict between two primary Factions and their coalition allies."""
+
+    id: int
+    attacker_faction_id: int
+    defender_faction_id: int
+    start_year: int
+    casus_belli: str
+    attacker_allies: set[int] = field(default_factory=set)
+    defender_allies: set[int] = field(default_factory=set)
+    casualties: int = 0
+    battles_fought: int = 0
+    active: bool = True
+    end_year: int | None = None
+    outcome: str | None = None
+
+
+@dataclass(slots=True)
 class Settlement:
-    """Aggregate population hub governed by a notable Character."""
+    """Aggregate population hub belonging to a Faction and governed by a notable Character."""
 
     id: int
     name: str
@@ -91,9 +151,14 @@ class Settlement:
     biome: Biome
     region_id: int
     founded_year: int
+    faction_id: int = 1
     alive: bool = True
     destroyed_year: int | None = None
     fortification: float = 0.0  # 0.0 to 1.0 fireproofing/walls
+    defense_level: float = 1.0  # 0.0 to 10.0 city walls & siege resilience
+    known_techs: set[str] = field(default_factory=set)
+    has_archive: bool = False
+    archive_level: int = 0  # 0=None, 1=Scribal Hall, 2=Great Library, 3=Grand Citadel Archive
     relics: int = 0
     allies: set[int] = field(default_factory=set)
     rivals: set[int] = field(default_factory=set)
@@ -143,6 +208,9 @@ class SettlementSnapshot:
     is_danger_zone: bool
     dragon_shielded: bool
     status: str  # "active" or "destroyed"
+    faction_name: str = ""
+    has_archive: bool = False
+    known_techs_count: int = 0
 
 
 @dataclass
@@ -155,20 +223,33 @@ class World:
     characters: dict[int, Character] = field(default_factory=dict)
     global_threats: list[GlobalThreat] = field(default_factory=list)
     regions: dict[int, Region] = field(default_factory=dict)
+    factions: dict[int, Faction] = field(default_factory=dict)
+    diplomacy: dict[tuple[int, int], DiplomacyRelation] = field(default_factory=dict)
+    wars: dict[int, War] = field(default_factory=dict)
+    lost_techs: set[str] = field(default_factory=set)
+    discovered_techs_ever: set[str] = field(default_factory=set)
     dragonbond_houses: set[str] = field(default_factory=set)
     house_founding_years: dict[str, int] = field(default_factory=dict)
     house_extinction_years: dict[str, int] = field(default_factory=dict)
     ever_bonded_houses: set[str] = field(default_factory=set)
-    danger_corridor_x: float = 52.0  # Eastern threshold of Dragon Migration Corridor
-    dragon_population: int = 35  # Aggregate wild wyrm brood count on the continent
+    danger_corridor_x: float = 52.0
+    dragon_population: int = 35
     extinct: bool = False
     extinction_year: int | None = None
     next_settlement_id: int = 1
     next_character_id: int = 1
     next_region_id: int = 1
+    next_faction_id: int = 1
+    next_war_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
+
+    def living_factions(self) -> list[Faction]:
+        return [f for f in self.factions.values() if f.alive]
+
+    def faction_settlements(self, faction_id: int) -> list[Settlement]:
+        return [s for s in self.settlements.values() if s.alive and s.faction_id == faction_id]
 
     def total_population(self) -> int:
         return sum(s.population for s in self.settlements.values() if s.alive)
@@ -177,7 +258,10 @@ class World:
         if settlement.ruler_id is None:
             return False
         ruler = self.characters.get(settlement.ruler_id)
-        return bool(ruler and ruler.alive and ruler.house in self.dragonbond_houses)
+        if ruler and ruler.alive and ruler.house in self.dragonbond_houses:
+            return True
+        faction = self.factions.get(settlement.faction_id)
+        return bool(faction and faction.alive and faction.ruling_house in self.dragonbond_houses)
 
     def allocate_settlement_id(self) -> int:
         sid = self.next_settlement_id
@@ -193,3 +277,13 @@ class World:
         rid = self.next_region_id
         self.next_region_id += 1
         return rid
+
+    def allocate_faction_id(self) -> int:
+        fid = self.next_faction_id
+        self.next_faction_id += 1
+        return fid
+
+    def allocate_war_id(self) -> int:
+        wid = self.next_war_id
+        self.next_war_id += 1
+        return wid

@@ -48,6 +48,9 @@ export interface SettlementFrame {
   danger: boolean;
   shielded: boolean;
   status: 'active' | 'destroyed';
+  faction?: string;
+  hasArchive?: boolean;
+  knownTechsCount?: number;
 }
 
 export interface SnapshotFrame {
@@ -113,22 +116,39 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('BLIGHT') ||
     upper.includes('FAMINE') ||
     upper.includes('EXTINCTION') ||
-    upper === 'DRAGONBOND_LOST'
+    upper === 'DRAGONBOND_LOST' ||
+    upper === 'ARCHIVE_BURNED' ||
+    upper === 'TECH_LOST' ||
+    upper === 'FACTION_COLLAPSED'
   ) {
     return 'CATASTROPHE';
   }
-  if (upper.includes('WAR') || upper.includes('CONQUERED') || upper.includes('RAID')) {
+  if (
+    upper.includes('WAR') ||
+    upper.includes('CONQUERED') ||
+    upper.includes('RAID') ||
+    upper.includes('BATTLE') ||
+    upper.includes('SACKED') ||
+    upper.includes('SECESSION')
+  ) {
     return 'WAR';
   }
   if (
     upper === 'DRAGONBOND_FORGED' ||
     upper.includes('BREAKTHROUGH') ||
     upper.includes('RELIC') ||
-    upper.includes('FOUNDED')
+    upper.includes('FOUNDED') ||
+    upper === 'TECH_REDISCOVERED' ||
+    upper === 'ARCHIVE_BUILT'
   ) {
     return 'DISCOVERY';
   }
-  if (upper.includes('SUCCESSION') || upper.includes('DYNASTY')) {
+  if (
+    upper.includes('SUCCESSION') ||
+    upper.includes('DYNASTY') ||
+    upper.includes('COUP') ||
+    upper === 'REALM_ELEVATED'
+  ) {
     return 'SUCCESSION';
   }
   return 'DECISION';

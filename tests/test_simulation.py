@@ -75,9 +75,57 @@ class SimulationTests(unittest.TestCase):
 
     def test_10000_year_performance_budget(self) -> None:
         res = SimulationEngine(SimulationConfig(seed=42, years=10_000, snapshot_interval=10)).run()
-        # Strict requirement: under 60 seconds (expected ~1-3s)
+        # Strict requirement: under 60 seconds (expected ~3-8s)
         self.assertLess(res.elapsed_seconds, 30.0)
         self.assertGreater(len(res.events), 50)
+        self.assertGreater(len(res.world.wars), 0)
+        self.assertGreater(len(res.world.factions), 1)
+
+    def test_archive_destruction_triggers_global_tech_lost_and_rediscovery(self) -> None:
+        import random
+        from simworld.knowledge import (
+            burn_archive_and_check_loss,
+            excavate_lost_tech_from_region,
+            recompute_settlement_derived_stats,
+        )
+
+        engine = SimulationEngine(SimulationConfig(seed=99, years=1))
+        world = engine.world
+        world.year = 50
+        s = world.settlements[1]
+        s.has_archive = True
+        s.archive_level = 2
+        s.known_techs.add("gunpowder")
+        recompute_settlement_derived_stats(s)
+        prev_tech = s.tech_level
+
+        emitted: list[tuple[str, int, str]] = []
+
+        def capture(ev_type: str, impact: int, summary: str, _actors=None, _sid=None) -> None:
+            emitted.append((ev_type, impact, summary))
+
+        burn_archive_and_check_loss(
+            world, s, cause="siege sack", rng=random.Random(1), emit=capture, severity=0.95
+        )
+        ev_types = [t for t, _, _ in emitted]
+        self.assertIn("ARCHIVE_BURNED", ev_types)
+        self.assertIn("TECH_LOST", ev_types)
+        self.assertIn("gunpowder", world.lost_techs)
+        self.assertLess(s.tech_level, prev_tech)
+
+        # Rediscover via excavation of the buried ruins
+        region = world.regions[s.region_id]
+        ruler = world.characters[s.ruler_id]
+        ruler.traits["curiosity"] = 0.98
+        ruler.traits["cunning"] = 0.98
+        recovered = False
+        for try_seed in range(10):
+            if excavate_lost_tech_from_region(world, s, ruler, region, random.Random(try_seed), capture):
+                recovered = True
+                break
+        self.assertTrue(recovered)
+        self.assertNotIn("gunpowder", world.lost_techs)
+        self.assertIn("TECH_REDISCOVERED", [t for t, _, _ in emitted])
 
 
 if __name__ == "__main__":

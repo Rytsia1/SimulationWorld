@@ -110,7 +110,17 @@ export function SettlementInspector({
             )}
           </div>
           <div className="mt-1.5 flex flex-wrap gap-2 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            {settlement.faction && (
+              <span>
+                Realm: <strong style={{ color: 'var(--text-primary)' }}>{settlement.faction}</strong>
+              </span>
+            )}
             <span>Status: {settlement.status === 'active' ? 'Active' : 'Destroyed Ruins'}</span>
+            {settlement.hasArchive && (
+              <span className="font-semibold" style={{ color: 'var(--accent-teal)' }}>
+                Archive Active{settlement.knownTechsCount !== undefined ? ` (${settlement.knownTechsCount} techs)` : ''}
+              </span>
+            )}
             {settlement.shielded && (
               <span className="font-semibold" style={{ color: 'var(--accent-gold)' }}>
                 Dragonbond Shielded

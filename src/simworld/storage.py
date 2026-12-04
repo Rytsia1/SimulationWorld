@@ -41,11 +41,54 @@ CREATE TABLE IF NOT EXISTS settlements (
     is_danger_zone INTEGER NOT NULL,
     biome TEXT NOT NULL,
     region_id INTEGER NOT NULL,
+    faction_id INTEGER NOT NULL DEFAULT 1,
     founded_year INTEGER NOT NULL,
     destroyed_year INTEGER,
     alive INTEGER NOT NULL,
     fortification REAL NOT NULL,
+    defense_level REAL NOT NULL DEFAULT 1.0,
+    has_archive INTEGER NOT NULL DEFAULT 0,
+    archive_level INTEGER NOT NULL DEFAULT 0,
+    known_techs_json TEXT NOT NULL DEFAULT '[]',
     relics INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS factions (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    tier TEXT NOT NULL,
+    ruling_house TEXT NOT NULL,
+    capital_settlement_id INTEGER NOT NULL,
+    ruler_id INTEGER,
+    ideology TEXT NOT NULL,
+    founded_year INTEGER NOT NULL,
+    collapsed_year INTEGER,
+    alive INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS diplomacy_relations (
+    faction_a INTEGER NOT NULL,
+    faction_b INTEGER NOT NULL,
+    score REAL NOT NULL,
+    status TEXT NOT NULL,
+    truce_until_year INTEGER NOT NULL,
+    grudge REAL NOT NULL,
+    PRIMARY KEY (faction_a, faction_b)
+);
+
+CREATE TABLE IF NOT EXISTS wars (
+    id INTEGER PRIMARY KEY,
+    attacker_faction_id INTEGER NOT NULL,
+    defender_faction_id INTEGER NOT NULL,
+    attacker_allies_json TEXT NOT NULL,
+    defender_allies_json TEXT NOT NULL,
+    start_year INTEGER NOT NULL,
+    end_year INTEGER,
+    casualties INTEGER NOT NULL,
+    battles_fought INTEGER NOT NULL,
+    casus_belli TEXT NOT NULL,
+    active INTEGER NOT NULL,
+    outcome TEXT
 );
 
 CREATE TABLE IF NOT EXISTS characters (
@@ -99,6 +142,9 @@ CREATE TABLE IF NOT EXISTS settlement_snapshots (
     is_danger_zone INTEGER NOT NULL,
     dragon_shielded INTEGER NOT NULL,
     status TEXT NOT NULL,
+    faction_name TEXT NOT NULL DEFAULT '',
+    has_archive INTEGER NOT NULL DEFAULT 0,
+    known_techs_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (year, settlement_id)
 );
 
@@ -170,9 +216,10 @@ def save_simulation(
                 """
                 INSERT INTO settlements (
                     id, name, population, food, x, y, tech_level, ruler_id,
-                    is_danger_zone, biome, region_id, founded_year, destroyed_year,
-                    alive, fortification, relics
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    is_danger_zone, biome, region_id, faction_id, founded_year, destroyed_year,
+                    alive, fortification, defense_level, has_archive, archive_level,
+                    known_techs_json, relics
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -187,13 +234,88 @@ def save_simulation(
                         int(s.is_danger_zone),
                         s.biome.value,
                         s.region_id,
+                        s.faction_id,
                         s.founded_year,
                         s.destroyed_year,
                         int(s.alive),
                         s.fortification,
+                        s.defense_level,
+                        int(s.has_archive),
+                        s.archive_level,
+                        json.dumps(sorted(s.known_techs)),
                         s.relics,
                     )
                     for s in world.settlements.values()
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO factions (
+                    id, name, tier, ruling_house, capital_settlement_id, ruler_id,
+                    ideology, founded_year, collapsed_year, alive
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        f.id,
+                        f.name,
+                        f.tier.value,
+                        f.ruling_house,
+                        f.capital_settlement_id,
+                        f.ruler_id,
+                        f.ideology,
+                        f.founded_year,
+                        f.collapsed_year,
+                        int(f.alive),
+                    )
+                    for f in world.factions.values()
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO diplomacy_relations (
+                    faction_a, faction_b, score, status, truce_until_year, grudge
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        rel.faction_a,
+                        rel.faction_b,
+                        rel.score,
+                        rel.status.value,
+                        rel.truce_until_year,
+                        round(rel.grudge, 2),
+                    )
+                    for rel in world.diplomacy.values()
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO wars (
+                    id, attacker_faction_id, defender_faction_id, attacker_allies_json,
+                    defender_allies_json, start_year, end_year, casualties, battles_fought,
+                    casus_belli, active, outcome
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        w.id,
+                        w.attacker_faction_id,
+                        w.defender_faction_id,
+                        json.dumps(sorted(w.attacker_allies)),
+                        json.dumps(sorted(w.defender_allies)),
+                        w.start_year,
+                        w.end_year,
+                        w.casualties,
+                        w.battles_fought,
+                        w.casus_belli,
+                        int(w.active),
+                        w.outcome,
+                    )
+                    for w in world.wars.values()
                 ],
             )
 
@@ -270,8 +392,9 @@ def save_simulation(
                 """
                 INSERT INTO settlement_snapshots (
                     year, settlement_id, name, x, y, population, house, ruler_name,
-                    tech_level, biome, is_danger_zone, dragon_shielded, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    tech_level, biome, is_danger_zone, dragon_shielded, status,
+                    faction_name, has_archive, known_techs_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -288,6 +411,9 @@ def save_simulation(
                         int(ss.is_danger_zone),
                         int(ss.dragon_shielded),
                         ss.status,
+                        ss.faction_name,
+                        int(ss.has_archive),
+                        ss.known_techs_count,
                     )
                     for ss in result.settlement_snapshots
                 ],
@@ -424,6 +550,9 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "danger": ss.is_danger_zone,
                 "shielded": ss.dragon_shielded,
                 "status": ss.status,
+                "faction": ss.faction_name,
+                "hasArchive": ss.has_archive,
+                "knownTechsCount": ss.known_techs_count,
             }
         )
 

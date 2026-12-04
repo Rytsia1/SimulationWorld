@@ -101,6 +101,11 @@ def main(argv: list[str] | None = None) -> int:
             f"  Dragonbonds Forged: {st['dragonbond_forged']} | Lost: {st['dragonbond_lost']} | "
             f"Active Bonded Houses: {st['active_dragonbond_houses']}"
         )
+        print(
+            f"  Factions Active: {st.get('active_factions', 0)}/{st.get('total_factions', 0)} | "
+            f"Wars: {st['wars_fought']} | Archives Burned: {st.get('archives_burned', 0)} | "
+            f"Tech Lost/Rediscovered: {st.get('techs_lost', 0)}/{st.get('techs_rediscovered', 0)}"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:

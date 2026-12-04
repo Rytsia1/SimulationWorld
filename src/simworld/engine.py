@@ -8,9 +8,25 @@ import time
 from dataclasses import dataclass, field
 
 from simworld.ai import choose_ruler_action
+from simworld.diplomacy import (
+    create_faction_for_settlement,
+    get_or_create_relation,
+    step_diplomacy_phase,
+    step_internal_politics,
+    sync_factions_and_tiers,
+)
+from simworld.knowledge import (
+    burn_archive_and_check_loss,
+    check_global_tech_extinction,
+    diffuse_knowledge_yearly,
+    excavate_lost_tech_from_region,
+    recompute_settlement_derived_stats,
+    research_settlement_knowledge,
+)
 from simworld.models import (
     Biome,
     Character,
+    DiplomacyStatus,
     EventLog,
     Region,
     Settlement,
@@ -18,6 +34,7 @@ from simworld.models import (
     World,
     YearlySnapshot,
 )
+from simworld.warfare import declare_war, step_war_declarations, step_war_resolution
 from simworld.worldgen import (
     clamp,
     create_initial_world,
@@ -119,7 +136,7 @@ class SimulationEngine:
 
         for year in range(1, self.config.years + 1):
             self.world.year = year
-            migration_year = self._tick_year()
+            migration_year = self.step_year()
 
             total_pop = self.world.total_population()
             if total_pop > self._peak_population:
@@ -164,7 +181,13 @@ class SimulationEngine:
             "total_houses": len(self.world.house_founding_years),
             "total_characters": len(self.world.characters),
             "expeditions_launched": self._expeditions_launched,
-            "wars_fought": self._wars_fought,
+            "wars_fought": len(self.world.wars),
+            "active_factions": len(self.world.living_factions()),
+            "total_factions": len(self.world.factions),
+            "archives_burned": sum(1 for e in self.events if e.event_type == "ARCHIVE_BURNED"),
+            "techs_lost": sum(1 for e in self.events if e.event_type == "TECH_LOST"),
+            "techs_rediscovered": sum(1 for e in self.events if e.event_type == "TECH_REDISCOVERED"),
+            "currently_lost_techs": len(self.world.lost_techs),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -206,6 +229,7 @@ class SimulationEngine:
             ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
             house = ruler.house if ruler else "Unclaimed"
             ruler_name = ruler.name if ruler else "None"
+            fac = self.world.factions.get(s.faction_id)
             self.settlement_snapshots.append(
                 SettlementSnapshot(
                     year=yr,
@@ -221,28 +245,58 @@ class SimulationEngine:
                     is_danger_zone=s.is_danger_zone,
                     dragon_shielded=self.world.settlement_is_dragon_shielded(s) if s.alive else False,
                     status="active" if s.alive else "destroyed",
+                    faction_name=fac.name if fac else "Independent",
+                    has_archive=s.has_archive if s.alive else False,
+                    known_techs_count=len(s.known_techs) if s.alive else 0,
                 )
             )
 
-    def _tick_year(self) -> bool:
-        """Run the strict 4-phase yearly tick pipeline."""
-        # Phase 1: Population, food, and economy
-        self._phase_economy_and_population()
+    def _register_character(self, c: Character) -> None:
+        self._living_char_ids.add(c.id)
+        self._active_houses.add(c.house)
+        self._existing_houses.add(c.house)
+        self.world.house_founding_years.setdefault(c.house, self.world.year)
 
-        # Phase 2: Global rules / periodic threats
+    def step_year(self) -> bool:
+        """Public single-year tick pipeline: economy, threats, diplomacy, warfare, AI, succession."""
+        # Phase 1: Population, food, economy & inter-settlement knowledge diffusion
+        self._phase_economy_and_population()
+        diffuse_knowledge_yearly(self.world, self.rng)
+
+        # Phase 2: Global rules / periodic threats (Dragon Migration & Elder Wyrm Surge)
         migration_year = self._phase_global_threats()
         if self._check_continent_extinction():
             return migration_year
 
-        # Phase 3: Trait-based ruler AI (Utility Scoring)
+        # Phase 3: Faction Diplomacy Matrix, Alliances, Internal House Politics & Multi-Year Warfare
+        sync_factions_and_tiers(self.world, self._emit)
+        step_diplomacy_phase(self.world, self.rng, self._emit)
+        step_internal_politics(self.world, self.rng, self._emit, declare_war)
+        step_war_declarations(self.world, self.rng, self._emit)
+        step_war_resolution(
+            self.world,
+            self.rng,
+            self._emit,
+            self._kill_character,
+            self._register_character,
+            self._destroy_settlement,
+        )
+        if self._check_continent_extinction():
+            return migration_year
+
+        # Phase 4: Trait-based ruler AI (Utility Scoring)
         self._phase_ruler_ai()
         if self._check_continent_extinction():
             return migration_year
 
-        # Phase 4: Aging, death, succession, and lineage lifecycle
+        # Phase 5: Aging, death, succession, lineage & faction tier sync
         self._phase_aging_and_succession()
+        sync_factions_and_tiers(self.world, self._emit)
         self._check_continent_extinction()
         return migration_year
+
+    def _tick_year(self) -> bool:
+        return self.step_year()
 
     # ------------------------------------------------------------------
     # PHASE 1: Population, Food, and Economy
@@ -270,13 +324,18 @@ class SimulationEngine:
             empathy_bonus = 0.05 * ruler.trait("empathy") if (ruler and ruler.alive) else 0.0
             ally_bonus = min(0.12, 0.03 * sum(1 for aid in s.allies if self.world.settlements[aid].alive))
 
+            crop_bonus = 0.12 if "crop_rotation" in s.known_techs else 0.0
+            ship_bonus = 0.04 if "shipwrighting" in s.known_techs else 0.0
+
             # Food production & consumption
             yield_per_capita = (
                 0.86
                 + 0.17 * region.fertility
                 + 0.025 * min(s.tech_level, 8.0)
+                + crop_bonus
                 + empathy_bonus
                 + ally_bonus
+                + ship_bonus
             ) * harvest_mod * self.rng.uniform(0.90, 1.10)
 
             produced = s.population * yield_per_capita
@@ -319,10 +378,9 @@ class SimulationEngine:
                     self._destroy_settlement(s, "starvation and abandonment", impact_score=8)
                     continue
 
-            # Gentle wear on fortification & slight generational knowledge drift
+            # Gentle wear on fortification & derived defense_level sync
             s.fortification = max(0.0, round(s.fortification - 0.011, 4))
-            if s.tech_level > 2.5 and self.rng.random() < 0.03:
-                s.tech_level = round(max(1.0, s.tech_level - 0.05), 3)
+            recompute_settlement_derived_stats(s)
 
     # ------------------------------------------------------------------
     # PHASE 2: Global Rules & Periodic Threats
@@ -406,19 +464,27 @@ class SimulationEngine:
             # Unshielded settlement takes severe dragonfire damage
             in_corridor = s.is_danger_zone
             base_intensity = 0.78 if in_corridor else 0.46
-            protection = clamp(s.fortification * 0.60 + min(s.tech_level, 8.0) * 0.025, 0.0, 0.72)
+            vault_bonus = 0.12 if "stone_vaults" in s.known_techs else 0.0
+            protection = clamp(s.fortification * 0.56 + vault_bonus + min(s.tech_level, 8.0) * 0.022, 0.0, 0.76)
             burn_fraction = clamp((base_intensity - 0.55 * protection) * self.rng.uniform(0.85, 1.25), 0.14, 0.95)
             casualties = max(12, int(s.population * burn_fraction))
             s.population = max(0, s.population - casualties)
             s.food = round(s.food * (0.25 + 0.40 * protection), 1)
             s.fortification = round(max(0.0, s.fortification - 0.45), 3)
-            # Burned libraries/archives cause arcane regression
-            s.tech_level = round(max(1.0, s.tech_level - (0.55 * (1.0 - protection))), 3)
+            recompute_settlement_derived_stats(s)
 
             raze_prob = (0.55 * (1.0 - protection)) if in_corridor else (0.18 * (1.0 - protection))
+            cause_label = "the Elder Wyrm Surge" if elder_surge and not in_corridor else "the Great Dragon Migration"
             if s.population < 45 or (s.fortification < 0.25 and self.rng.random() < raze_prob):
                 razed += 1
-                cause_label = "the Elder Wyrm Surge" if elder_surge and not in_corridor else "the Great Dragon Migration"
+                burn_archive_and_check_loss(
+                    self.world,
+                    s,
+                    cause=cause_label,
+                    rng=self.rng,
+                    emit=self._emit,
+                    severity=0.88,
+                )
                 self._destroy_settlement(s, cause_label, impact_score=9)
             else:
                 scorched += 1
@@ -435,6 +501,15 @@ class SimulationEngine:
                         f"Migrating dragons scorched {s.name}, killing {casualties:,} people"
                         + (f" including ruler {ruler.name} of House {ruler.house}." if ruler_died and ruler else ".")
                     ),
+                )
+                # Dragonfire can burn local archives even when the city survives
+                burn_archive_and_check_loss(
+                    self.world,
+                    s,
+                    cause=cause_label,
+                    rng=self.rng,
+                    emit=self._emit,
+                    severity=clamp(0.65 - 0.40 * protection, 0.22, 0.78),
                 )
 
         self._emit(
@@ -491,30 +566,13 @@ class SimulationEngine:
         s.food = min(max(400.0, s.population * 4.0), s.food + bonus_food)
 
     def _act_research_arcane(self, s: Settlement, ruler: Character) -> None:
-        region = self.world.regions[s.region_id]
-        gain = (0.008 + 0.012 * ruler.trait("curiosity") + 0.008 * ruler.trait("cunning")) * region.relic_richness
-        prev_tier = int(s.tech_level)
-        s.tech_level = round(min(10.0, s.tech_level + gain), 3)
-        new_tier = int(s.tech_level)
-
-        if new_tier > prev_tier:
-            s.relics += 1
-            impact = 7 if new_tier in (3, 5, 7, 9) else 5
-            self._emit(
-                event_type="ARCANE_BREAKTHROUGH",
-                impact_score=impact,
-                actor_ids=[ruler.id],
-                settlement_id=s.id,
-                summary=(
-                    f"Under {ruler.name} of House {ruler.house}, scholars in {s.name} unlocked "
-                    f"Arcane Tier {new_tier} lore from the {s.biome.value}."
-                ),
-            )
+        research_settlement_knowledge(self.world, s, ruler, self.rng, self._emit)
 
     def _act_fortify(self, s: Settlement, ruler: Character) -> None:
         prev = s.fortification
         gain = 0.10 + 0.08 * ruler.trait("caution") + 0.012 * s.tech_level
         s.fortification = round(min(1.0, s.fortification + gain), 3)
+        recompute_settlement_derived_stats(s)
         if prev < 0.75 <= s.fortification:
             self._emit(
                 event_type="FORTRESS_COMPLETED",
@@ -522,8 +580,8 @@ class SimulationEngine:
                 actor_ids=[ruler.id],
                 settlement_id=s.id,
                 summary=(
-                    f"{ruler.name} of House {ruler.house} completed dragon-fire vaults in {s.name}, "
-                    f"fortifying the town against future migrations."
+                    f"{ruler.name} of House {ruler.house} completed dragon-fire vaults in {s.name} "
+                    f"(Defense {s.defense_level:.1f}), fortifying the town against migrations and sieges."
                 ),
             )
 
@@ -643,6 +701,8 @@ class SimulationEngine:
             self._living_char_ids.add(founder.id)
             self._active_houses.add(col_house)
 
+            # Inherit a subset of parent's known technologies
+            inherited_techs = {t for t in s.known_techs if self.rng.random() < 0.78}
             colony = Settlement(
                 id=new_sid,
                 name=target.name,
@@ -650,15 +710,29 @@ class SimulationEngine:
                 food=max(120.0, food_share),
                 x=target.x,
                 y=target.y,
-                tech_level=round(max(1.0, s.tech_level * 0.90), 3),
+                tech_level=1.0,
                 ruler_id=founder.id,
                 is_danger_zone=target.is_danger_zone,
                 biome=target.biome,
                 region_id=target.id,
                 founded_year=self.world.year,
+                faction_id=s.faction_id,
                 fortification=0.12 if target.is_danger_zone else 0.05,
+                known_techs=inherited_techs,
                 allies={s.id},
             )
+            recompute_settlement_derived_stats(colony)
+            # ~50% join parent Faction (building Kingdoms/Empires); ~50% charter an independent City-State Faction
+            parent_fac = self.world.factions.get(s.faction_id)
+            parent_size = len(self.world.faction_settlements(s.faction_id)) if parent_fac else 1
+            if col_house != ruler.house or (parent_size >= 3 and self.rng.random() < 0.65) or self.rng.random() < 0.42:
+                new_fac = create_faction_for_settlement(self.world, colony, founder, self.rng)
+                rel = get_or_create_relation(self.world, s.faction_id, new_fac.id)
+                rel.score = 18.0
+                fac_note = f" as the independent {new_fac.name}"
+            else:
+                fac_note = f" under the banner of {parent_fac.name}" if parent_fac else ""
+
             s.allies.add(colony.id)
             self.world.settlements[colony.id] = colony
             target.settled_by = colony.id
@@ -670,25 +744,28 @@ class SimulationEngine:
                 actor_ids=[ruler.id, founder.id],
                 settlement_id=colony.id,
                 summary=(
-                    f"Expedition from {s.name} founded {colony.name} in the {colony.biome.value}, "
+                    f"Expedition from {s.name} founded {colony.name} in the {colony.biome.value}{fac_note}, "
                     f"led by {founder.name} of House {founder.house} with {settlers} settlers."
                 ),
             )
+            # If the region holds buried lost tech, settlers may immediately unearth it
+            excavate_lost_tech_from_region(self.world, colony, founder, target, self.rng, self._emit)
         else:
-            # Relic & lore haul
-            relic_boost = round(0.18 * target.relic_richness, 3)
-            s.tech_level = round(min(10.0, s.tech_level + relic_boost), 3)
-            s.relics += 1
-            self._emit(
-                event_type="RELIC_DISCOVERED",
-                impact_score=6 if target.relic_richness >= 1.8 else 4,
-                actor_ids=[ruler.id],
-                settlement_id=s.id,
-                summary=(
-                    f"Explorers from {s.name} charted {target.name} ({target.biome.value}) "
-                    f"and returned with ancient relics (+{relic_boost:.2f} tech)."
-                ),
-            )
+            # Try to excavate lost tech from ruins first; otherwise bring back arcane relics
+            excavated = excavate_lost_tech_from_region(self.world, s, ruler, target, self.rng, self._emit)
+            if not excavated:
+                s.relics += 1
+                recompute_settlement_derived_stats(s)
+                self._emit(
+                    event_type="RELIC_DISCOVERED",
+                    impact_score=6 if target.relic_richness >= 1.8 else 4,
+                    actor_ids=[ruler.id],
+                    settlement_id=s.id,
+                    summary=(
+                        f"Explorers from {s.name} charted {target.name} ({target.biome.value}) "
+                        f"and returned with ancient relics (Tech {s.tech_level:.2f})."
+                    ),
+                )
 
     def _act_attempt_dragon_bond(self, s: Settlement, ruler: Character) -> None:
         if self.world.year < self._bond_cd.get(s.id, 0):
@@ -704,7 +781,8 @@ class SimulationEngine:
         )
         peak_bonus = 0.015 if s.biome == Biome.DRAGON_PEAKS else 0.0
         tech_bonus = min(0.015, max(0.0, (s.tech_level - 1.8) * 0.003))
-        success_prob = clamp(0.004 + 0.024 * skill + peak_bonus + tech_bonus, 0.005, 0.048)
+        wyrm_lore_mult = 1.45 if "wyrm_lore" in s.known_techs else 1.0
+        success_prob = clamp((0.004 + 0.024 * skill + peak_bonus + tech_bonus) * wyrm_lore_mult, 0.005, 0.065)
 
         if self.rng.random() < success_prob:
             self.world.dragonbond_houses.add(ruler.house)
@@ -754,162 +832,66 @@ class SimulationEngine:
         living_others = [o for o in self.world.living_settlements() if o.id != s.id]
         if not living_others:
             return
-        unallied = [o for o in living_others if o.id not in s.allies]
-        if unallied:
-            partner = min(unallied, key=lambda o: math.hypot(o.x - s.x, o.y - s.y))
-            p_ruler = self.world.characters.get(partner.ruler_id) if partner.ruler_id else None
-            p_emp = p_ruler.trait("empathy") if (p_ruler and p_ruler.alive) else 0.5
-            accept_prob = clamp(0.35 + 0.35 * ruler.trait("empathy") + 0.30 * p_emp, 0.15, 0.90)
-            if self.rng.random() < accept_prob:
+        foreign = [o for o in living_others if o.faction_id != s.faction_id]
+        if foreign:
+            partner = min(foreign, key=lambda o: math.hypot(o.x - s.x, o.y - s.y))
+            rel = get_or_create_relation(self.world, s.faction_id, partner.faction_id)
+            if rel.status != DiplomacyStatus.AT_WAR:
+                rel.score = round(clamp(rel.score + 4.5 + 4.0 * ruler.trait("empathy"), -100.0, 100.0), 2)
                 s.allies.add(partner.id)
                 partner.allies.add(s.id)
-                s.rivals.discard(partner.id)
-                partner.rivals.discard(s.id)
-                # Tech diffusion between allies
-                avg_t = (s.tech_level + partner.tech_level) / 2.0
-                if s.tech_level < avg_t:
-                    s.tech_level = round(s.tech_level + (avg_t - s.tech_level) * 0.25, 3)
-                if partner.tech_level < avg_t:
-                    partner.tech_level = round(partner.tech_level + (avg_t - partner.tech_level) * 0.25, 3)
-                self._emit(
-                    event_type="ALLIANCE_FORMED",
-                    impact_score=5,
-                    actor_ids=[aid for aid in (ruler.id, partner.ruler_id) if aid is not None],
-                    settlement_id=s.id,
-                    summary=(
-                        f"{s.name} (House {ruler.house}) forged a trade alliance with {partner.name}, "
-                        f"sharing food routes and arcane knowledge."
-                    ),
-                )
-        else:
-            # Aid a hungry ally if any
-            needy = [self.world.settlements[aid] for aid in s.allies if self.world.settlements[aid].alive]
-            if needy:
-                target = min(needy, key=lambda o: o.food / max(o.population, 1))
-                if s.food > s.population * 1.6 and target.food < target.population * 1.1:
-                    gift = min(s.food * 0.15, target.population * 0.5)
-                    s.food -= gift
-                    target.food += gift
+        # Aid a hungry ally or same-faction town if any
+        friends = [
+            o for o in living_others
+            if o.faction_id == s.faction_id or o.id in s.allies
+        ]
+        if friends:
+            target = min(friends, key=lambda o: o.food / max(o.population, 1))
+            if s.food > s.population * 1.6 and target.food < target.population * 1.1:
+                gift = min(s.food * 0.15, target.population * 0.5)
+                s.food -= gift
+                target.food += gift
 
     def _act_raid_conquer(self, s: Settlement, ruler: Character) -> None:
         if self.world.year < self._war_cd.get(s.id, 0):
             return
         targets = [
             o for o in self.world.living_settlements()
-            if o.id != s.id and o.id not in s.allies
+            if o.id != s.id and o.faction_id != s.faction_id
         ]
         if not targets:
             return
-        self._war_cd[s.id] = self.world.year + 14
-        self._wars_fought += 1
-
         defender = min(targets, key=lambda o: math.hypot(o.x - s.x, o.y - s.y))
-        def_ruler = self.world.characters.get(defender.ruler_id) if defender.ruler_id else None
+        rel = get_or_create_relation(self.world, s.faction_id, defender.faction_id)
+        if rel.status in (DiplomacyStatus.ALLIED, DiplomacyStatus.TRUCE):
+            return
 
-        atk_dragon = 1.95 if self.world.settlement_is_dragon_shielded(s) else 1.0
-        def_dragon = 1.95 if self.world.settlement_is_dragon_shielded(defender) else 1.0
-
-        atk_power = (
-            s.population
-            * (1.0 + 0.15 * s.tech_level + 0.30 * ruler.trait("courage") + 0.25 * ruler.trait("cunning"))
-            * atk_dragon
-            * self.rng.uniform(0.80, 1.20)
-        )
-        def_power = (
-            defender.population
-            * (1.0 + 0.15 * defender.tech_level + 0.45 * defender.fortification)
-            * def_dragon
-            * self.rng.uniform(0.80, 1.20)
-        )
-
+        self._war_cd[s.id] = self.world.year + 14
+        # Border skirmish stokes diplomatic hostility & grievances that trigger formal multi-year Wars
+        rel.score = round(clamp(rel.score - 14.0, -100.0, 100.0), 2)
+        rel.grudge += 10.0
+        s.allies.discard(defender.id)
+        defender.allies.discard(s.id)
         s.rivals.add(defender.id)
         defender.rivals.add(s.id)
 
-        if atk_power > def_power * 1.35:
-            # Decisive conquest: install a governor from the conquering house!
-            atk_loss = max(8, int(s.population * 0.08))
-            def_loss = max(15, int(defender.population * 0.24))
-            s.population = max(25, s.population - atk_loss)
-            defender.population = max(20, defender.population - def_loss)
-
-            loot = defender.food * 0.30
-            defender.food = max(0.0, defender.food - loot)
-            s.food += loot
-
-            if def_ruler and def_ruler.alive:
-                self._kill_character(def_ruler, f"slain defending {defender.name} against {s.name}")
-
-            # Install new governor from conquering house
-            gov_age = self.rng.randint(22, 36)
-            governor = Character(
-                id=self.world.allocate_character_id(),
-                name=generate_person_name(self.rng),
-                house=ruler.house,
-                age=gov_age,
-                parent_id=ruler.id,
-                alive=True,
-                traits=inherit_traits(ruler.traits, self.rng),
-                birth_year=self.world.year - gov_age,
-                settlement_id=defender.id,
-                role="RULER",
-            )
-            ruler.children_count += 1
-            self.world.characters[governor.id] = governor
-            self._living_char_ids.add(governor.id)
-            defender.ruler_id = governor.id
-            # New ruler brings settlement into alliance with conqueror
-            s.allies.add(defender.id)
-            defender.allies.add(s.id)
-
-            dragon_tag = " with dragonfire" if atk_dragon > 1.0 else ""
-            self._emit(
-                event_type="SETTLEMENT_CONQUERED",
-                impact_score=9 if atk_dragon > 1.0 or def_dragon > 1.0 else 8,
-                actor_ids=[aid for aid in (ruler.id, def_ruler.id if def_ruler else None, governor.id) if aid],
-                settlement_id=defender.id,
-                summary=(
-                    f"{ruler.name} of House {ruler.house} marched from {s.name} and conquered {defender.name}"
-                    f"{dragon_tag}, installing {governor.name} of House {ruler.house} as ruler."
-                ),
-            )
-        elif atk_power > def_power:
-            # Successful raid
-            atk_loss = max(6, int(s.population * 0.07))
-            def_loss = max(10, int(defender.population * 0.14))
-            s.population = max(20, s.population - atk_loss)
-            defender.population = max(20, defender.population - def_loss)
-            loot = defender.food * 0.22
-            defender.food = max(0.0, defender.food - loot)
-            s.food += loot
-            self._emit(
-                event_type="WAR_RAID",
-                impact_score=6,
-                actor_ids=[aid for aid in (ruler.id, def_ruler.id if def_ruler else None) if aid],
-                settlement_id=defender.id,
-                summary=(
-                    f"Raiders from {s.name} plundered {defender.name} ({def_loss} defenders lost, "
-                    f"{int(loot)} food seized)."
-                ),
-            )
-        else:
-            # Repelled attack; conquering ruler risks death in battle
-            atk_loss = max(12, int(s.population * 0.14))
-            def_loss = max(6, int(defender.population * 0.07))
-            s.population = max(20, s.population - atk_loss)
-            defender.population = max(20, defender.population - def_loss)
-            ruler_killed = self.rng.random() < 0.30
-            if ruler_killed:
-                self._kill_character(ruler, f"slain leading a failed assault on {defender.name}")
-            self._emit(
-                event_type="WAR_REPELLED",
-                impact_score=7 if ruler_killed else 5,
-                actor_ids=[aid for aid in (ruler.id, def_ruler.id if def_ruler else None) if aid],
-                settlement_id=defender.id,
-                summary=(
-                    f"{defender.name} repelled an assault from {s.name} ({atk_loss} attackers lost)"
-                    + (f", slaying {ruler.name} of House {ruler.house} in battle." if ruler_killed else ".")
-                ),
-            )
+        atk_loss = max(5, int(s.population * 0.04))
+        def_loss = max(6, int(defender.population * 0.06))
+        s.population = max(20, s.population - atk_loss)
+        defender.population = max(20, defender.population - def_loss)
+        loot = defender.food * 0.14
+        defender.food = max(0.0, defender.food - loot)
+        s.food += loot
+        self._emit(
+            event_type="WAR_RAID",
+            impact_score=6,
+            actor_ids=[aid for aid in (ruler.id, defender.ruler_id) if aid is not None],
+            settlement_id=defender.id,
+            summary=(
+                f"Border raiders from {s.name} (House {ruler.house}) struck {defender.name}, "
+                f"seizing {int(loot)} food and driving relations down to {rel.score:.0f}."
+            ),
+        )
 
     # ------------------------------------------------------------------
     # PHASE 4: Aging, Death, Succession & Dynasty Lifecycle
@@ -1100,6 +1082,13 @@ class SimulationEngine:
         if region.settled_by == s.id:
             region.settled_by = None
 
+        # Any remaining techs in the destroyed settlement are buried in ruins & checked for global TECH_LOST
+        remaining_techs = sorted(s.known_techs)
+        for tid in remaining_techs:
+            region.buried_techs.add(tid)
+        s.has_archive = False
+        s.archive_level = 0
+
         # Any tracked characters residing in the destroyed settlement perish
         dead_actors: list[int] = []
         for cid in sorted(self._living_char_ids):
@@ -1115,6 +1104,7 @@ class SimulationEngine:
             settlement_id=s.id,
             summary=f"{s.name} ({s.biome.value}) fell to {cause} and was reduced to ruins.",
         )
+        check_global_tech_extinction(self.world, remaining_techs, s, cause, self._emit)
 
     def _check_continent_extinction(self) -> bool:
         if self.world.extinct:
