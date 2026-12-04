@@ -3,13 +3,32 @@ import { finalizeDataset } from './timelineIndex';
 import {
   extractHouseHint,
   mapRawEventTypeToCategory,
+  type ActiveMigrationFrame,
+  type ActivePartyFrame,
+  type ActiveQuestFrame,
+  type ActiveTradeRouteFrame,
+  type AncientCivilizationSummary,
+  type ArcaneOrderSummary,
+  type ArtifactBadge,
+  type ArtifactBiography,
   type BiomeGridData,
+  type CultureProfile,
+  type DeadMagicZoneSite,
+  type DeitySummary,
+  type GuildBadge,
+  type GuildProfile,
+  type HistoricalAge,
   type HistoryEvent,
+  type LeyLineData,
+  type LeyNexusData,
+  type LivingDungeonFrame,
+  type NobleHouseSummary,
   type RegionSite,
   type RiftSite,
   type SettlementFrame,
   type SimulationDataset,
   type SnapshotFrame,
+  type WildMagicZoneSite,
 } from './types';
 
 let sqlPromise: Promise<SqlJsStatic> | null = null;
@@ -39,8 +58,19 @@ function queryObjects(
   });
 }
 
+function parseJsonSafe<T>(raw: unknown, fallback: T): T {
+  if (raw === null || raw === undefined || raw === '') return fallback;
+  try {
+    return JSON.parse(String(raw)) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 /**
- * Loads a SimWorld SQLite (.db) file directly in the browser via sql.js WebAssembly.
+ * Loads a SimWorld SQLite (.db) file directly in the browser via sql.js WebAssembly,
+ * achieving full feature parity with the Unified Web JSON bundle while remaining
+ * backward-compatible with older .db files.
  */
 export async function loadSqliteDatabase(
   buffer: ArrayBuffer,
@@ -62,7 +92,7 @@ export async function loadSqliteDatabase(
       );
     }
 
-    // 1. Metadata
+    // 1. Metadata (run_meta)
     const metaMap = new Map<string, unknown>();
     if (tables.has('run_meta')) {
       for (const row of queryObjects(db, 'SELECT key, value FROM run_meta')) {
@@ -88,7 +118,7 @@ export async function loadSqliteDatabase(
         )
       : [];
 
-    // 3. Per-settlement snapshots (new schema) or fallback reconstruction from settlements table
+    // 3. Per-settlement snapshots (full parity with jsonLoader.ts + legacy fallback)
     const byYear = new Map<number, SettlementFrame[]>();
     if (tables.has('settlement_snapshots')) {
       const ssCols = new Set(
@@ -96,12 +126,15 @@ export async function loadSqliteDatabase(
       );
       const hasGrandCols = ssCols.has('faction_name') && ssCols.has('has_archive');
       const hasRaceCols = ssCols.has('race') && ssCols.has('subrace_id');
+      const hasParityCols = ssCols.has('extra_json') && ssCols.has('urban_tier');
+
       const sRows = queryObjects(
         db,
         `SELECT year, settlement_id, name, x, y, population, house, ruler_name,
                 tech_level, biome, is_danger_zone, dragon_shielded, status
                 ${hasGrandCols ? ', faction_name, has_archive, known_techs_count' : ''}
                 ${hasRaceCols ? ', race, subrace_id' : ''}
+                ${hasParityCols ? ', urban_tier, dominant_faith_id, arcane_level, culture_id, culture_name, extra_json' : ''}
          FROM settlement_snapshots
          ORDER BY year ASC, settlement_id ASC`,
       );
@@ -112,6 +145,10 @@ export async function loadSqliteDatabase(
           list = [];
           byYear.set(yr, list);
         }
+        const ex = hasParityCols
+          ? parseJsonSafe<Record<string, unknown>>(r.extra_json, {})
+          : {};
+
         list.push({
           id: Number(r.settlement_id),
           name: String(r.name),
@@ -130,20 +167,67 @@ export async function loadSqliteDatabase(
           knownTechsCount: hasGrandCols ? Number(r.known_techs_count ?? 0) : undefined,
           race: hasRaceCols ? String(r.race ?? 'Human') : undefined,
           subrace: hasRaceCols ? String(r.subrace_id ?? 'human') : undefined,
+          isLichRuled: Boolean(ex.isLichRuled ?? false),
+          undeadRatio: typeof ex.undeadRatio === 'number' ? ex.undeadRatio : 0,
+          shadowCells: Array.isArray(ex.shadowCells) ? (ex.shadowCells as string[]) : [],
+          rulerClass: typeof ex.rulerClass === 'string' ? ex.rulerClass : 'Fighter',
+          rulerLevel: typeof ex.rulerLevel === 'number' ? ex.rulerLevel : 3,
+          artifacts: Array.isArray(ex.artifacts) ? (ex.artifacts as ArtifactBadge[]) : [],
+          tradeImports: Array.isArray(ex.tradeImports) ? (ex.tradeImports as string[]) : [],
+          tradeExports: Array.isArray(ex.tradeExports) ? (ex.tradeExports as string[]) : [],
+          tradeShockYears: typeof ex.tradeShockYears === 'number' ? ex.tradeShockYears : 0,
+          tradeUnrest: typeof ex.tradeUnrest === 'number' ? ex.tradeUnrest : 0,
+          dominantFaithId: hasParityCols && r.dominant_faith_id !== null ? String(r.dominant_faith_id) : null,
+          faithSect: typeof ex.faithSect === 'string' ? ex.faithSect : null,
+          faithDevotion: typeof ex.faithDevotion === 'number' ? ex.faithDevotion : 0.65,
+          isApocalypticCult: Boolean(ex.isApocalypticCult ?? false),
+          apocalypticCultName: typeof ex.apocalypticCultName === 'string' ? ex.apocalypticCultName : null,
+          arcaneLevel: hasParityCols ? Number(r.arcane_level ?? 0) : 0,
+          leyFlux: typeof ex.leyFlux === 'number' ? ex.leyFlux : 0,
+          academyName: typeof ex.academyName === 'string' ? ex.academyName : null,
+          arcaneOrderName: typeof ex.arcaneOrderName === 'string' ? ex.arcaneOrderName : null,
+          hasMythal: Boolean(ex.hasMythal ?? false),
+          mythalName: typeof ex.mythalName === 'string' ? ex.mythalName : null,
+          guilds: Array.isArray(ex.guilds) ? (ex.guilds as GuildBadge[]) : [],
+          urbanTier: hasParityCols ? String(r.urban_tier ?? 'Hamlet') : 'Hamlet',
+          buildings: Array.isArray(ex.buildings) ? (ex.buildings as string[]) : [],
+          regentName: typeof ex.regentName === 'string' ? ex.regentName : null,
+          regentHouse: typeof ex.regentHouse === 'string' ? ex.regentHouse : null,
+          marriedHouses: Array.isArray(ex.marriedHouses) ? (ex.marriedHouses as string[]) : [],
+          rivalHouses: Array.isArray(ex.rivalHouses) ? (ex.rivalHouses as string[]) : [],
+          claimsCount: typeof ex.claimsCount === 'number' ? ex.claimsCount : 0,
+          diaspora:
+            ex.diaspora && typeof ex.diaspora === 'object'
+              ? (ex.diaspora as Record<string, number>)
+              : {},
+          culturalDiversity: typeof ex.culturalDiversity === 'number' ? ex.culturalDiversity : 0,
+          refugeeStrainYears: typeof ex.refugeeStrainYears === 'number' ? ex.refugeeStrainYears : 0,
+          ancientSecrets: Array.isArray(ex.ancientSecrets) ? (ex.ancientSecrets as string[]) : [],
+          decipheredLanguages: Array.isArray(ex.decipheredLanguages) ? (ex.decipheredLanguages as string[]) : [],
+          civicTraditions: Array.isArray(ex.civicTraditions) ? (ex.civicTraditions as string[]) : [],
+          lastFestival: typeof ex.lastFestival === 'string' ? ex.lastFestival : null,
+          cultureId: hasParityCols && r.culture_id !== null ? String(r.culture_id) : null,
+          cultureName: hasParityCols && r.culture_name !== null ? String(r.culture_name) : null,
         });
       }
     }
 
-    // Check whether snapshots table has dragon_population column
+    // 4. Yearly snapshots (extended overlays + backward compatibility)
     const snapCols = new Set(
       queryObjects(db, 'PRAGMA table_info(snapshots)').map((r) => String(r.name)),
     );
     const hasDragonCol = snapCols.has('dragon_population');
+    const hasOverlayCols = snapCols.has('weave_stability') && snapCols.has('active_parties_json');
 
     const rawSnaps = queryObjects(
       db,
       `SELECT year, total_population, active_settlements, avg_tech_level,
               dragonbond_houses, ${hasDragonCol ? 'dragon_population,' : ''} migration_year
+              ${
+                hasOverlayCols
+                  ? ', weave_stability, spellplague_active, active_parties_json, active_quests_json, active_trade_routes_json, living_dungeons_json, active_migrations_json'
+                  : ''
+              }
        FROM snapshots ORDER BY year ASC`,
     );
 
@@ -217,35 +301,61 @@ export async function loadSqliteDatabase(
         avgTechLevel: Number(r.avg_tech_level),
         dragonbondHouses: bonded,
         dragonPopulation: hasDragonCol ? Number(r.dragon_population) : inferredDragonPop,
+        weaveStability: hasOverlayCols ? Number(r.weave_stability ?? 100) : 100,
+        spellplagueActive: hasOverlayCols ? Number(r.spellplague_active ?? 0) === 1 : false,
         migrationYear: isMig,
+        activeParties: hasOverlayCols ? parseJsonSafe<ActivePartyFrame[]>(r.active_parties_json, []) : [],
+        activeQuests: hasOverlayCols ? parseJsonSafe<ActiveQuestFrame[]>(r.active_quests_json, []) : [],
+        activeTradeRoutes: hasOverlayCols
+          ? parseJsonSafe<ActiveTradeRouteFrame[]>(r.active_trade_routes_json, [])
+          : [],
+        livingDungeons: hasOverlayCols
+          ? parseJsonSafe<LivingDungeonFrame[]>(r.living_dungeons_json, [])
+          : [],
+        activeMigrations: hasOverlayCols
+          ? parseJsonSafe<ActiveMigrationFrame[]>(r.active_migrations_json, [])
+          : [],
         settlements: settlements ?? [],
       };
     });
 
-    // 4. Events
+    // 5. Events (including Historical Causality columns)
+    const evCols = new Set(
+      queryObjects(db, 'PRAGMA table_info(events)').map((r) => String(r.name)),
+    );
+    const hasCausalityCols =
+      evCols.has('cause_event_id') && evCols.has('root_event_id') && evCols.has('cause_relation');
     const rawEvents = queryObjects(
       db,
-      'SELECT id, year, event_type, impact_score, actor_ids_json, settlement_id, summary FROM events ORDER BY year ASC, id ASC',
+      `SELECT id, year, event_type, impact_score, actor_ids_json, settlement_id, summary
+              ${hasCausalityCols ? ', cause_event_id, root_event_id, cause_relation' : ''}
+       FROM events ORDER BY year ASC, id ASC`,
     );
     const events: HistoryEvent[] = rawEvents.map((r) => {
       const rawType = String(r.event_type);
       const summary = String(r.summary);
-      let actorIds: number[] = [];
-      try {
-        actorIds = JSON.parse(String(r.actor_ids_json ?? '[]'));
-      } catch {
-        actorIds = [];
-      }
       return {
         id: Number(r.id),
         year: Number(r.year),
         eventType: rawType,
         category: mapRawEventTypeToCategory(rawType),
         impactScore: Number(r.impact_score),
-        actorIds,
+        actorIds: parseJsonSafe<number[]>(r.actor_ids_json, []),
         settlementId: r.settlement_id !== null ? Number(r.settlement_id) : null,
         houseHint: extractHouseHint(summary),
         summary,
+        causeEventId:
+          hasCausalityCols && r.cause_event_id !== null && r.cause_event_id !== undefined
+            ? Number(r.cause_event_id)
+            : null,
+        rootEventId:
+          hasCausalityCols && r.root_event_id !== null && r.root_event_id !== undefined
+            ? Number(r.root_event_id)
+            : null,
+        causeRelation:
+          hasCausalityCols && r.cause_relation !== null && r.cause_relation !== undefined
+            ? String(r.cause_relation)
+            : null,
       };
     });
 
@@ -256,10 +366,11 @@ export async function loadSqliteDatabase(
         1,
     );
 
+    // 6. Extended World Metadata Tables (100% parity with export_web_json)
     const rifts: RiftSite[] = tables.has('abyssal_rifts')
       ? queryObjects(
           db,
-          'SELECT id, x, y, opened_year, closed_year FROM abyssal_rifts ORDER BY opened_year ASC',
+          'SELECT id, x, y, opened_year, closed_year FROM abyssal_rifts ORDER BY id ASC',
         ).map((r) => ({
           id: Number(r.id),
           x: Number(r.x),
@@ -267,6 +378,241 @@ export async function loadSqliteDatabase(
           openedYear: Number(r.opened_year),
           closedYear: r.closed_year !== null ? Number(r.closed_year) : null,
         }))
+      : [];
+
+    const deadMagicZones: DeadMagicZoneSite[] = tables.has('dead_magic_zones')
+      ? queryObjects(
+          db,
+          'SELECT id, x, y, radius, created_year, expires_year, origin_name FROM dead_magic_zones ORDER BY id ASC',
+        ).map((r) => ({
+          id: Number(r.id),
+          x: Number(r.x),
+          y: Number(r.y),
+          radius: Number(r.radius),
+          createdYear: Number(r.created_year),
+          expiresYear: Number(r.expires_year),
+          originName: String(r.origin_name),
+        }))
+      : [];
+
+    const artifacts: ArtifactBiography[] = tables.has('artifacts')
+      ? queryObjects(
+          db,
+          `SELECT id, name, archetype, is_cursed, origin_year, creator_name, creator_race,
+                  origin_deed, status, bonus_summary, times_looted, times_buried,
+                  times_rediscovered, longest_burial_years, history_json
+           FROM artifacts ORDER BY id ASC`,
+        ).map((r) => ({
+          id: Number(r.id),
+          name: String(r.name),
+          archetype: String(r.archetype),
+          isCursed: Number(r.is_cursed) === 1,
+          originYear: Number(r.origin_year),
+          creatorName: String(r.creator_name),
+          creatorRace: String(r.creator_race),
+          originDeed: String(r.origin_deed),
+          status: String(r.status),
+          bonusSummary: String(r.bonus_summary),
+          timesLooted: Number(r.times_looted),
+          timesBuried: Number(r.times_buried),
+          timesRediscovered: Number(r.times_rediscovered),
+          longestBurialYears: Number(r.longest_burial_years),
+          history: parseJsonSafe(r.history_json, []),
+        }))
+      : [];
+
+    const pantheon: DeitySummary[] = tables.has('pantheon')
+      ? queryObjects(
+          db,
+          `SELECT id, name, epithet, domain, alignment, orthodox_sect,
+                  worshiper_count, worshiper_share, divine_rank,
+                  schism_sects_json, fallen_year, ascended_from
+           FROM pantheon`,
+        ).map((r) => ({
+          id: String(r.id),
+          name: String(r.name),
+          epithet: String(r.epithet),
+          domain: String(r.domain),
+          alignment: String(r.alignment),
+          orthodoxSect: String(r.orthodox_sect),
+          worshiperCount: Number(r.worshiper_count),
+          worshiperShare: Number(r.worshiper_share),
+          divineRank: String(r.divine_rank),
+          schismSects: parseJsonSafe<string[]>(r.schism_sects_json, []),
+          fallenYear: r.fallen_year !== null ? Number(r.fallen_year) : null,
+          ascendedFrom: r.ascended_from !== null ? String(r.ascended_from) : null,
+        }))
+      : [];
+
+    const leyLines: LeyLineData[] = tables.has('ley_lines')
+      ? queryObjects(db, 'SELECT id, name, points_json, power FROM ley_lines ORDER BY id ASC').map((r) => ({
+          id: Number(r.id),
+          name: String(r.name),
+          points: parseJsonSafe<[number, number][]>(r.points_json, []),
+          power: Number(r.power),
+        }))
+      : [];
+
+    const leyNexuses: LeyNexusData[] = Array.isArray(metaMap.get('ley_nexuses'))
+      ? (metaMap.get('ley_nexuses') as LeyNexusData[])
+      : [];
+
+    const wildMagicZones: WildMagicZoneSite[] = tables.has('wild_magic_zones')
+      ? queryObjects(
+          db,
+          `SELECT id, x, y, radius, created_year, expires_year, origin_name, surges_count
+           FROM wild_magic_zones ORDER BY id ASC`,
+        ).map((r) => ({
+          id: Number(r.id),
+          x: Number(r.x),
+          y: Number(r.y),
+          radius: Number(r.radius),
+          createdYear: Number(r.created_year),
+          expiresYear: Number(r.expires_year),
+          originName: String(r.origin_name),
+          surgesCount: Number(r.surges_count),
+        }))
+      : [];
+
+    const arcaneOrders: ArcaneOrderSummary[] = tables.has('arcane_orders')
+      ? queryObjects(
+          db,
+          'SELECT id, name, school, founded_year, active FROM arcane_orders',
+        ).map((r) => ({
+          id: String(r.id),
+          name: String(r.name),
+          school: String(r.school),
+          foundedYear: Number(r.founded_year),
+          active: Number(r.active) === 1,
+        }))
+      : [];
+
+    let guilds: GuildProfile[] = [];
+    if (tables.has('guilds')) {
+      const rawGuilds = queryObjects(
+        db,
+        `SELECT id, guild_type, name, founding_year, leader_name, members_count,
+                reputation, resources, territory_settlement_ids_json,
+                allied_guild_ids_json, rival_guild_ids_json, historical_records_json, active
+         FROM guilds ORDER BY id ASC`,
+      );
+      const guildNameById = new Map<number, string>();
+      for (const r of rawGuilds) {
+        guildNameById.set(Number(r.id), String(r.name));
+      }
+      guilds = rawGuilds.map((r) => {
+        const terr = parseJsonSafe<number[]>(r.territory_settlement_ids_json, []);
+        const alliedIds = parseJsonSafe<number[]>(r.allied_guild_ids_json, []);
+        const rivalIds = parseJsonSafe<number[]>(r.rival_guild_ids_json, []);
+        return {
+          id: Number(r.id),
+          guildType: String(r.guild_type),
+          name: String(r.name),
+          foundingYear: Number(r.founding_year),
+          leaderName: String(r.leader_name),
+          membersCount: Number(r.members_count),
+          reputation: Number(r.reputation),
+          resources: Number(r.resources),
+          territoryCount: terr.length,
+          alliedNames: alliedIds
+            .map((aid) => guildNameById.get(aid))
+            .filter((n): n is string => Boolean(n)),
+          rivalNames: rivalIds
+            .map((rid) => guildNameById.get(rid))
+            .filter((n): n is string => Boolean(n)),
+          historicalRecords: parseJsonSafe(r.historical_records_json, []),
+          active: Number(r.active) === 1,
+        };
+      });
+    }
+
+    const nobleHouses: NobleHouseSummary[] = tables.has('noble_houses')
+      ? queryObjects(
+          db,
+          `SELECT name, race, founded_year, extinct_year, prestige,
+                  married_houses_json, rival_houses_json, marriages_count,
+                  assassinations_plotted, claims_pressed
+           FROM noble_houses
+           ORDER BY prestige DESC, marriages_count DESC
+           LIMIT 40`,
+        ).map((r) => ({
+          name: String(r.name),
+          race: String(r.race),
+          foundedYear: Number(r.founded_year),
+          extinctYear: r.extinct_year !== null ? Number(r.extinct_year) : null,
+          prestige: Number(r.prestige),
+          marriedHouses: parseJsonSafe<string[]>(r.married_houses_json, []),
+          rivalHouses: parseJsonSafe<string[]>(r.rival_houses_json, []),
+          marriagesCount: Number(r.marriages_count),
+          assassinationsPlotted: Number(r.assassinations_plotted),
+          claimsPressed: Number(r.claims_pressed),
+        }))
+      : [];
+
+    const ancientCivilizations: AncientCivilizationSummary[] = tables.has('ancient_civilizations')
+      ? queryObjects(
+          db,
+          `SELECT id, name, archetype, race_label, rise_year, fall_year, fall_cause,
+                  ruin_name, artifact_name, language_name, secret_id, secret_name,
+                  secret_effect, decipher_progress, language_deciphered,
+                  deciphered_year, deciphered_by_name, secret_unlocked,
+                  secret_unlocked_year, backfires_count
+           FROM ancient_civilizations`,
+        ).map((r) => ({
+          id: String(r.id),
+          name: String(r.name),
+          archetype: String(r.archetype),
+          raceLabel: String(r.race_label),
+          riseYear: Number(r.rise_year),
+          fallYear: Number(r.fall_year),
+          fallCause: String(r.fall_cause),
+          ruinName: String(r.ruin_name),
+          artifactName: r.artifact_name !== null ? String(r.artifact_name) : null,
+          languageName: String(r.language_name),
+          secretId: String(r.secret_id),
+          secretName: String(r.secret_name),
+          secretEffect: String(r.secret_effect),
+          decipherProgress: Number(r.decipher_progress),
+          languageDeciphered: Number(r.language_deciphered) === 1,
+          decipheredYear: r.deciphered_year !== null ? Number(r.deciphered_year) : null,
+          decipheredByName: r.deciphered_by_name !== null ? String(r.deciphered_by_name) : null,
+          secretUnlocked: Number(r.secret_unlocked) === 1,
+          secretUnlockedYear: r.secret_unlocked_year !== null ? Number(r.secret_unlocked_year) : null,
+          backfiresCount: Number(r.backfires_count),
+        }))
+      : [];
+
+    const cultures: CultureProfile[] = tables.has('cultures')
+      ? queryObjects(
+          db,
+          `SELECT id, name, ethos, native_language, language_family, origin_race,
+                  founded_year, extinct_year, parent_culture_ids_json, social_values_json,
+                  legal_system, architecture_style, marriage_custom, funeral_tradition,
+                  cultural_traditions_json, is_hybrid, shifts_count
+           FROM cultures`,
+        ).map((r) => ({
+          id: String(r.id),
+          name: String(r.name),
+          ethos: String(r.ethos),
+          nativeLanguage: String(r.native_language),
+          languageFamily: String(r.language_family),
+          originRace: String(r.origin_race),
+          foundedYear: Number(r.founded_year),
+          extinctYear: r.extinct_year !== null ? Number(r.extinct_year) : null,
+          parentCultureIds: parseJsonSafe<string[]>(r.parent_culture_ids_json, []),
+          socialValues: parseJsonSafe<string[]>(r.social_values_json, []),
+          legalSystem: String(r.legal_system),
+          architectureStyle: String(r.architecture_style),
+          marriageCustom: String(r.marriage_custom),
+          funeralTradition: String(r.funeral_tradition),
+          culturalTraditions: parseJsonSafe<string[]>(r.cultural_traditions_json, []),
+          isHybrid: Number(r.is_hybrid) === 1,
+          shiftsCount: Number(r.shifts_count),
+        }))
+      : [];
+
+    const ages: HistoricalAge[] = Array.isArray(metaMap.get('dynamic_ages'))
+      ? (metaMap.get('dynamic_ages') as HistoricalAge[])
       : [];
 
     const biomeGrid = (metaMap.get('biome_grid') as BiomeGridData | null | undefined) ?? null;
@@ -287,6 +633,18 @@ export async function loadSqliteDatabase(
           : [],
         biomeGrid,
         rifts,
+        deadMagicZones,
+        artifacts,
+        pantheon,
+        leyLines,
+        leyNexuses,
+        wildMagicZones,
+        arcaneOrders,
+        guilds,
+        nobleHouses,
+        ancientCivilizations,
+        cultures,
+        ages,
       },
       regions,
       snapshots,

@@ -354,6 +354,57 @@ CREATE TABLE IF NOT EXISTS cultures (
     history_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS quests (
+    id INTEGER PRIMARY KEY,
+    quest_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    trigger_condition TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    target_id TEXT,
+    sponsor_settlement_id INTEGER,
+    min_tier INTEGER NOT NULL,
+    urgency INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    posted_year INTEGER NOT NULL,
+    expires_year INTEGER NOT NULL,
+    claimed_by_party_id INTEGER,
+    failed_attempts INTEGER NOT NULL,
+    completed_year INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS adventuring_parties (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    member_ids_json TEXT NOT NULL,
+    home_settlement_id INTEGER NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    target_x REAL NOT NULL,
+    target_y REAL NOT NULL,
+    quest_type TEXT NOT NULL,
+    quest_label TEXT NOT NULL,
+    quest_id INTEGER,
+    quest_target_id TEXT,
+    quest_tier INTEGER NOT NULL,
+    founded_year INTEGER NOT NULL,
+    quests_completed INTEGER NOT NULL,
+    active INTEGER NOT NULL,
+    disbanded_year INTEGER,
+    outcome TEXT
+);
+
+CREATE TABLE IF NOT EXISTS dead_magic_zones (
+    id INTEGER PRIMARY KEY,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    radius REAL NOT NULL,
+    created_year INTEGER NOT NULL,
+    expires_year INTEGER NOT NULL,
+    origin_name TEXT NOT NULL,
+    active INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -393,7 +444,14 @@ CREATE TABLE IF NOT EXISTS snapshots (
     dragonbond_houses INTEGER NOT NULL,
     total_food REAL NOT NULL,
     dragon_population INTEGER NOT NULL DEFAULT 35,
-    migration_year INTEGER NOT NULL
+    migration_year INTEGER NOT NULL,
+    weave_stability REAL NOT NULL DEFAULT 100.0,
+    spellplague_active INTEGER NOT NULL DEFAULT 0,
+    active_parties_json TEXT NOT NULL DEFAULT '[]',
+    active_quests_json TEXT NOT NULL DEFAULT '[]',
+    active_trade_routes_json TEXT NOT NULL DEFAULT '[]',
+    living_dungeons_json TEXT NOT NULL DEFAULT '[]',
+    active_migrations_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS settlement_snapshots (
@@ -415,6 +473,12 @@ CREATE TABLE IF NOT EXISTS settlement_snapshots (
     known_techs_count INTEGER NOT NULL DEFAULT 0,
     race TEXT NOT NULL DEFAULT 'Human',
     subrace_id TEXT NOT NULL DEFAULT 'human',
+    urban_tier TEXT NOT NULL DEFAULT 'Hamlet',
+    dominant_faith_id TEXT,
+    arcane_level REAL NOT NULL DEFAULT 0.0,
+    culture_id TEXT,
+    culture_name TEXT,
+    extra_json TEXT NOT NULL DEFAULT '{}',
     PRIMARY KEY (year, settlement_id)
 );
 
@@ -428,6 +492,78 @@ CREATE INDEX IF NOT EXISTS idx_ssnap_house ON settlement_snapshots(house);
 """
 
 
+def _serialize_settlement_snapshot_extra(ss: Any) -> dict[str, Any]:
+    """Encode extended SettlementSnapshot fields compactly (omitting empty/default values) for SQLite extra_json."""
+    extra: dict[str, Any] = {}
+    if ss.is_lich_ruled:
+        extra["isLichRuled"] = True
+    if ss.undead_ratio:
+        extra["undeadRatio"] = ss.undead_ratio
+    if ss.shadow_cells:
+        extra["shadowCells"] = ss.shadow_cells
+    if ss.ruler_class and ss.ruler_class != "Fighter":
+        extra["rulerClass"] = ss.ruler_class
+    if ss.ruler_level and ss.ruler_level != 3:
+        extra["rulerLevel"] = ss.ruler_level
+    if ss.artifacts:
+        extra["artifacts"] = ss.artifacts
+    if ss.trade_imports:
+        extra["tradeImports"] = ss.trade_imports
+    if ss.trade_exports:
+        extra["tradeExports"] = ss.trade_exports
+    if ss.trade_shock_years:
+        extra["tradeShockYears"] = ss.trade_shock_years
+    if ss.trade_unrest:
+        extra["tradeUnrest"] = ss.trade_unrest
+    if ss.faith_sect is not None:
+        extra["faithSect"] = ss.faith_sect
+    if ss.faith_devotion != 0.65:
+        extra["faithDevotion"] = ss.faith_devotion
+    if ss.is_apocalyptic_cult:
+        extra["isApocalypticCult"] = True
+    if ss.apocalyptic_cult_name is not None:
+        extra["apocalypticCultName"] = ss.apocalyptic_cult_name
+    if ss.ley_flux:
+        extra["leyFlux"] = ss.ley_flux
+    if ss.academy_name is not None:
+        extra["academyName"] = ss.academy_name
+    if ss.arcane_order_name is not None:
+        extra["arcaneOrderName"] = ss.arcane_order_name
+    if ss.has_mythal:
+        extra["hasMythal"] = True
+    if ss.mythal_name is not None:
+        extra["mythalName"] = ss.mythal_name
+    if ss.guilds:
+        extra["guilds"] = ss.guilds
+    if ss.buildings:
+        extra["buildings"] = ss.buildings
+    if ss.regent_name is not None:
+        extra["regentName"] = ss.regent_name
+    if ss.regent_house is not None:
+        extra["regentHouse"] = ss.regent_house
+    if ss.married_houses:
+        extra["marriedHouses"] = ss.married_houses
+    if ss.rival_houses:
+        extra["rivalHouses"] = ss.rival_houses
+    if ss.claims_count:
+        extra["claimsCount"] = ss.claims_count
+    if ss.diaspora:
+        extra["diaspora"] = ss.diaspora
+    if ss.cultural_diversity:
+        extra["culturalDiversity"] = ss.cultural_diversity
+    if ss.refugee_strain_years:
+        extra["refugeeStrainYears"] = ss.refugee_strain_years
+    if ss.ancient_secrets:
+        extra["ancientSecrets"] = ss.ancient_secrets
+    if ss.deciphered_languages:
+        extra["decipheredLanguages"] = ss.deciphered_languages
+    if ss.civic_traditions:
+        extra["civicTraditions"] = ss.civic_traditions
+    if ss.last_festival is not None:
+        extra["lastFestival"] = ss.last_festival
+    return extra
+
+
 def save_simulation(
     result: SimulationResult,
     db_path: str | Path,
@@ -435,12 +571,15 @@ def save_simulation(
     export_jsonl: bool = True,
 ) -> tuple[Path, Path | None]:
     """Persist full simulation state & logs to SQLite and auto-export EventLog to JSONL."""
+    from simworld.extractor import extract_dynamic_ages_from_events
+
     db_file = Path(db_path)
     db_file.parent.mkdir(parents=True, exist_ok=True)
     if db_file.exists():
         db_file.unlink()
 
     world = result.world
+    dynamic_ages = extract_dynamic_ages_from_events(result.events, result.years_simulated)
     conn = sqlite3.connect(db_file)
     try:
         conn.executescript(SCHEMA_SQL)
@@ -459,6 +598,14 @@ def save_simulation(
                     ("ever_bonded_houses", json.dumps(sorted(world.ever_bonded_houses))),
                     ("house_founding_years", json.dumps(world.house_founding_years)),
                     ("house_extinction_years", json.dumps(world.house_extinction_years)),
+                    (
+                        "ley_nexuses",
+                        json.dumps(
+                            [{"x": nx, "y": ny, "name": nname} for nx, ny, nname in world.ley_nexuses],
+                            separators=(",", ":"),
+                        ),
+                    ),
+                    ("dynamic_ages", json.dumps(dynamic_ages, separators=(",", ":"))),
                 ]
             )
             conn.executemany("INSERT INTO run_meta (key, value) VALUES (?, ?)", meta_rows)
@@ -1031,6 +1178,91 @@ def save_simulation(
 
             conn.executemany(
                 """
+                INSERT INTO quests (
+                    id, quest_type, title, trigger_condition, x, y, target_id,
+                    sponsor_settlement_id, min_tier, urgency, status, posted_year,
+                    expires_year, claimed_by_party_id, failed_attempts, completed_year
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        q.id,
+                        q.quest_type,
+                        q.title,
+                        q.trigger_condition,
+                        q.x,
+                        q.y,
+                        str(q.target_id) if q.target_id is not None else None,
+                        q.sponsor_settlement_id,
+                        q.min_tier,
+                        q.urgency,
+                        q.status,
+                        q.posted_year,
+                        q.expires_year,
+                        q.claimed_by_party_id,
+                        q.failed_attempts,
+                        q.completed_year,
+                    )
+                    for q in sorted(world.quests.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO adventuring_parties (
+                    id, name, member_ids_json, home_settlement_id, x, y, target_x, target_y,
+                    quest_type, quest_label, quest_id, quest_target_id, quest_tier,
+                    founded_year, quests_completed, active, disbanded_year, outcome
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        p.id,
+                        p.name,
+                        json.dumps(p.member_ids),
+                        p.home_settlement_id,
+                        p.x,
+                        p.y,
+                        p.target_x,
+                        p.target_y,
+                        p.quest_type,
+                        p.quest_label,
+                        p.quest_id,
+                        str(p.quest_target_id) if p.quest_target_id is not None else None,
+                        p.quest_tier,
+                        p.founded_year,
+                        p.quests_completed,
+                        int(p.active),
+                        p.disbanded_year,
+                        p.outcome,
+                    )
+                    for p in sorted(world.adventuring_parties.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO dead_magic_zones (
+                    id, x, y, radius, created_year, expires_year, origin_name, active
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        d.id,
+                        d.x,
+                        d.y,
+                        d.radius,
+                        d.created_year,
+                        d.expires_year,
+                        d.origin_name,
+                        int(d.active),
+                    )
+                    for d in sorted(world.dead_magic_zones.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
                 INSERT INTO characters (
                     id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
@@ -1087,8 +1319,11 @@ def save_simulation(
                 """
                 INSERT INTO snapshots (
                     year, total_population, active_settlements, avg_tech_level,
-                    dragonbond_houses, total_food, dragon_population, migration_year
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    dragonbond_houses, total_food, dragon_population, migration_year,
+                    weave_stability, spellplague_active, active_parties_json,
+                    active_quests_json, active_trade_routes_json, living_dungeons_json,
+                    active_migrations_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1100,6 +1335,13 @@ def save_simulation(
                         sn.total_food,
                         sn.dragon_population,
                         int(sn.migration_year),
+                        sn.weave_stability,
+                        int(sn.spellplague_active),
+                        json.dumps(sn.active_parties, separators=(",", ":")),
+                        json.dumps(sn.active_quests, separators=(",", ":")),
+                        json.dumps(sn.active_trade_routes, separators=(",", ":")),
+                        json.dumps(sn.living_dungeons, separators=(",", ":")),
+                        json.dumps(sn.active_migrations, separators=(",", ":")),
                     )
                     for sn in result.snapshots
                 ],
@@ -1110,8 +1352,10 @@ def save_simulation(
                 INSERT INTO settlement_snapshots (
                     year, settlement_id, name, x, y, population, house, ruler_name,
                     tech_level, biome, is_danger_zone, dragon_shielded, status,
-                    faction_name, has_archive, known_techs_count, race, subrace_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    faction_name, has_archive, known_techs_count, race, subrace_id,
+                    urban_tier, dominant_faith_id, arcane_level, culture_id, culture_name,
+                    extra_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1133,6 +1377,12 @@ def save_simulation(
                         ss.known_techs_count,
                         ss.race,
                         ss.subrace_id,
+                        ss.urban_tier,
+                        ss.dominant_faith_id,
+                        ss.arcane_level,
+                        ss.culture_id,
+                        ss.culture_name,
+                        json.dumps(_serialize_settlement_snapshot_extra(ss), separators=(",", ":")),
                     )
                     for ss in result.settlement_snapshots
                 ],
@@ -1470,6 +1720,36 @@ def load_cultures(db_path: str | Path) -> list[dict[str, Any]]:
             d["social_values"] = json.loads(d.pop("social_values_json"))
             d["cultural_traditions"] = json.loads(d.pop("cultural_traditions_json"))
             d["history"] = json.loads(d.pop("history_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_quests(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted Quest Board records ordered by posted_year DESC, id DESC."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute("SELECT * FROM quests ORDER BY posted_year DESC, id DESC").fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def load_adventuring_parties(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted Adventuring Parties ordered by quests_completed DESC, id ASC."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            "SELECT * FROM adventuring_parties ORDER BY quests_completed DESC, id ASC"
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["active"] = bool(d["active"])
+            d["member_ids"] = json.loads(d.pop("member_ids_json"))
             out.append(d)
         return out
     finally:

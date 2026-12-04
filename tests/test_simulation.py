@@ -2386,6 +2386,107 @@ class SimulationTests(unittest.TestCase):
             chron = format_chronicle(db_path, min_impact=7, limit=50)
             self.assertIn(f"<- #{e7.id}", chron)
 
+    def test_sqlite_and_web_json_full_parity(self) -> None:
+        import json
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from simworld.storage import (
+            export_web_json,
+            load_adventuring_parties,
+            load_ancient_civilizations,
+            load_artifacts,
+            load_cultures,
+            load_dungeons,
+            load_events,
+            load_guilds,
+            load_migration_waves,
+            load_noble_houses,
+            load_pantheon,
+            load_quests,
+            load_run_meta,
+            load_trade_routes,
+            save_simulation,
+        )
+
+        res = SimulationEngine(SimulationConfig(seed=42, years=350)).run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "parity.db"
+            web_path = Path(td) / "parity_web.json"
+            save_simulation(res, db_path, export_jsonl=False)
+            export_web_json(res, web_path)
+
+            web = json.loads(web_path.read_text(encoding="utf-8"))
+            meta = load_run_meta(db_path)
+
+            # 1. Dedicated relational tables exist and match world state
+            self.assertEqual(len(load_quests(db_path)), len(res.world.quests))
+            self.assertEqual(len(load_adventuring_parties(db_path)), len(res.world.adventuring_parties))
+            self.assertEqual(len(load_artifacts(db_path)), len(web["metadata"]["artifacts"]))
+            self.assertEqual(len(load_pantheon(db_path)), len(web["metadata"]["pantheon"]))
+            self.assertEqual(len(load_guilds(db_path)), len(web["metadata"]["guilds"]))
+            self.assertEqual(len(load_ancient_civilizations(db_path)), len(web["metadata"]["ancientCivilizations"]))
+            self.assertEqual(len(load_cultures(db_path)), len(web["metadata"]["cultures"]))
+            self.assertEqual(len(load_trade_routes(db_path)), len(res.world.trade_routes))
+            self.assertEqual(len(load_dungeons(db_path)), len(res.world.dungeons))
+            self.assertEqual(len(load_migration_waves(db_path)), len(res.world.migration_waves))
+            self.assertGreaterEqual(len(load_noble_houses(db_path)), len(web["metadata"]["nobleHouses"]))
+
+            # 2. run_meta carries dynamic_ages and ley_nexuses matching web metadata
+            self.assertEqual(meta["dynamic_ages"], web["metadata"]["ages"])
+            self.assertEqual(meta["ley_nexuses"], web["metadata"]["leyNexuses"])
+
+            # 3. Extended snapshots & settlement_snapshots match web JSON 1-to-1
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            try:
+                dmz_rows = conn.execute("SELECT * FROM dead_magic_zones ORDER BY id ASC").fetchall()
+                self.assertEqual(len(dmz_rows), len(web["metadata"]["deadMagicZones"]))
+
+                snap_rows = conn.execute("SELECT * FROM snapshots ORDER BY year ASC").fetchall()
+                self.assertEqual(len(snap_rows), len(web["snapshots"]))
+                last_db_snap = snap_rows[-1]
+                last_web_snap = web["snapshots"][-1]
+                self.assertEqual(last_db_snap["year"], last_web_snap["year"])
+                self.assertAlmostEqual(last_db_snap["weave_stability"], last_web_snap["weaveStability"], places=1)
+                self.assertEqual(bool(last_db_snap["spellplague_active"]), last_web_snap["spellplagueActive"])
+                self.assertEqual(json.loads(last_db_snap["active_parties_json"]), last_web_snap["activeParties"])
+                self.assertEqual(json.loads(last_db_snap["active_quests_json"]), last_web_snap["activeQuests"])
+                self.assertEqual(json.loads(last_db_snap["active_trade_routes_json"]), last_web_snap["activeTradeRoutes"])
+                self.assertEqual(json.loads(last_db_snap["living_dungeons_json"]), last_web_snap["livingDungeons"])
+                self.assertEqual(json.loads(last_db_snap["active_migrations_json"]), last_web_snap["activeMigrations"])
+
+                ss_rows = conn.execute(
+                    "SELECT * FROM settlement_snapshots WHERE year = ? ORDER BY settlement_id ASC",
+                    (last_web_snap["year"],),
+                ).fetchall()
+                self.assertEqual(len(ss_rows), len(last_web_snap["settlements"]))
+                web_s_by_id = {s["id"]: s for s in last_web_snap["settlements"]}
+                for r in ss_rows:
+                    ws = web_s_by_id[r["settlement_id"]]
+                    ex = json.loads(r["extra_json"])
+                    self.assertEqual(r["urban_tier"], ws["urbanTier"])
+                    self.assertEqual(r["dominant_faith_id"], ws["dominantFaithId"])
+                    self.assertAlmostEqual(r["arcane_level"], ws["arcaneLevel"], places=2)
+                    self.assertEqual(r["culture_id"], ws["cultureId"])
+                    self.assertEqual(r["culture_name"], ws["cultureName"])
+                    self.assertEqual(ex.get("buildings", []), ws["buildings"])
+                    self.assertEqual(ex.get("guilds", []), ws["guilds"])
+                    self.assertEqual(ex.get("diaspora", {}), ws["diaspora"])
+                    self.assertEqual(ex.get("ancientSecrets", []), ws["ancientSecrets"])
+                    self.assertEqual(ex.get("civicTraditions", []), ws["civicTraditions"])
+            finally:
+                conn.close()
+
+            # 4. Events causality columns match web JSON 1-to-1
+            db_events = load_events(db_path, min_impact=1, limit=None)
+            self.assertEqual(len(db_events), len(web["events"]))
+            for de, we in zip(db_events, web["events"]):
+                self.assertEqual(de["id"], we["id"])
+                self.assertEqual(de["cause_event_id"], we.get("causeEventId"))
+                self.assertEqual(de["root_event_id"], we.get("rootEventId"))
+                self.assertEqual(de["cause_relation"], we.get("causeRelation"))
+
 
 if __name__ == "__main__":
     unittest.main()
