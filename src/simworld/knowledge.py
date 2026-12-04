@@ -212,6 +212,10 @@ def research_settlement_knowledge(
         from simworld.ancients import get_settlement_ancient_research_bonus
 
         race_research_mult += get_settlement_ancient_research_bonus(s)
+    if s.culture_id and world.cultures:
+        from simworld.cultures import get_settlement_culture_modifiers
+
+        race_research_mult += get_settlement_culture_modifiers(world, s)["research_bonus"]
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))

@@ -12,6 +12,7 @@ from simworld.extractor import (
     format_ages_report,
     format_ancients_report,
     format_chronicle,
+    format_cultures_report,
     format_festivals_report,
     format_guilds_report,
     format_houses_report,
@@ -139,6 +140,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_fest = sub.add_parser("festivals", help="Inspect Seasonal Events, Festivals, Weddings, Coronations & Memorial Days.")
     p_fest.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_fest.add_argument("--limit", type=int, default=20, help="Max festivals to print (default: 20; 0=all)")
+
+    # 15. cultures
+    p_cul = sub.add_parser("cultures", help="Inspect True Cultural Identities, Languages, Legal Systems & Hybridizations.")
+    p_cul.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_cul.add_argument("--limit", type=int, default=15, help="Max cultures to print (default: 15; 0=all)")
 
     return parser
 
@@ -278,6 +284,11 @@ def main(argv: list[str] | None = None) -> int:
             f"Harvest: {st.get('harvest_festivals', 0)} | Religious: {st.get('religious_festivals', 0)} | "
             f"Weddings/Coronations: {st.get('royal_weddings', 0)}/{st.get('royal_coronations', 0)} | "
             f"Memorials: {st.get('memorial_days', 0)}"
+        )
+        print(
+            f"  Cultures -> Living/Total: {st.get('cultures_living', 0)}/{st.get('cultures_total', 0)} | "
+            f"Hybridized: {st.get('cultures_hybridized', 0)} | Diverged: {st.get('cultures_diverged', 0)} | "
+            f"Reforms: {st.get('cultural_shifts', 0)} | Royal Funerals: {st.get('royal_funerals', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
@@ -420,6 +431,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "festivals":
         print(format_festivals_report(args.db, limit=args.limit))
+        return 0
+
+    if args.command == "cultures":
+        print(format_cultures_report(args.db, limit=args.limit))
         return 0
 
     return 1

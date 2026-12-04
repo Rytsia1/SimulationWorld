@@ -139,15 +139,24 @@ def forge_marriage_alliance(
     nh_b.married_houses.add(ha)
     nh_a.marriages_count += 1
     nh_b.marriages_count += 1
-    nh_a.prestige = round(min(1000.0, nh_a.prestige + 22.0), 1)
-    nh_b.prestige = round(min(1000.0, nh_b.prestige + 22.0), 1)
+    cap_a = world.settlements.get(fa.capital_settlement_id)
+    cap_b = world.settlements.get(fb.capital_settlement_id)
+    custom_prestige = 0.0
+    custom_note = ""
+    if world.cultures and cap_a and cap_a.culture_id:
+        from simworld.cultures import get_settlement_culture_modifiers
+
+        custom_prestige = get_settlement_culture_modifiers(world, cap_a)["marriage_prestige"]
+        cul_a = world.cultures.get(cap_a.culture_id)
+        if cul_a is not None:
+            custom_note = f" under {cul_a.marriage_custom}"
+    nh_a.prestige = round(min(1000.0, nh_a.prestige + 22.0 + custom_prestige), 1)
+    nh_b.prestige = round(min(1000.0, nh_b.prestige + 22.0 + custom_prestige), 1)
 
     rel = get_or_create_relation(world, fa.id, fb.id)
     rel.score = round(clamp(rel.score + 22.0, -100.0, 100.0), 2)
     rel.grudge = round(max(0.0, rel.grudge - 12.0), 2)
 
-    cap_a = world.settlements.get(fa.capital_settlement_id)
-    cap_b = world.settlements.get(fb.capital_settlement_id)
     if cap_b and cap_b.alive:
         grant_inheritance_claim(world, ha, cap_b, f"royal marriage alliance between House {ha} and House {hb}")
     if cap_a and cap_a.alive:
@@ -156,7 +165,7 @@ def forge_marriage_alliance(
     emit(
         "MARRIAGE_ALLIANCE",
         7,
-        f"ROYAL MARRIAGE ALLIANCE: House {ha} ({fa.name}) and House {hb} ({fb.name}) united in royal marriage "
+        f"ROYAL MARRIAGE ALLIANCE: House {ha} ({fa.name}) and House {hb} ({fb.name}) united in royal marriage{custom_note} "
         f"(+22 diplomacy), binding their bloodlines with reciprocal inheritance claims!",
         [cid for cid in (fa.ruler_id, fb.ruler_id) if cid],
         fa.capital_settlement_id,

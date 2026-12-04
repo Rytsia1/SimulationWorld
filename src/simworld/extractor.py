@@ -458,6 +458,9 @@ _AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
         "ANCIENT_INSCRIPTION_FOUND",
         "LANGUAGE_DECIPHERED",
         "ANCIENT_SECRET_UNLOCKED",
+        "CULTURE_HYBRIDIZED",
+        "CULTURE_DIVERGED",
+        "CULTURE_SHIFTED",
     },
 }
 
@@ -960,4 +963,38 @@ def format_festivals_report(db_path: str | Path, limit: int = 20) -> str:
             )
     else:
         lines.append("\nNo seasonal festivals recorded.")
+    return "\n".join(lines)
+
+
+def format_cultures_report(db_path: str | Path, limit: int = 15) -> str:
+    """Format anthropological dossiers of independent & hybridized Cultures across the simulation."""
+    from simworld.storage import load_cultures
+
+    meta = load_run_meta(db_path)
+    cultures = load_cultures(db_path)
+    if not cultures:
+        return "No independent Cultures recorded in this simulation."
+    shown = cultures if limit == 0 else cultures[:limit]
+    lines: list[str] = [
+        f"=== TRUE CULTURAL IDENTITIES ({len(shown)}/{len(cultures)} · Seed {meta.get('seed')}) ===",
+        (
+            f"Living/Total: {meta.get('cultures_living', 0)}/{meta.get('cultures_total', len(cultures))} | "
+            f"Hybridized: {meta.get('cultures_hybridized', 0)} | "
+            f"Diverged: {meta.get('cultures_diverged', 0)} | "
+            f"Legal Reforms: {meta.get('cultural_shifts', 0)} | "
+            f"Royal Funerals: {meta.get('royal_funerals', 0)}"
+        ),
+    ]
+    for c in shown:
+        status = "LIVING" if c["extinct_year"] is None else f"EXTINCT Y{c['extinct_year']:,}"
+        hyb = " [HYBRID]" if c["is_hybrid"] else ""
+        parents = ", ".join(c["parent_culture_ids"]) if c["parent_culture_ids"] else "Independent Origin"
+        lines.append(
+            f"\n[{c['id']}] {c['name']}{hyb} ({c['origin_race']} · {status} · Est. Y{c['founded_year']:,})\n"
+            f"   Ethos & Language : {c['ethos']} | Native Tongue: {c['native_language']} ({c['language_family']})\n"
+            f"   Values & Law     : {', '.join(c['social_values'])} | Law: {c['legal_system']}\n"
+            f"   Architecture     : {c['architecture_style']}\n"
+            f"   Marriage/Funeral : {c['marriage_custom']} | {c['funeral_tradition']}\n"
+            f"   Traditions       : {', '.join(c['cultural_traditions'])} | Lineage: {parents}"
+        )
     return "\n".join(lines)

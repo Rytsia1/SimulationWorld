@@ -11,6 +11,7 @@ import {
   type ArtifactBadge,
   type ArtifactBiography,
   type BiomeGridData,
+  type CultureProfile,
   type DeadMagicZoneSite,
   type DeitySummary,
   type GuildBadge,
@@ -51,6 +52,7 @@ interface RawJsonBundle {
     guilds?: GuildProfile[];
     nobleHouses?: NobleHouseSummary[];
     ancientCivilizations?: AncientCivilizationSummary[];
+    cultures?: CultureProfile[];
     ages?: HistoricalAge[];
   };
   regions?: Array<{
@@ -139,6 +141,8 @@ interface RawJsonBundle {
       decipheredLanguages?: string[];
       civicTraditions?: string[];
       lastFestival?: string | null;
+      cultureId?: string | null;
+      cultureName?: string | null;
     }>;
   }>;
   events?: Array<{
@@ -366,6 +370,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       decipheredLanguages: Array.isArray(s.decipheredLanguages) ? s.decipheredLanguages : [],
       civicTraditions: Array.isArray(s.civicTraditions) ? s.civicTraditions : [],
       lastFestival: s.lastFestival ?? null,
+      cultureId: s.cultureId ?? null,
+      cultureName: s.cultureName ?? null,
     })),
   }));
 
@@ -414,6 +420,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       guilds: meta.guilds ?? [],
       nobleHouses: meta.nobleHouses ?? [],
       ancientCivilizations: meta.ancientCivilizations ?? [],
+      cultures: meta.cultures ?? [],
       ages: meta.ages ?? [],
     },
     regions,

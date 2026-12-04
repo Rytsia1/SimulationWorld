@@ -2189,6 +2189,112 @@ class SimulationTests(unittest.TestCase):
             report = format_festivals_report(db_path, limit=10)
             self.assertIn("SEASONAL EVENTS, FESTIVALS & CIVIC TRADITIONS", report)
 
+    def test_true_cultural_identity_divergence_hybridization_coupling_and_funerals(self) -> None:
+        import random
+        import tempfile
+        from pathlib import Path
+        from simworld.cultures import (
+            celebrate_royal_funeral,
+            create_culture_for_settlement,
+            get_culture_diplomacy_offset,
+            get_settlement_culture_modifiers,
+            update_cultures_5y,
+        )
+        from simworld.extractor import format_cultures_report
+        from simworld.models import Biome
+        from simworld.storage import load_cultures, save_simulation
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 200
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        towns = sorted(w.living_settlements(), key=lambda s: s.id)
+        s1, s2 = towns[0], towns[1]
+
+        # 1. Two Human realms in different biomes develop genuinely distinct independent 8-pillar cultures!
+        s1.race = "Human"
+        s1.biome = Biome.COASTAL
+        s2.race = "Human"
+        s2.biome = Biome.VOLCANIC
+        c1 = create_culture_for_settlement(w, s1, random.Random(10))
+        c2 = create_culture_for_settlement(w, s2, random.Random(20))
+        self.assertNotEqual(c1.id, c2.id)
+        self.assertNotEqual(c1.name, c2.name)
+        self.assertNotEqual(c1.architecture_style, c2.architecture_style)
+        self.assertNotEqual(c1.funeral_tradition, c2.funeral_tradition)
+        self.assertTrue(len(c1.social_values) == 3 and len(c1.cultural_traditions) >= 2)
+
+        # 2. Diplomacy affinity (+12 same culture) vs Social Value clash (< 0)
+        s2.culture_id = c1.id
+        self.assertEqual(get_culture_diplomacy_offset(w, s1.faction_id, s2.faction_id), 12.0)
+        s2.culture_id = c2.id
+        c1.language_family = "Commonic"
+        c2.language_family = "Draconic"
+        c1.social_values = ["Egalitarian", "Mercantile", "Hospitality"]
+        c2.social_values = ["Hierarchical", "Martial", "Stoic"]
+        self.assertLess(get_culture_diplomacy_offset(w, s1.faction_id, s2.faction_id), 0.0)
+
+        # 3. Mechanical modifiers from Legal System & Social Values
+        c1.legal_system = "Arcane Compact"
+        c1.social_values = ["Scholarly", "Egalitarian", "Hospitality"]
+        mods = get_settlement_culture_modifiers(w, s1)
+        self.assertGreaterEqual(mods["research_bonus"], 0.22)
+        c2.legal_system = "Oath-Duel Custom"
+        self.assertGreaterEqual(get_settlement_culture_modifiers(w, s2)["military_bonus"], 0.20)
+
+        # 4. Sustained multi-race migration & diaspora -> Cultural Hybridization (Creole language & Syncretic Culture!)
+        s1.diaspora = {"Elf": 220}
+        s1.cultural_diversity = 0.52
+        s1.hybrid_exposure_years = 440
+        hybridized = False
+        for try_seed in range(50):
+            s1.culture_id = c1.id
+            s1.hybrid_exposure_years = 440
+            update_cultures_5y(w, random.Random(try_seed), emit)
+            if s1.culture_id != c1.id and w.cultures[s1.culture_id].is_hybrid:
+                hybridized = True
+                break
+        self.assertTrue(hybridized)
+        hyb = w.cultures[s1.culture_id]
+        self.assertIn("Creole", hyb.native_language)
+        self.assertIn(c1.id, hyb.parent_culture_ids)
+        self.assertIn("CULTURE_HYBRIDIZED", {t for t, _, _ in ev_out})
+
+        # 5. Cultural Divergence when shared-culture city drifts across centuries
+        s1.diaspora.clear()
+        s1.cultural_diversity = 0.0
+        s1.culture_id = c2.id
+        s2.culture_id = c2.id
+        diverged = False
+        for try_seed in range(60):
+            s2.culture_id = c2.id
+            s2.cultural_drift_years = 320
+            update_cultures_5y(w, random.Random(try_seed), emit)
+            if s2.culture_id != c2.id:
+                diverged = True
+                break
+        self.assertTrue(diverged)
+        self.assertIn("CULTURE_DIVERGED", {t for t, _, _ in ev_out})
+
+        # 6. Royal Funeral using the city's Funeral Tradition
+        s1.urban_tier = "City"
+        s1.last_festival_year = 0
+        ruler = w.characters[s1.ruler_id]
+        celebrate_royal_funeral(w, s1, ruler, emit)
+        self.assertIn("ROYAL_FUNERAL", {t for t, _, _ in ev_out})
+
+        # 7. SQLite persistence + CLI report roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "cultures_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_cultures(db_path)
+            self.assertGreaterEqual(len(loaded), 4)
+            report = format_cultures_report(db_path, limit=10)
+            self.assertIn("TRUE CULTURAL IDENTITIES", report)
+
 
 if __name__ == "__main__":
     unittest.main()

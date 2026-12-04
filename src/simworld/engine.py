@@ -23,6 +23,11 @@ from simworld.artifacts import (
     try_rediscover_buried_artifact,
 )
 from simworld.celestials import initialize_settlement_faith, update_divine_balance
+from simworld.cultures import (
+    celebrate_royal_funeral,
+    initialize_cultures,
+    update_cultures_5y,
+)
 from simworld.diplomacy import (
     apply_common_threat_boost,
     create_faction_for_settlement,
@@ -190,6 +195,7 @@ class SimulationEngine:
         initialize_urban_state(self.world)
         initialize_noble_houses(self.world)
         initialize_ancient_civilizations(self.world, self.rng)
+        initialize_cultures(self.world, self.rng)
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
         self.settlement_snapshots: list[SettlementSnapshot] = []
@@ -436,6 +442,12 @@ class SimulationEngine:
             "royal_coronations": sum(1 for e in self.events if e.event_type == "ROYAL_CORONATION"),
             "memorial_days": sum(1 for e in self.events if e.event_type == "MEMORIAL_DAY"),
             "civic_traditions_count": sum(len(s.civic_traditions) for s in living),
+            "cultures_total": len(self.world.cultures),
+            "cultures_living": sum(1 for c in self.world.cultures.values() if c.extinct_year is None),
+            "cultures_hybridized": sum(1 for e in self.events if e.event_type == "CULTURE_HYBRIDIZED"),
+            "cultures_diverged": sum(1 for e in self.events if e.event_type == "CULTURE_DIVERGED"),
+            "cultural_shifts": sum(1 for e in self.events if e.event_type == "CULTURE_SHIFTED"),
+            "royal_funerals": sum(1 for e in self.events if e.event_type == "ROYAL_FUNERAL"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -554,6 +566,12 @@ class SimulationEngine:
                     last_festival=(
                         f"{s.last_festival_name} (Y{s.last_festival_year})"
                         if (s.alive and s.last_festival_name)
+                        else None
+                    ),
+                    culture_id=s.culture_id if s.alive else None,
+                    culture_name=(
+                        self.world.cultures[s.culture_id].name
+                        if (s.alive and s.culture_id and s.culture_id in self.world.cultures)
                         else None
                     ),
                 )
@@ -690,6 +708,9 @@ class SimulationEngine:
 
         # Phase 2.10h: Seasonal Events, Festivals & Civic Traditions (Low-Impact Slice-of-Life, 5-year tick)
         update_festivals_5y(self.world, self.rng, self._emit)
+
+        # Phase 2.10i: True Cultural Identity (Independent Cultures, Divergence, Hybridization & Reforms, 5-year tick)
+        update_cultures_5y(self.world, self.rng, self._emit)
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
@@ -1818,6 +1839,8 @@ class SimulationEngine:
         self._audit_extinct_houses()
 
     def _resolve_succession(self, s: Settlement, old_ruler: Character | None) -> None:
+        if old_ruler is not None and not old_ruler.alive and self.rng.random() < 0.25:
+            celebrate_royal_funeral(self.world, s, old_ruler, self._emit)
         old_house = old_ruler.house if old_ruler else None
         active_ruler_ids = {
             st.ruler_id for st in self.world.living_settlements() if st.ruler_id is not None

@@ -3,6 +3,7 @@ import {
   getCategoryColor,
   type AncientCivilizationSummary,
   type ArtifactBiography,
+  type CultureProfile,
   type DeitySummary,
   type GuildProfile,
   type HistoryEvent,
@@ -18,6 +19,7 @@ interface SettlementInspectorProps {
   pantheon?: DeitySummary[];
   guilds?: GuildProfile[];
   ancientCivilizations?: AncientCivilizationSummary[];
+  cultures?: CultureProfile[];
   currentYear: number;
   theme: ThemeMode;
   selectedHouse: string | null;
@@ -33,6 +35,7 @@ export function SettlementInspector({
   pantheon = [],
   guilds = [],
   ancientCivilizations = [],
+  cultures = [],
   currentYear,
   theme,
   selectedHouse,
@@ -54,6 +57,14 @@ export function SettlementInspector({
     for (const c of ancientCivilizations) map.set(c.secretId, c);
     return map;
   }, [ancientCivilizations]);
+
+  const cultureById = useMemo(() => {
+    const map = new Map<string, CultureProfile>();
+    for (const cu of cultures) map.set(cu.id, cu);
+    return map;
+  }, [cultures]);
+
+  const cityCulture = settlement.cultureId ? cultureById.get(settlement.cultureId) : undefined;
 
   const deityInfo = useMemo(() => {
     if (!settlement.dominantFaithId) return null;
@@ -399,6 +410,92 @@ export function SettlementInspector({
                       {tr}
                     </span>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+          {(cityCulture || settlement.cultureName) && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex items-center justify-between text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                <span>Cultural Identity</span>
+                {cityCulture?.isHybrid && (
+                  <span
+                    className="rounded px-1.5 py-0.5 text-[9px] font-bold"
+                    style={{
+                      backgroundColor: theme === 'dark' ? 'rgba(45, 212, 191, 0.16)' : 'rgba(13, 148, 136, 0.12)',
+                      color: theme === 'dark' ? '#5eead4' : '#0f766e',
+                    }}
+                  >
+                    SYNCRETIC HYBRID
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 text-[11px]">
+                <strong style={{ color: 'var(--text-primary)' }}>
+                  {cityCulture ? cityCulture.name : settlement.cultureName}
+                </strong>
+                {cityCulture && (
+                  <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                    {' · '}{cityCulture.ethos}
+                  </span>
+                )}
+              </div>
+              {cityCulture && (
+                <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                  <div>
+                    Language:{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>{cityCulture.nativeLanguage}</strong>{' '}
+                    <span className="text-[10px]">({cityCulture.languageFamily})</span>
+                  </div>
+                  <div>
+                    Legal System:{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>{cityCulture.legalSystem}</strong>
+                  </div>
+                  <div>
+                    Architecture:{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>{cityCulture.architectureStyle}</strong>
+                  </div>
+                  <div>
+                    Marriage / Funeral:{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>{cityCulture.marriageCustom}</strong>
+                    {' · '}
+                    <strong style={{ color: 'var(--text-primary)' }}>{cityCulture.funeralTradition}</strong>
+                  </div>
+                  {cityCulture.socialValues.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {cityCulture.socialValues.map((v) => (
+                        <span
+                          key={v}
+                          className="rounded border px-1.5 py-0.5 text-[9.5px] font-semibold"
+                          style={{
+                            borderColor: theme === 'dark' ? 'rgba(99, 102, 241, 0.42)' : 'rgba(67, 56, 202, 0.35)',
+                            backgroundColor: theme === 'dark' ? 'rgba(99, 102, 241, 0.14)' : 'rgba(99, 102, 241, 0.08)',
+                            color: theme === 'dark' ? '#c7d2fe' : '#3730a3',
+                          }}
+                        >
+                          {v}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {cityCulture.culturalTraditions.length > 0 && (
+                    <div className="pt-0.5 text-[10px]">
+                      Traditions:{' '}
+                      <span style={{ color: 'var(--text-primary)' }}>
+                        {cityCulture.culturalTraditions.join(' · ')}
+                      </span>
+                    </div>
+                  )}
+                  {cityCulture.parentCultureIds.length > 0 && (
+                    <div className="text-[10px]">
+                      Lineage:{' '}
+                      <span>
+                        {cityCulture.parentCultureIds
+                          .map((pid) => cultureById.get(pid)?.name ?? pid)
+                          .join(' × ')}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

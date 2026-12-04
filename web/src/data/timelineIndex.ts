@@ -122,6 +122,8 @@ export function getInterpolatedSnapshot(
         decipheredLanguages: t >= 0.5 ? sb.decipheredLanguages : sa.decipheredLanguages,
         civicTraditions: t >= 0.5 ? sb.civicTraditions : sa.civicTraditions,
         lastFestival: t >= 0.5 ? sb.lastFestival : sa.lastFestival,
+        cultureId: t >= 0.5 ? sb.cultureId : sa.cultureId,
+        cultureName: t >= 0.5 ? sb.cultureName : sa.cultureName,
       });
     } else {
       merged.push(sa);

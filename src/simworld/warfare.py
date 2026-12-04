@@ -141,6 +141,14 @@ def _side_military_strength(
         anc_mil = get_faction_ancient_military_bonus(world, leader_id)
         if anc_mil > 0.0:
             total_strength *= 1.0 + anc_mil
+    if world.cultures and leader is not None:
+        cap = world.settlements.get(leader.capital_settlement_id)
+        if cap and cap.alive and cap.culture_id:
+            from simworld.cultures import get_settlement_culture_modifiers
+
+            cul_mil = get_settlement_culture_modifiers(world, cap)["military_bonus"]
+            if cul_mil > 0.0:
+                total_strength *= 1.0 + cul_mil
 
     # Commander traits & D&D class martial/arcane bonus modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5

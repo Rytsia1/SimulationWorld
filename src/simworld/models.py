@@ -223,6 +223,30 @@ class AncientCivilization:
 
 
 @dataclass(slots=True)
+class Culture:
+    """First-class independent Cultural Identity with 8 anthropological pillars, lineage & multi-century evolution."""
+
+    id: str
+    name: str
+    ethos: str
+    native_language: str
+    language_family: str
+    origin_race: str
+    founded_year: int
+    extinct_year: int | None = None
+    parent_culture_ids: list[str] = field(default_factory=list)
+    social_values: list[str] = field(default_factory=list)
+    legal_system: str = "Common Charter Law"
+    architecture_style: str = "Timber-Keep & Stone"
+    marriage_custom: str = "Dynastic Alliance Unions"
+    funeral_tradition: str = "Ancestral Barrow Crypts"
+    cultural_traditions: list[str] = field(default_factory=list)
+    is_hybrid: bool = False
+    shifts_count: int = 0
+    history: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class GuildOrganization:
     """Independent supra-kingdom Guild, Order, or Institution with leader, chapters, rivalries & historical records."""
 
@@ -637,6 +661,9 @@ class Settlement:
     civic_traditions: list[str] = field(default_factory=list)
     last_festival_name: str | None = None
     last_festival_year: int = -100
+    culture_id: str | None = None
+    cultural_drift_years: int = 0
+    hybrid_exposure_years: int = 0
     arcane_golden_age_until: int = 0
     weave_defense_delta: float = 0.0
     undead_ratio: float = 0.0
@@ -739,6 +766,8 @@ class SettlementSnapshot:
     deciphered_languages: list[str] = field(default_factory=list)
     civic_traditions: list[str] = field(default_factory=list)
     last_festival: str | None = None
+    culture_id: str | None = None
+    culture_name: str | None = None
 
 
 @dataclass
@@ -787,6 +816,7 @@ class World:
     inheritance_claims: dict[int, InheritanceClaim] = field(default_factory=dict)
     migration_waves: dict[int, MigrationWave] = field(default_factory=dict)
     ancient_civilizations: dict[str, AncientCivilization] = field(default_factory=dict)
+    cultures: dict[str, Culture] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -823,6 +853,7 @@ class World:
     next_guild_id: int = 1
     next_claim_id: int = 1
     next_migration_id: int = 1
+    next_culture_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -937,3 +968,8 @@ class World:
         mid = self.next_migration_id
         self.next_migration_id += 1
         return mid
+
+    def allocate_culture_id(self) -> str:
+        cid = f"cul_{self.next_culture_id}"
+        self.next_culture_id += 1
+        return cid

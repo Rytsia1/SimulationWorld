@@ -198,6 +198,26 @@ export interface AncientCivilizationSummary {
   backfiresCount: number;
 }
 
+export interface CultureProfile {
+  id: string;
+  name: string;
+  ethos: string;
+  nativeLanguage: string;
+  languageFamily: string;
+  originRace: string;
+  foundedYear: number;
+  extinctYear: number | null;
+  parentCultureIds: string[];
+  socialValues: string[];
+  legalSystem: string;
+  architectureStyle: string;
+  marriageCustom: string;
+  funeralTradition: string;
+  culturalTraditions: string[];
+  isHybrid: boolean;
+  shiftsCount: number;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -219,6 +239,7 @@ export interface WorldMetadata {
   guilds?: GuildProfile[];
   nobleHouses?: NobleHouseSummary[];
   ancientCivilizations?: AncientCivilizationSummary[];
+  cultures?: CultureProfile[];
   ages?: HistoricalAge[];
 }
 
@@ -373,6 +394,8 @@ export interface SettlementFrame {
   decipheredLanguages?: string[];
   civicTraditions?: string[];
   lastFestival?: string | null;
+  cultureId?: string | null;
+  cultureName?: string | null;
 }
 
 export interface SnapshotFrame {
@@ -555,7 +578,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'CULTURAL_EXCHANGE' ||
     upper === 'ANCIENT_INSCRIPTION_FOUND' ||
     upper === 'LANGUAGE_DECIPHERED' ||
-    upper === 'ANCIENT_SECRET_UNLOCKED'
+    upper === 'ANCIENT_SECRET_UNLOCKED' ||
+    upper === 'CULTURE_HYBRIDIZED' ||
+    upper === 'CULTURE_DIVERGED' ||
+    upper === 'CULTURE_SHIFTED'
   ) {
     return 'DISCOVERY';
   }
@@ -574,7 +600,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'REGENCY_ENDED' ||
     upper === 'INHERITANCE_CLAIMED' ||
     upper === 'ROYAL_WEDDING' ||
-    upper === 'ROYAL_CORONATION'
+    upper === 'ROYAL_CORONATION' ||
+    upper === 'ROYAL_FUNERAL'
   ) {
     return 'SUCCESSION';
   }

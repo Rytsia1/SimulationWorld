@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS settlements (
     buildings_json TEXT NOT NULL DEFAULT '[]',
     diaspora_json TEXT NOT NULL DEFAULT '{}',
     cultural_diversity REAL NOT NULL DEFAULT 0.0,
-    civic_traditions_json TEXT NOT NULL DEFAULT '[]'
+    civic_traditions_json TEXT NOT NULL DEFAULT '[]',
+    culture_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS factions (
@@ -332,6 +333,27 @@ CREATE TABLE IF NOT EXISTS ancient_civilizations (
     backfires_count INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS cultures (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    ethos TEXT NOT NULL,
+    native_language TEXT NOT NULL,
+    language_family TEXT NOT NULL,
+    origin_race TEXT NOT NULL,
+    founded_year INTEGER NOT NULL,
+    extinct_year INTEGER,
+    parent_culture_ids_json TEXT NOT NULL,
+    social_values_json TEXT NOT NULL,
+    legal_system TEXT NOT NULL,
+    architecture_style TEXT NOT NULL,
+    marriage_custom TEXT NOT NULL,
+    funeral_tradition TEXT NOT NULL,
+    cultural_traditions_json TEXT NOT NULL,
+    is_hybrid INTEGER NOT NULL,
+    shifts_count INTEGER NOT NULL,
+    history_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -472,8 +494,8 @@ def save_simulation(
                     has_archive, archive_level, known_techs_json, relics,
                     dominant_faith_id, faith_sect, is_apocalyptic_cult, apocalyptic_cult_name,
                     arcane_level, ley_flux, academy_name, has_mythal, urban_tier, buildings_json,
-                    diaspora_json, cultural_diversity, civic_traditions_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    diaspora_json, cultural_diversity, civic_traditions_json, culture_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -513,6 +535,7 @@ def save_simulation(
                         json.dumps(s.diaspora),
                         round(s.cultural_diversity, 3),
                         json.dumps(s.civic_traditions),
+                        s.culture_id,
                     )
                     for s in world.settlements.values()
                 ],
@@ -971,6 +994,40 @@ def save_simulation(
 
             conn.executemany(
                 """
+                INSERT INTO cultures (
+                    id, name, ethos, native_language, language_family, origin_race,
+                    founded_year, extinct_year, parent_culture_ids_json, social_values_json,
+                    legal_system, architecture_style, marriage_custom, funeral_tradition,
+                    cultural_traditions_json, is_hybrid, shifts_count, history_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        cu.id,
+                        cu.name,
+                        cu.ethos,
+                        cu.native_language,
+                        cu.language_family,
+                        cu.origin_race,
+                        cu.founded_year,
+                        cu.extinct_year,
+                        json.dumps(cu.parent_culture_ids),
+                        json.dumps(cu.social_values),
+                        cu.legal_system,
+                        cu.architecture_style,
+                        cu.marriage_custom,
+                        cu.funeral_tradition,
+                        json.dumps(cu.cultural_traditions),
+                        int(cu.is_hybrid),
+                        cu.shifts_count,
+                        json.dumps(cu.history),
+                    )
+                    for cu in world.cultures.values()
+                ],
+            )
+
+            conn.executemany(
+                """
                 INSERT INTO characters (
                     id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
@@ -1383,6 +1440,31 @@ def load_ancient_civilizations(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_cultures(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted independent & hybridized Cultures (living first, hybrids highlighted)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT * FROM cultures
+            ORDER BY (extinct_year IS NULL) DESC, is_hybrid DESC, shifts_count DESC, founded_year ASC
+            """
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["is_hybrid"] = bool(d["is_hybrid"])
+            d["parent_culture_ids"] = json.loads(d.pop("parent_culture_ids_json"))
+            d["social_values"] = json.loads(d.pop("social_values_json"))
+            d["cultural_traditions"] = json.loads(d.pop("cultural_traditions_json"))
+            d["history"] = json.loads(d.pop("history_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -1449,6 +1531,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "decipheredLanguages": ss.deciphered_languages,
                 "civicTraditions": ss.civic_traditions,
                 "lastFestival": ss.last_festival,
+                "cultureId": ss.culture_id,
+                "cultureName": ss.culture_name,
             }
         )
 
@@ -1622,6 +1706,28 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     "backfiresCount": c.backfires_count,
                 }
                 for c in world.ancient_civilizations.values()
+            ],
+            "cultures": [
+                {
+                    "id": cu.id,
+                    "name": cu.name,
+                    "ethos": cu.ethos,
+                    "nativeLanguage": cu.native_language,
+                    "languageFamily": cu.language_family,
+                    "originRace": cu.origin_race,
+                    "foundedYear": cu.founded_year,
+                    "extinctYear": cu.extinct_year,
+                    "parentCultureIds": cu.parent_culture_ids,
+                    "socialValues": cu.social_values,
+                    "legalSystem": cu.legal_system,
+                    "architectureStyle": cu.architecture_style,
+                    "marriageCustom": cu.marriage_custom,
+                    "funeralTradition": cu.funeral_tradition,
+                    "culturalTraditions": cu.cultural_traditions,
+                    "isHybrid": cu.is_hybrid,
+                    "shiftsCount": cu.shifts_count,
+                }
+                for cu in world.cultures.values()
             ],
             "ages": dynamic_ages,
             "stats": result.stats,
