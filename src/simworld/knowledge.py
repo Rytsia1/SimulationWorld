@@ -203,6 +203,10 @@ def research_settlement_knowledge(
             race_research_mult += get_settlement_domain_modifier(world, s, "metallurgy_speed")
     if "academy" in s.buildings:
         race_research_mult += 0.18
+    if s.cultural_diversity > 0.0 or s.refugee_strain_years > 0:
+        from simworld.migrations import get_settlement_cultural_research_bonus
+
+        race_research_mult += get_settlement_cultural_research_bonus(s)
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))

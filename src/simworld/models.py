@@ -170,6 +170,29 @@ class InheritanceClaim:
 
 
 @dataclass(slots=True)
+class MigrationWave:
+    """Recorded population migration or refugee exodus between settlements (War, Disaster, Discrimination, Economic)."""
+
+    id: int
+    year: int
+    cause: str  # WAR, DISASTER, DISCRIMINATION, ECONOMIC
+    cause_detail: str
+    origin_settlement_id: int
+    origin_name: str
+    dest_settlement_id: int
+    dest_name: str
+    origin_x: float
+    origin_y: float
+    dest_x: float
+    dest_y: float
+    migrant_race: str
+    migrants_count: int
+    accepted: bool = True
+    cultural_exchange: bool = False
+    tech_shared: str | None = None
+
+
+@dataclass(slots=True)
 class GuildOrganization:
     """Independent supra-kingdom Guild, Order, or Institution with leader, chapters, rivalries & historical records."""
 
@@ -543,25 +566,6 @@ class Settlement:
     trade_defense_bonus: float = 0.0
     trade_shock_years: int = 0
     trade_unrest: float = 0.0
-    dominant_faith_id: str | None = None
-    faith_sect: str | None = None
-    faith_devotion: float = 0.65
-    is_apocalyptic_cult: bool = False
-    apocalyptic_cult_name: str | None = None
-    arcane_level: float = 0.0
-    ley_flux: float = 0.0
-    academy_name: str | None = None
-    arcane_order_name: str | None = None
-    has_mythal: bool = False
-    mythal_name: str | None = None
-    guilds: list[dict[str, object]] = field(default_factory=list)
-    urban_tier: str = "Hamlet"
-    buildings: list[str] = field(default_factory=list)
-    regent_name: str | None = None
-    regent_house: str | None = None
-    married_houses: list[str] = field(default_factory=list)
-    rival_houses: list[str] = field(default_factory=list)
-    claims_count: int = 0
     last_spore_outbreak_year: int = -100
     faith_level: float = 40.0
     zealotry: float = 0.0
@@ -570,20 +574,6 @@ class Settlement:
     faith_devotion: float = 0.65  # 0.0..1.0
     is_apocalyptic_cult: bool = False
     apocalyptic_cult_name: str | None = None
-    arcane_level: float = 0.0
-    ley_flux: float = 0.0
-    academy_name: str | None = None
-    arcane_order_name: str | None = None
-    has_mythal: bool = False
-    mythal_name: str | None = None
-    guilds: list[dict[str, object]] = field(default_factory=list)
-    urban_tier: str = "Hamlet"
-    buildings: list[str] = field(default_factory=list)
-    regent_name: str | None = None
-    regent_house: str | None = None
-    married_houses: list[str] = field(default_factory=list)
-    rival_houses: list[str] = field(default_factory=list)
-    claims_count: int = 0
     cult_born_year: int | None = None
     faith_defense_bonus: float = 0.0
     celestial_saved_year: int | None = None
@@ -596,14 +586,6 @@ class Settlement:
     arcane_order_id: str | None = None
     has_mythal: bool = False
     mythal_name: str | None = None
-    guilds: list[dict[str, object]] = field(default_factory=list)
-    urban_tier: str = "Hamlet"
-    buildings: list[str] = field(default_factory=list)
-    regent_name: str | None = None
-    regent_house: str | None = None
-    married_houses: list[str] = field(default_factory=list)
-    rival_houses: list[str] = field(default_factory=list)
-    claims_count: int = 0
     mythal_defense_bonus: float = 0.0
     urban_tier: str = "Hamlet"  # Hamlet, Village, Town, City
     buildings: set[str] = field(default_factory=set)  # market, harbor, barracks, temple, academy
@@ -612,6 +594,11 @@ class Settlement:
     regent_house: str | None = None
     regent_ambition: float = 0.0
     regency_until_age: int = 0
+    diaspora: dict[str, int] = field(default_factory=dict)  # non-native resident race -> population
+    cultural_diversity: float = 0.0  # 0.0..1.0
+    refugee_strain_years: int = 0
+    cultural_exchanges_count: int = 0
+    last_migration_year: int = -100
     arcane_golden_age_until: int = 0
     weave_defense_delta: float = 0.0
     undead_ratio: float = 0.0
@@ -653,6 +640,7 @@ class YearlySnapshot:
     active_quests: list[dict[str, object]] = field(default_factory=list)
     active_trade_routes: list[dict[str, object]] = field(default_factory=list)
     living_dungeons: list[dict[str, object]] = field(default_factory=list)
+    active_migrations: list[dict[str, object]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -706,6 +694,9 @@ class SettlementSnapshot:
     married_houses: list[str] = field(default_factory=list)
     rival_houses: list[str] = field(default_factory=list)
     claims_count: int = 0
+    diaspora: dict[str, int] = field(default_factory=dict)
+    cultural_diversity: float = 0.0
+    refugee_strain_years: int = 0
 
 
 @dataclass
@@ -752,6 +743,7 @@ class World:
     guilds: dict[int, GuildOrganization] = field(default_factory=dict)
     noble_houses: dict[str, NobleHouse] = field(default_factory=dict)
     inheritance_claims: dict[int, InheritanceClaim] = field(default_factory=dict)
+    migration_waves: dict[int, MigrationWave] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -787,6 +779,7 @@ class World:
     next_wmz_id: int = 1
     next_guild_id: int = 1
     next_claim_id: int = 1
+    next_migration_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -896,3 +889,8 @@ class World:
         cid = self.next_claim_id
         self.next_claim_id += 1
         return cid
+
+    def allocate_migration_id(self) -> int:
+        mid = self.next_migration_id
+        self.next_migration_id += 1
+        return mid

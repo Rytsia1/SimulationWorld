@@ -65,6 +65,11 @@ from simworld.magic import (
     sync_settlement_ley_and_mythal,
     update_magic_ecosystem_5y,
 )
+from simworld.migrations import (
+    serialize_recent_migrations,
+    trigger_crisis_refugees,
+    update_migrations_5y,
+)
 from simworld.nobility import (
     begin_regency_if_minor,
     check_foreign_inheritance_claim_on_extinction,
@@ -400,6 +405,14 @@ class SimulationEngine:
             "inheritances_claimed": sum(1 for e in self.events if e.event_type == "INHERITANCE_CLAIMED"),
             "court_assassinations": sum(1 for e in self.events if e.event_type == "COURT_ASSASSINATION"),
             "house_rivalries": sum(1 for e in self.events if e.event_type == "HOUSE_RIVALRY"),
+            "migration_waves_total": len(self.world.migration_waves),
+            "refugees_war": sum(1 for w in self.world.migration_waves.values() if w.cause == "WAR" and w.accepted),
+            "refugees_disaster": sum(1 for w in self.world.migration_waves.values() if w.cause == "DISASTER" and w.accepted),
+            "persecution_exoduses": sum(1 for w in self.world.migration_waves.values() if w.cause == "DISCRIMINATION" and w.accepted),
+            "economic_migrations": sum(1 for w in self.world.migration_waves.values() if w.cause == "ECONOMIC" and w.accepted),
+            "cultural_exchanges": sum(1 for w in self.world.migration_waves.values() if w.cultural_exchange),
+            "refugees_turned_away": sum(1 for w in self.world.migration_waves.values() if not w.accepted),
+            "total_migrants_moved": sum(w.migrants_count for w in self.world.migration_waves.values() if w.accepted),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -438,6 +451,7 @@ class SimulationEngine:
                 active_quests=serialize_active_quests(self.world),
                 active_trade_routes=serialize_active_trade_routes(self.world),
                 living_dungeons=serialize_living_dungeons(self.world),
+                active_migrations=serialize_recent_migrations(self.world),
             )
         )
         # Capture per-settlement states (active + recently razed within 80y so ruins fade naturally)
@@ -508,6 +522,9 @@ class SimulationEngine:
                     married_houses=married_h,
                     rival_houses=rival_h,
                     claims_count=claims_cnt,
+                    diaspora=dict(s.diaspora) if s.alive else {},
+                    cultural_diversity=round(s.cultural_diversity, 3) if s.alive else 0.0,
+                    refugee_strain_years=s.refugee_strain_years if s.alive else 0,
                 )
             )
 
@@ -633,6 +650,9 @@ class SimulationEngine:
             self._spawn_and_register_char,
             declare_war,
         )
+
+        # Phase 2.10f: Migration & Refugees (Persecution Exoduses, Economic Pull, Diaspora & Cultural Exchange, 5-year tick)
+        update_migrations_5y(self.world, self.rng, self._emit)
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
@@ -1056,6 +1076,10 @@ class SimulationEngine:
                     handle_mass_casualty_faith_shock(
                         self.world, s, burn_fraction, cause_label, self.rng, self._emit
                     )
+                if burn_fraction >= 0.30 and s.alive:
+                    trigger_crisis_refugees(
+                        self.world, s, "DISASTER", cause_label, 0.18, self.rng, self._emit
+                    )
 
         self._emit(
             event_type="DRAGON_MIGRATION",
@@ -1156,6 +1180,10 @@ class SimulationEngine:
                         f"claiming {dead:,} lives and halving grain reserves."
                     ),
                 )
+                if dead >= 100 and s.alive:
+                    trigger_crisis_refugees(
+                        self.world, s, "DISASTER", "a killing tundra blizzard", 0.16, self.rng, self._emit
+                    )
 
             elif s.biome == Biome.COASTAL:
                 if self.rng.random() < 0.50:
@@ -1174,6 +1202,10 @@ class SimulationEngine:
                                 f"claiming {dead:,} lives along the docks."
                             ),
                         )
+                        if dead >= 100 and s.alive:
+                            trigger_crisis_refugees(
+                                self.world, s, "DISASTER", "a deadly port plague", 0.16, self.rng, self._emit
+                            )
                 else:
                     res = spec.resistance("storm")
                     loss_frac = clamp((0.20 - 0.16 * res) * self.rng.uniform(0.8, 1.2), 0.03, 0.28)
@@ -1881,6 +1913,12 @@ class SimulationEngine:
     def _destroy_settlement(self, s: Settlement, cause: str, impact_score: int) -> None:
         if not s.alive:
             return
+        if s.population >= 40:
+            lc = cause.lower()
+            mig_cause = "WAR" if any(k in lc for k in ("sack", "siege", "war", "conquest")) else "DISASTER"
+            trigger_crisis_refugees(
+                self.world, s, mig_cause, cause, 0.30, self.rng, self._emit, deduct_origin=False
+            )
         s.alive = False
         s.destroyed_year = self.world.year
         s.population = 0

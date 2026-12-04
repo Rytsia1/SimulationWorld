@@ -62,7 +62,9 @@ CREATE TABLE IF NOT EXISTS settlements (
     academy_name TEXT,
     has_mythal INTEGER NOT NULL DEFAULT 0,
     urban_tier TEXT NOT NULL DEFAULT 'Hamlet',
-    buildings_json TEXT NOT NULL DEFAULT '[]'
+    buildings_json TEXT NOT NULL DEFAULT '[]',
+    diaspora_json TEXT NOT NULL DEFAULT '{}',
+    cultural_diversity REAL NOT NULL DEFAULT 0.0
 );
 
 CREATE TABLE IF NOT EXISTS factions (
@@ -283,6 +285,26 @@ CREATE TABLE IF NOT EXISTS inheritance_claims (
     active INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS migration_waves (
+    id INTEGER PRIMARY KEY,
+    year INTEGER NOT NULL,
+    cause TEXT NOT NULL,
+    cause_detail TEXT NOT NULL,
+    origin_settlement_id INTEGER NOT NULL,
+    origin_name TEXT NOT NULL,
+    dest_settlement_id INTEGER NOT NULL,
+    dest_name TEXT NOT NULL,
+    origin_x REAL NOT NULL,
+    origin_y REAL NOT NULL,
+    dest_x REAL NOT NULL,
+    dest_y REAL NOT NULL,
+    migrant_race TEXT NOT NULL,
+    migrants_count INTEGER NOT NULL,
+    accepted INTEGER NOT NULL,
+    cultural_exchange INTEGER NOT NULL,
+    tech_shared TEXT
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -422,8 +444,9 @@ def save_simulation(
                     founded_year, destroyed_year, alive, fortification, defense_level,
                     has_archive, archive_level, known_techs_json, relics,
                     dominant_faith_id, faith_sect, is_apocalyptic_cult, apocalyptic_cult_name,
-                    arcane_level, ley_flux, academy_name, has_mythal, urban_tier, buildings_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    arcane_level, ley_flux, academy_name, has_mythal, urban_tier, buildings_json,
+                    diaspora_json, cultural_diversity
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -460,6 +483,8 @@ def save_simulation(
                         int(s.has_mythal),
                         s.urban_tier,
                         json.dumps(sorted(s.buildings)),
+                        json.dumps(s.diaspora),
+                        round(s.cultural_diversity, 3),
                     )
                     for s in world.settlements.values()
                 ],
@@ -845,6 +870,38 @@ def save_simulation(
 
             conn.executemany(
                 """
+                INSERT INTO migration_waves (
+                    id, year, cause, cause_detail, origin_settlement_id, origin_name,
+                    dest_settlement_id, dest_name, origin_x, origin_y, dest_x, dest_y,
+                    migrant_race, migrants_count, accepted, cultural_exchange, tech_shared
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        w.id,
+                        w.year,
+                        w.cause,
+                        w.cause_detail,
+                        w.origin_settlement_id,
+                        w.origin_name,
+                        w.dest_settlement_id,
+                        w.dest_name,
+                        w.origin_x,
+                        w.origin_y,
+                        w.dest_x,
+                        w.dest_y,
+                        w.migrant_race,
+                        w.migrants_count,
+                        int(w.accepted),
+                        int(w.cultural_exchange),
+                        w.tech_shared,
+                    )
+                    for w in sorted(world.migration_waves.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
                 INSERT INTO characters (
                     id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
@@ -1215,6 +1272,28 @@ def load_noble_houses(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_migration_waves(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted Migration & Refugee waves sorted by migrants_count DESC, year DESC."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT * FROM migration_waves
+            ORDER BY migrants_count DESC, year DESC
+            """
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["accepted"] = bool(d["accepted"])
+            d["cultural_exchange"] = bool(d["cultural_exchange"])
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -1274,6 +1353,9 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "marriedHouses": ss.married_houses,
                 "rivalHouses": ss.rival_houses,
                 "claimsCount": ss.claims_count,
+                "diaspora": ss.diaspora,
+                "culturalDiversity": ss.cultural_diversity,
+                "refugeeStrainYears": ss.refugee_strain_years,
             }
         )
 
@@ -1452,6 +1534,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "activeQuests": sn.active_quests,
                 "activeTradeRoutes": sn.active_trade_routes,
                 "livingDungeons": sn.living_dungeons,
+                "activeMigrations": sn.active_migrations,
                 "settlements": by_year.get(sn.year, []),
             }
             for sn in result.snapshots

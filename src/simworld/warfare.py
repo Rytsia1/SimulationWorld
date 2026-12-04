@@ -532,6 +532,18 @@ def step_war_resolution(
             loot_artifacts_on_city_sack(world, target_city, winner_faction, lead_win_town, win_cmd, emit)
             convert_city_on_conquest(world, target_city, winner_faction, rng, emit)
             damage_buildings_on_sack(world, target_city, f"the sack by {winner_faction.name}", rng, emit)
+            if target_city.population >= 60:
+                from simworld.migrations import trigger_crisis_refugees
+
+                trigger_crisis_refugees(
+                    world,
+                    target_city,
+                    "WAR",
+                    f"the sack by {winner_faction.name}",
+                    0.18,
+                    rng,
+                    emit,
+                )
 
             # Archive destruction & global tech regression check!
             burn_archive_and_check_loss(

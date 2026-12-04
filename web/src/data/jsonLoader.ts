@@ -2,6 +2,7 @@ import { finalizeDataset } from './timelineIndex';
 import {
   extractHouseHint,
   mapRawEventTypeToCategory,
+  type ActiveMigrationFrame,
   type ActivePartyFrame,
   type ActiveQuestFrame,
   type ActiveTradeRouteFrame,
@@ -81,6 +82,7 @@ interface RawJsonBundle {
     activeQuests?: ActiveQuestFrame[];
     activeTradeRoutes?: ActiveTradeRouteFrame[];
     livingDungeons?: LivingDungeonFrame[];
+    activeMigrations?: ActiveMigrationFrame[];
     settlements?: Array<{
       id: number;
       name: string;
@@ -128,6 +130,9 @@ interface RawJsonBundle {
       marriedHouses?: string[];
       rivalHouses?: string[];
       claimsCount?: number;
+      diaspora?: Record<string, number>;
+      culturalDiversity?: number;
+      refugeeStrainYears?: number;
     }>;
   }>;
   events?: Array<{
@@ -300,6 +305,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
     activeQuests: Array.isArray(sn.activeQuests) ? sn.activeQuests : [],
     activeTradeRoutes: Array.isArray(sn.activeTradeRoutes) ? sn.activeTradeRoutes : [],
     livingDungeons: Array.isArray(sn.livingDungeons) ? sn.livingDungeons : [],
+    activeMigrations: Array.isArray(sn.activeMigrations) ? sn.activeMigrations : [],
     settlements: (sn.settlements ?? []).map((s) => ({
       id: s.id,
       name: s.name,
@@ -347,6 +353,9 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       marriedHouses: Array.isArray(s.marriedHouses) ? s.marriedHouses : [],
       rivalHouses: Array.isArray(s.rivalHouses) ? s.rivalHouses : [],
       claimsCount: s.claimsCount ?? 0,
+      diaspora: s.diaspora && typeof s.diaspora === 'object' ? s.diaspora : {},
+      culturalDiversity: s.culturalDiversity ?? 0,
+      refugeeStrainYears: s.refugeeStrainYears ?? 0,
     })),
   }));
 

@@ -113,6 +113,11 @@ export function getInterpolatedSnapshot(
         marriedHouses: t >= 0.5 ? sb.marriedHouses : sa.marriedHouses,
         rivalHouses: t >= 0.5 ? sb.rivalHouses : sa.rivalHouses,
         claimsCount: t >= 0.5 ? sb.claimsCount : sa.claimsCount,
+        diaspora: t >= 0.5 ? sb.diaspora : sa.diaspora,
+        culturalDiversity: Number(
+          ((sa.culturalDiversity ?? 0) + ((sb.culturalDiversity ?? 0) - (sa.culturalDiversity ?? 0)) * t).toFixed(3),
+        ),
+        refugeeStrainYears: t >= 0.5 ? sb.refugeeStrainYears : sa.refugeeStrainYears,
       });
     } else {
       merged.push(sa);
@@ -153,6 +158,7 @@ export function getInterpolatedSnapshot(
     activeQuests: t >= 0.5 ? (b.activeQuests ?? []) : (a.activeQuests ?? []),
     activeTradeRoutes: t >= 0.5 ? (b.activeTradeRoutes ?? []) : (a.activeTradeRoutes ?? []),
     livingDungeons: t >= 0.5 ? (b.livingDungeons ?? []) : (a.livingDungeons ?? []),
+    activeMigrations: t >= 0.5 ? (b.activeMigrations ?? []) : (a.activeMigrations ?? []),
     settlements: merged,
   };
 }

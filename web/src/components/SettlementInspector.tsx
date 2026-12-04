@@ -268,6 +268,52 @@ export function SettlementInspector({
               </div>
             </div>
           )}
+          {((settlement.diaspora && Object.keys(settlement.diaspora).length > 0) ||
+            (settlement.culturalDiversity ?? 0) > 0 ||
+            (settlement.refugeeStrainYears ?? 0) > 0) && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex items-center justify-between text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                <span>Diaspora &amp; Cultural Exchange</span>
+                <span
+                  className="font-semibold tabular-nums"
+                  style={{ color: theme === 'dark' ? '#5eead4' : '#0f766e' }}
+                >
+                  Diversity {Math.round((settlement.culturalDiversity ?? 0) * 100)}%
+                </span>
+              </div>
+              {(settlement.refugeeStrainYears ?? 0) > 0 && (
+                <div
+                  className="mt-1 rounded border px-2 py-1 text-[11px] font-semibold"
+                  style={{
+                    borderColor: theme === 'dark' ? 'rgba(251, 146, 60, 0.50)' : 'rgba(194, 65, 12, 0.45)',
+                    backgroundColor: theme === 'dark' ? 'rgba(249, 115, 22, 0.14)' : 'rgba(249, 115, 22, 0.08)',
+                    color: theme === 'dark' ? '#fdba74' : '#9a3412',
+                  }}
+                >
+                  Refugee Strain Active ({settlement.refugeeStrainYears}y remaining)
+                </div>
+              )}
+              {settlement.diaspora && Object.keys(settlement.diaspora).length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {Object.entries(settlement.diaspora)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([raceName, cnt]) => (
+                      <span
+                        key={raceName}
+                        className="rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums"
+                        style={{
+                          borderColor: theme === 'dark' ? 'rgba(45, 212, 191, 0.38)' : 'rgba(15, 118, 110, 0.35)',
+                          backgroundColor: theme === 'dark' ? 'rgba(20, 184, 166, 0.12)' : 'rgba(20, 184, 166, 0.08)',
+                          color: theme === 'dark' ? '#99f6e4' : '#115e59',
+                        }}
+                      >
+                        {raceName}: {cnt.toLocaleString()}
+                      </span>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
           {((settlement.leyFlux ?? 0) >= 0.15 ||
             settlement.academyName ||
             settlement.arcaneOrderName ||

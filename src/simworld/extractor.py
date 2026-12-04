@@ -417,6 +417,8 @@ _AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
         "ARCHIVE_BUILT",
         "ALLIANCE_FORMED",
         "MARRIAGE_ALLIANCE",
+        "ECONOMIC_MIGRATION",
+        "CULTURAL_EXCHANGE",
     },
     "FRACTURED": {
         "WAR_DECLARED",
@@ -433,6 +435,9 @@ _AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
         "INHERITANCE_CLAIMED",
         "COURT_ASSASSINATION",
         "HOUSE_RIVALRY",
+        "REFUGEE_EXODUS",
+        "PERSECUTION_EXODUS",
+        "REFUGEES_TURNED_AWAY",
     },
     "RELICS": {
         "ARTIFACT_FORGED",
@@ -818,5 +823,45 @@ def format_houses_report(db_path: str | Path, limit: int = 15) -> str:
             f"{h['name']:<16} | {h['race']:<11} | {span:<13} | {h['prestige']:5.0f} | "
             f"{h['marriages_count']:4d} | {h['claims_pressed']:3d} | {h['assassinations_plotted']:4d} | "
             f"M:[{allies}] R:[{rivals}]"
+        )
+    return "\n".join(lines)
+
+
+def format_migrations_report(db_path: str | Path, limit: int = 20) -> str:
+    """Format a readable CLI report of Refugee Exoduses, Persecution Flights, Economic Migrations & Cultural Exchange."""
+    from simworld.storage import load_migration_waves
+
+    meta = load_run_meta(db_path)
+    waves = load_migration_waves(db_path)
+    if not waves:
+        return "No Migration or Refugee waves recorded in this simulation."
+    shown = waves if limit == 0 else waves[:limit]
+    lines: list[str] = [
+        f"=== MIGRATION WAVES & REFUGEE EXODUSES ({len(shown)}/{len(waves)} · Seed {meta.get('seed')}) ===",
+        (
+            f"Total Moved: {meta.get('total_migrants_moved', 0):,} | "
+            f"War/Disaster Refugees: {meta.get('refugees_war', 0)}/{meta.get('refugees_disaster', 0)} | "
+            f"Persecution: {meta.get('persecution_exoduses', 0)} | "
+            f"Economic: {meta.get('economic_migrations', 0)} | "
+            f"Cultural Exchanges: {meta.get('cultural_exchanges', 0)} | "
+            f"Turned Away: {meta.get('refugees_turned_away', 0)}"
+        ),
+        f"{'Year':>6} | {'Cause':<14} | {'Race':<10} | {'Count':>5} | {'Route':<34} | {'Outcome'}",
+        "-" * 110,
+    ]
+    for w in shown:
+        route = f"{w['origin_name']} -> {w['dest_name']}"
+        if len(route) > 34:
+            route = route[:31] + "..."
+        if not w["accepted"]:
+            outcome = "TURNED AWAY"
+        elif w["cultural_exchange"]:
+            tech = f" (+{w['tech_shared']})" if w["tech_shared"] else ""
+            outcome = f"CULTURAL EXCHANGE{tech}"
+        else:
+            outcome = "ACCEPTED"
+        lines.append(
+            f"Y{w['year']:5d} | {w['cause']:<14} | {w['migrant_race']:<10} | {w['migrants_count']:5d} | "
+            f"{route:<34} | {outcome}"
         )
     return "\n".join(lines)

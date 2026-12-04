@@ -276,6 +276,23 @@ export interface LivingDungeonFrame {
   sealedThreatAwakened: boolean;
 }
 
+export interface ActiveMigrationFrame {
+  id: number;
+  year: number;
+  cause: 'WAR' | 'DISASTER' | 'DISCRIMINATION' | 'ECONOMIC' | string;
+  causeDetail: string;
+  originName: string;
+  destName: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  race: string;
+  count: number;
+  accepted: boolean;
+  culturalExchange: boolean;
+}
+
 export interface SettlementFrame {
   id: number;
   name: string;
@@ -323,6 +340,9 @@ export interface SettlementFrame {
   marriedHouses?: string[];
   rivalHouses?: string[];
   claimsCount?: number;
+  diaspora?: Record<string, number>;
+  culturalDiversity?: number;
+  refugeeStrainYears?: number;
 }
 
 export interface SnapshotFrame {
@@ -339,6 +359,7 @@ export interface SnapshotFrame {
   activeQuests?: ActiveQuestFrame[];
   activeTradeRoutes?: ActiveTradeRouteFrame[];
   livingDungeons?: LivingDungeonFrame[];
+  activeMigrations?: ActiveMigrationFrame[];
   settlements: SettlementFrame[];
 }
 
@@ -451,7 +472,11 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'REGENT_USURPATION' ||
     upper === 'COURT_ASSASSINATION' ||
     upper === 'ASSASSINATION_FOILED' ||
-    upper === 'HOUSE_RIVALRY'
+    upper === 'HOUSE_RIVALRY' ||
+    upper === 'REFUGEE_EXODUS' ||
+    upper === 'PERSECUTION_EXODUS' ||
+    upper === 'REFUGEES_TURNED_AWAY' ||
+    upper === 'REFUGEE_STRAIN'
   ) {
     return 'WAR';
   }
@@ -494,7 +519,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'PARTY_FORMED' ||
     upper === 'QUEST_POSTED' ||
     upper === 'QUEST_COMPLETED' ||
-    upper === 'HERO_RETIRED'
+    upper === 'HERO_RETIRED' ||
+    upper === 'ECONOMIC_MIGRATION' ||
+    upper === 'CULTURAL_EXCHANGE'
   ) {
     return 'DISCOVERY';
   }

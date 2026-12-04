@@ -584,6 +584,75 @@ export function WorldMapCanvas({
         ctx.restore();
       }
 
+      // 5.85 Render recent Migration & Refugee Arcs with directional arrowheads
+      for (const mw of frame.activeMigrations ?? []) {
+        const age = Math.max(0, yr - mw.year);
+        const alpha = Math.max(0.22, 1.0 - age / 34.0);
+        const x1 = wx(mw.x1);
+        const y1 = wy(mw.y1);
+        const x2 = wx(mw.x2);
+        const y2 = wy(mw.y2);
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        if (len < 4) continue;
+        // Offset curve perpendicular to the path so migration arcs never overlap straight trade lines
+        const nx = -dy / len;
+        const ny = dx / len;
+        const lift = Math.min(28, 12 + len * 0.14);
+        const mx = (x1 + x2) / 2 + nx * lift;
+        const my = (y1 + y2) / 2 + ny * lift;
+
+        const strokeColor = !mw.accepted
+          ? (isDark ? `rgba(148, 163, 184, ${(alpha * 0.55).toFixed(2)})` : `rgba(100, 116, 139, ${(alpha * 0.55).toFixed(2)})`)
+          : mw.cause === 'ECONOMIC'
+            ? (isDark ? `rgba(52, 211, 153, ${(alpha * 0.78).toFixed(2)})` : `rgba(5, 150, 105, ${(alpha * 0.78).toFixed(2)})`)
+            : mw.cause === 'DISCRIMINATION'
+              ? (isDark ? `rgba(232, 121, 249, ${(alpha * 0.78).toFixed(2)})` : `rgba(162, 28, 175, ${(alpha * 0.78).toFixed(2)})`)
+              : (isDark ? `rgba(251, 146, 60, ${(alpha * 0.82).toFixed(2)})` : `rgba(194, 65, 12, ${(alpha * 0.82).toFixed(2)})`);
+
+        ctx.save();
+        if (!mw.accepted) {
+          ctx.setLineDash([3, 4]);
+        } else if (mw.cause === 'ECONOMIC') {
+          ctx.setLineDash([5, 3]);
+        }
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = mw.count >= 250 ? 2.1 : 1.45;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.quadraticCurveTo(mx, my, x2, y2);
+        ctx.stroke();
+
+        // Directional arrowhead near destination (t = 0.88)
+        const tArr = 0.88;
+        const ax = (1 - tArr) * (1 - tArr) * x1 + 2 * (1 - tArr) * tArr * mx + tArr * tArr * x2;
+        const ay = (1 - tArr) * (1 - tArr) * y1 + 2 * (1 - tArr) * tArr * my + tArr * tArr * y2;
+        const tx = 2 * (1 - tArr) * (mx - x1) + 2 * tArr * (x2 - mx);
+        const ty = 2 * (1 - tArr) * (my - y1) + 2 * tArr * (y2 - my);
+        const ang = Math.atan2(ty, tx);
+        const ah = 5.5;
+        ctx.setLineDash([]);
+        ctx.fillStyle = strokeColor;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(ax - ah * Math.cos(ang - 0.48), ay - ah * Math.sin(ang - 0.48));
+        ctx.lineTo(ax - ah * Math.cos(ang + 0.48), ay - ah * Math.sin(ang + 0.48));
+        ctx.closePath();
+        ctx.fill();
+
+        // Golden cultural exchange spark at midpoint when newcomers shared craft/culture
+        if (mw.culturalExchange) {
+          const cx = 0.25 * x1 + 0.5 * mx + 0.25 * x2;
+          const cy = 0.25 * y1 + 0.5 * my + 0.25 * y2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
+          ctx.fillStyle = isDark ? `rgba(253, 224, 71, ${alpha.toFixed(2)})` : `rgba(202, 138, 4, ${alpha.toFixed(2)})`;
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       // 5.9 Render permanent Living Dungeon / Ruin Layer nodes (never vanish from the map)
       for (const d of frame.livingDungeons ?? []) {
         const dx = wx(d.x);

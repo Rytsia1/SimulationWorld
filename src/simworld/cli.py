@@ -14,6 +14,7 @@ from simworld.extractor import (
     format_guilds_report,
     format_houses_report,
     format_magic_report,
+    format_migrations_report,
     format_pantheon_chronicle,
     list_notable_houses,
     run_batch_test,
@@ -122,6 +123,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_hs = sub.add_parser("houses", help="Inspect Noble Houses, Marriage Alliances, Rivalries & Court Intrigue.")
     p_hs.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_hs.add_argument("--limit", type=int, default=15, help="Max noble houses to print (default: 15; 0=all)")
+
+    # 12. migrations
+    p_mig = sub.add_parser("migrations", help="Inspect Migration Waves, Refugee Exoduses & Cultural Exchanges.")
+    p_mig.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_mig.add_argument("--limit", type=int, default=20, help="Max migration waves to print (default: 20; 0=all)")
 
     return parser
 
@@ -243,6 +249,12 @@ def main(argv: list[str] | None = None) -> int:
             f"Regencies/Usurpations: {st.get('regencies_begun', 0)}/{st.get('regent_usurpations', 0)} | "
             f"Disputes/Unions: {st.get('succession_disputes', 0)}/{st.get('inheritances_claimed', 0)} | "
             f"Court Assassinations: {st.get('court_assassinations', 0)} | Rivalries: {st.get('house_rivalries', 0)}"
+        )
+        print(
+            f"  Migration -> Waves: {st.get('migration_waves_total', 0)} ({st.get('total_migrants_moved', 0):,} moved) | "
+            f"War/Disaster: {st.get('refugees_war', 0)}/{st.get('refugees_disaster', 0)} | "
+            f"Persecution: {st.get('persecution_exoduses', 0)} | Economic: {st.get('economic_migrations', 0)} | "
+            f"Cultural Exchanges: {st.get('cultural_exchanges', 0)} | Turned Away: {st.get('refugees_turned_away', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
@@ -373,6 +385,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "houses":
         print(format_houses_report(args.db, limit=args.limit))
+        return 0
+
+    if args.command == "migrations":
+        print(format_migrations_report(args.db, limit=args.limit))
         return 0
 
     return 1

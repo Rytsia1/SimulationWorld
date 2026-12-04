@@ -1882,6 +1882,144 @@ class SimulationTests(unittest.TestCase):
             report = format_houses_report(db_path, limit=10)
             self.assertIn("NOBLE HOUSES & COURT INTRIGUE", report)
 
+    def test_migration_refugees_war_disaster_persecution_economic_and_cultural_exchange(self) -> None:
+        import json
+        import random
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from simworld.diplomacy import get_or_create_relation
+        from simworld.extractor import format_migrations_report
+        from simworld.migrations import (
+            execute_migration_wave,
+            get_settlement_cultural_research_bonus,
+            serialize_recent_migrations,
+            trigger_crisis_refugees,
+            update_migrations_5y,
+        )
+        from simworld.storage import load_migration_waves, save_simulation
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 150
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        towns = sorted(w.living_settlements(), key=lambda s: s.id)
+        origin = towns[0]
+        host = next(s for s in towns if s.race != origin.race and s.id != origin.id)
+        origin.population = 900
+        host.population = 400
+        host.urban_tier = "City"
+        host.buildings.update({"market", "harbor", "academy"})
+        host.food = 1200.0
+        origin.known_techs.add("gunpowder")
+        host.known_techs.discard("gunpowder")
+        rel = get_or_create_relation(w, origin.faction_id, host.faction_id)
+        rel.score = 45.0
+        host_ruler = w.characters[host.ruler_id]
+        host_ruler.traits["empathy"] = 0.85
+
+        # 1. War Refugee Exodus -> accepted, builds Diaspora, Cultural Diversity, Refugee Strain & Cultural Exchange!
+        wave = None
+        for try_seed in range(30):
+            ev_out.clear()
+            origin.population = 900
+            origin.last_migration_year = 0
+            host.population = 400
+            host.diaspora.clear()
+            host.known_techs.discard("gunpowder")
+            host.refugee_strain_years = 0
+            w.migration_waves.clear()
+            wave = trigger_crisis_refugees(
+                w, origin, "WAR", "the siege of Ironhold", 0.25, random.Random(try_seed), emit
+            )
+            if wave is not None and wave.accepted and wave.cultural_exchange and wave.dest_settlement_id == host.id:
+                break
+        self.assertIsNotNone(wave)
+        assert wave is not None
+        self.assertTrue(wave.accepted)
+        self.assertTrue(wave.cultural_exchange)
+        self.assertIn(origin.race, host.diaspora)
+        self.assertGreater(host.cultural_diversity, 0.20)
+        self.assertEqual(host.minority_race, origin.race)
+        self.assertGreater(host.refugee_strain_years, 0)
+        self.assertGreater(get_settlement_cultural_research_bonus(host), 0.0)
+        self.assertIn("gunpowder", host.known_techs)
+        self.assertIn("REFUGEE_EXODUS", {t for t, _, _ in ev_out})
+        self.assertIn("CULTURAL_EXCHANGE", {t for t, _, _ in ev_out})
+
+        # 2. Xenophobic / hostile host turns away refugees (REFUGEES_TURNED_AWAY)
+        host_ruler.traits["empathy"] = 0.12
+        host.zealotry = 80.0
+        rel.score = -60.0
+        turned = False
+        for try_seed in range(40):
+            origin.population = 800
+            origin.last_migration_year = 0
+            execute_migration_wave(
+                w, origin, "DISASTER", "volcanic ashfall", 120, random.Random(try_seed), emit
+            )
+            if "REFUGEES_TURNED_AWAY" in {t for t, _, _ in ev_out}:
+                turned = True
+                break
+        self.assertTrue(turned)
+
+        # 3. Periodic 5-year Persecution Exodus & Economic Migration
+        host.zealotry = 85.0
+        host.last_migration_year = 0
+        host.population = 700
+        host.diaspora[origin.race] = 160
+        stagnant = next(s for s in towns if s.id not in (origin.id, host.id))
+        stagnant.population = 450
+        stagnant.food = 200.0
+        stagnant.urban_tier = "Village"
+        stagnant.last_migration_year = 0
+        origin.urban_tier = "City"
+        origin.buildings.add("market")
+        origin.food = 2500.0
+        origin.refugee_strain_years = 0
+        origin.is_apocalyptic_cult = False
+
+        w.year = 180
+        saw_persecution = False
+        saw_economic = False
+        for try_seed in range(60):
+            host.last_migration_year = 0
+            host.diaspora[origin.race] = 160
+            stagnant.last_migration_year = 0
+            stagnant.population = 450
+            update_migrations_5y(w, random.Random(try_seed), emit)
+            ev_types = {t for t, _, _ in ev_out}
+            if "PERSECUTION_EXODUS" in ev_types:
+                saw_persecution = True
+            if "ECONOMIC_MIGRATION" in ev_types:
+                saw_economic = True
+            if saw_persecution and saw_economic:
+                break
+        self.assertTrue(saw_persecution)
+        self.assertTrue(saw_economic)
+        self.assertGreaterEqual(len(serialize_recent_migrations(w, window_years=50)), 1)
+
+        # 4. SQLite persistence + CLI report roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "migrations_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_migration_waves(db_path)
+            self.assertGreaterEqual(len(loaded), 2)
+            conn = sqlite3.connect(db_path)
+            row = conn.execute(
+                "SELECT diaspora_json, cultural_diversity FROM settlements WHERE id = ?",
+                (host.id,),
+            ).fetchone()
+            conn.close()
+            self.assertIsNotNone(row)
+            assert row is not None
+            self.assertIsInstance(json.loads(row[0]), dict)
+            report = format_migrations_report(db_path, limit=10)
+            self.assertIn("MIGRATION WAVES & REFUGEE EXODUSES", report)
+
 
 if __name__ == "__main__":
     unittest.main()
