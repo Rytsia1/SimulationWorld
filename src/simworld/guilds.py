@@ -311,10 +311,35 @@ def _execute_guild_action(
 
     gtype = g.guild_type
     if gtype == "MERCHANT_GUILD":
-        # Economic leverage surpassing small kingdoms!
+        # Economic leverage surpassing small kingdoms — AND crisis profiteering during Trade Supply Shocks!
         active_routes = sum(1 for r in world.trade_routes.values() if r.status == "ACTIVE")
         g.resources = round(min(2500.0, g.resources + 18.0 + active_routes * 5.0), 1)
-        if g.resources >= 340.0 and rng.random() < 0.08:
+        shocked_chapters = [c for c in chapters if c.trade_shock_years > 0 or c.trade_unrest >= 35.0]
+        if shocked_chapters and rng.random() < 0.35:
+            target = max(shocked_chapters, key=lambda st: (st.trade_shock_years, st.trade_unrest))
+            fac = world.factions.get(target.faction_id)
+            g.actions_count += 1
+            g.resources = round(min(2500.0, g.resources + 75.0), 1)
+            g.reputation = round(clamp(g.reputation + 2.0, -100.0, 100.0), 1)
+            # Offers emergency escort & credit in exchange for political & tariff concessions!
+            target.food = min(max(450.0, target.population * 3.0), target.food + target.population * 0.28)
+            target.trade_unrest = round(max(0.0, target.trade_unrest - 10.0), 1)
+            _record_guild_history(
+                g,
+                world.year,
+                "CRISIS_LEVERAGE",
+                f"Provided emergency caravan escorts to crisis-hit {target.name} in exchange for political concessions (+75 clout).",
+            )
+            emit(
+                "GUILD_LEVERAGE",
+                8,
+                f"CRISIS CONCESSIONS: Exploiting the supply crisis in {target.name}, {g.name} offered armed caravan "
+                f"protection and credit to {fac.name if fac else target.name} in exchange for sweeping political concessions "
+                f"(Guild Clout {int(g.resources)})!",
+                [target.ruler_id] if target.ruler_id else [],
+                target.id,
+            )
+        elif g.resources >= 340.0 and rng.random() < 0.08:
             target = rng.choice(chapters)
             fac = world.factions.get(target.faction_id)
             fac_pop = sum(s.population for s in world.faction_settlements(target.faction_id)) if fac else 9999

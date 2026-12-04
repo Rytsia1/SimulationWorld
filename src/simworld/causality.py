@@ -75,6 +75,7 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
         ("TUNDRA_BLIZZARD", "FLED_FROM", 2, False),
         ("ABYSSAL_RIFT_OPENED", "FLED_FROM", 5, False),
         ("SPELLPLAGUE_TRIGGERED", "FLED_FROM", 5, False),
+        ("MAGICAL_CATASTROPHE", "FLED_FROM", 3, False),
         ("TRADE_SUPPLY_SHOCK", "FLED_CRISIS", 5, False),
         ("WAR_DECLARED", "FLED_WAR", 8, False),
     ),

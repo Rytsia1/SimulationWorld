@@ -263,6 +263,12 @@ def trigger_magical_catastrophe(
         [],
         epicenter.id,
     )
+    if epicenter.alive and epicenter.population >= 60:
+        from simworld.migrations import trigger_crisis_refugees
+
+        trigger_crisis_refugees(
+            world, epicenter, "DISASTER", f"the magical catastrophe ({cause})", 0.16, rng, emit
+        )
     return wmz
 
 

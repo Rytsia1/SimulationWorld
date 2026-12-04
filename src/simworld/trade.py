@@ -317,6 +317,7 @@ def reopen_trade_route_by_heroes(
     route.smuggled = False
     imp.trade_shock_years = 0
     imp.trade_unrest = round(max(0.0, imp.trade_unrest - 25.0), 1)
+    imp.food = round(min(max(450.0, imp.population * 3.2), imp.food + imp.population * 0.25), 1)
     sync_settlement_trade_defense(world, imp)
 
     # Also clear coastal blockade if it was a sea route

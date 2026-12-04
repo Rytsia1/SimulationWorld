@@ -342,12 +342,12 @@ def generate_world_quests(
                 posted += 1
 
     # (7) Caravan / Trade Route diserang -> Protect the Trade Route
-    # Priority A: Severed inter-settlement TradeRoutes (Kraken, Rift, Apex, Banditry)
+    # Priority A: Severed inter-settlement TradeRoutes (War Blockade, Kraken, Rift, Apex, Banditry)
     disrupted_routes = sorted(
         (
             r
             for r in world.trade_routes.values()
-            if r.status == "DISRUPTED" and r.disruption_cause and "embargo" not in r.disruption_cause
+            if r.status == "DISRUPTED" and r.disruption_cause and "diplomatic embargo" not in r.disruption_cause
         ),
         key=lambda r: (r.dependency, -r.id),
         reverse=True,
@@ -375,7 +375,7 @@ def generate_world_quests(
                 urgency=urg,
                 duration=22,
                 emit=emit,
-                announce=(tr.dependency >= 0.45 and rng.random() < 0.35),
+                announce=(tr.dependency >= 0.45),
             )
             active_keys.add(("PROTECT_TRADE_ROUTE", tid))
             posted += 1
