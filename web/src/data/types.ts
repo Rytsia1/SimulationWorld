@@ -132,6 +132,36 @@ export interface ArcaneOrderSummary {
   active: boolean;
 }
 
+export interface GuildHistoryEntry {
+  year: number;
+  event: string;
+  detail: string;
+}
+
+export interface GuildProfile {
+  id: number;
+  guildType: string;
+  name: string;
+  foundingYear: number;
+  leaderName: string;
+  membersCount: number;
+  reputation: number;
+  resources: number;
+  territoryCount: number;
+  alliedNames: string[];
+  rivalNames: string[];
+  historicalRecords: GuildHistoryEntry[];
+  active: boolean;
+}
+
+export interface GuildBadge {
+  id: number;
+  name: string;
+  guildType: string;
+  label: string;
+  isHq: boolean;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -150,6 +180,7 @@ export interface WorldMetadata {
   leyNexuses?: LeyNexusData[];
   wildMagicZones?: WildMagicZoneSite[];
   arcaneOrders?: ArcaneOrderSummary[];
+  guilds?: GuildProfile[];
   ages?: HistoricalAge[];
 }
 
@@ -270,6 +301,7 @@ export interface SettlementFrame {
   arcaneOrderName?: string | null;
   hasMythal?: boolean;
   mythalName?: string | null;
+  guilds?: GuildBadge[];
 }
 
 export interface SnapshotFrame {
@@ -388,7 +420,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'ZHENTARIM_SABOTAGE' ||
     upper === 'ARTIFACT_LOOTED' ||
     upper === 'TRADE_WAR_DECLARED' ||
-    upper === 'FAITH_SCHISM'
+    upper === 'FAITH_SCHISM' ||
+    upper === 'GUILD_ASSASSINATION' ||
+    upper === 'GUILD_WAR' ||
+    upper === 'GUILD_DEFIANCE'
   ) {
     return 'WAR';
   }

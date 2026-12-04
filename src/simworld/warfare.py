@@ -18,6 +18,7 @@ from simworld.ecology import (
     get_faction_domestication_military_bonus,
     trigger_fleshwart_bloom,
 )
+from simworld.guilds import get_faction_guild_military_bonus
 from simworld.knowledge import burn_archive_and_check_loss, recompute_settlement_derived_stats
 from simworld.lichdom import (
     destroy_lich_permanently,
@@ -127,6 +128,9 @@ def _side_military_strength(
     arc_mil = get_faction_arcane_military_bonus(world, leader_id)
     if arc_mil > 0.0:
         total_strength *= 1.0 + arc_mil
+    guild_mil = get_faction_guild_military_bonus(world, leader_id)
+    if guild_mil > 0.0:
+        total_strength *= 1.0 + guild_mil
 
     # Commander traits & D&D class martial/arcane bonus modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5

@@ -1551,6 +1551,97 @@ class SimulationTests(unittest.TestCase):
             rep = format_magic_report(db_path)
             self.assertIn("ARCANE MAGIC ECOSYSTEM", rep)
 
+    def test_independent_guilds_8_types_supra_kingdom_actions_rivalries_and_records(self) -> None:
+        import random
+        import tempfile
+        from pathlib import Path
+        from simworld.extractor import format_guilds_report
+        from simworld.guilds import (
+            ALL_GUILD_TYPES,
+            _execute_guild_action,
+            _sync_inter_guild_diplomacy,
+            found_guild,
+            serialize_settlement_guilds,
+            update_guilds_5y,
+        )
+        from simworld.storage import load_guilds, save_simulation
+
+        # 1. Verify all 8 institutional types exist in catalog
+        expected_types = {
+            "ADVENTURERS_GUILD",
+            "MERCHANT_GUILD",
+            "MAGES_GUILD",
+            "THIEVES_GUILD",
+            "KNIGHTLY_ORDER",
+            "ASSASSIN_BROTHERHOOD",
+            "DRUID_CIRCLE",
+            "RELIGIOUS_ORDER",
+        }
+        self.assertEqual(set(ALL_GUILD_TYPES), expected_types)
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 60
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        towns = w.living_settlements()
+        # Found all missing guild types across multiple distinct kingdoms
+        present = {g.guild_type for g in w.guilds.values()}
+        for idx, gt in enumerate(sorted(expected_types - present)):
+            found_guild(w, gt, towns[idx % len(towns)], random.Random(10 + idx), emit=emit)
+        self.assertEqual({g.guild_type for g in w.guilds.values()}, expected_types)
+
+        # Give multi-kingdom chapter territory to Merchant, Mages, Assassin, Thieves
+        merchant = next(g for g in w.guilds.values() if g.guild_type == "MERCHANT_GUILD")
+        mages = next(g for g in w.guilds.values() if g.guild_type == "MAGES_GUILD")
+        assassin = next(g for g in w.guilds.values() if g.guild_type == "ASSASSIN_BROTHERHOOD")
+        thieves = next(g for g in w.guilds.values() if g.guild_type == "THIEVES_GUILD")
+        for g in (merchant, mages, assassin, thieves):
+            g.territory_settlement_ids.update({towns[0].id, towns[1].id})
+        merchant.resources = 500.0
+        self.assertGreaterEqual(len(serialize_settlement_guilds(w, towns[0].id)), 4)
+
+        # 2. Trigger Mages Guild Royal Defiance & Assassin Brotherhood Regicide
+        towns[0].zealotry = 50.0
+        for try_seed in range(60):
+            _execute_guild_action(w, mages, random.Random(try_seed), emit, eng._kill_character)
+            if "GUILD_DEFIANCE" in {t for t, _, _ in ev_out}:
+                break
+        self.assertIn("GUILD_DEFIANCE", {t for t, _, _ in ev_out})
+
+        target_ruler = w.characters[towns[1].ruler_id]
+        assert target_ruler is not None
+        target_ruler.is_lich = False
+        target_ruler.is_chosen = False
+        for try_seed in range(120):
+            if not target_ruler.alive:
+                break
+            _execute_guild_action(w, assassin, random.Random(try_seed), emit, eng._kill_character)
+        self.assertIn("GUILD_ASSASSINATION", {t for t, _, _ in ev_out})
+
+        # 3. Trigger Inter-Guild Alliances & Guild Wars + 5-year leader/expansion tick
+        for try_seed in range(80):
+            _sync_inter_guild_diplomacy(w, random.Random(try_seed), emit)
+            types_now = {t for t, _, _ in ev_out}
+            if "GUILD_ALLIANCE" in types_now and "GUILD_WAR" in types_now:
+                break
+        self.assertIn("GUILD_ALLIANCE", {t for t, _, _ in ev_out})
+        self.assertIn("GUILD_WAR", {t for t, _, _ in ev_out})
+        w.year = 125
+        update_guilds_5y(w, random.Random(5), emit, eng._kill_character)
+        self.assertGreaterEqual(len(assassin.historical_records), 2)
+
+        # 4. SQLite persistence & CLI report roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "guilds_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_guilds(db_path)
+            self.assertEqual(len(loaded), 8)
+            rep = format_guilds_report(db_path, limit=8)
+            self.assertIn("INDEPENDENT GUILDS & INSTITUTIONS", rep)
+
 
 if __name__ == "__main__":
     unittest.main()

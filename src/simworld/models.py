@@ -138,6 +138,32 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class GuildOrganization:
+    """Independent supra-kingdom Guild, Order, or Institution with leader, chapters, rivalries & historical records."""
+
+    id: int
+    guild_type: str  # ADVENTURERS_GUILD, MERCHANT_GUILD, MAGES_GUILD, THIEVES_GUILD, KNIGHTLY_ORDER, ASSASSIN_BROTHERHOOD, DRUID_CIRCLE, RELIGIOUS_ORDER
+    name: str
+    founding_year: int
+    dissolved_year: int | None = None
+    leader_id: int | None = None
+    leader_name: str = ""
+    leader_race: str = "Human"
+    leader_age: int = 32
+    members_count: int = 45
+    reputation: float = 15.0  # -100..+100
+    resources: float = 120.0  # Wealth / institutional clout
+    headquarters_settlement_id: int | None = None
+    territory_settlement_ids: set[int] = field(default_factory=set)
+    deity_id: str | None = None
+    allied_guild_ids: set[int] = field(default_factory=set)
+    rival_guild_ids: set[int] = field(default_factory=set)
+    historical_records: list[dict[str, object]] = field(default_factory=list)
+    actions_count: int = 0
+    active: bool = True
+
+
+@dataclass(slots=True)
 class LeyLine:
     """Deterministic continent-spanning conduit of raw arcane energy across the 60x60 map."""
 
@@ -496,6 +522,7 @@ class Settlement:
     arcane_order_name: str | None = None
     has_mythal: bool = False
     mythal_name: str | None = None
+    guilds: list[dict[str, object]] = field(default_factory=list)
     last_spore_outbreak_year: int = -100
     faith_level: float = 40.0
     zealotry: float = 0.0
@@ -510,6 +537,7 @@ class Settlement:
     arcane_order_name: str | None = None
     has_mythal: bool = False
     mythal_name: str | None = None
+    guilds: list[dict[str, object]] = field(default_factory=list)
     cult_born_year: int | None = None
     faith_defense_bonus: float = 0.0
     celestial_saved_year: int | None = None
@@ -522,6 +550,7 @@ class Settlement:
     arcane_order_id: str | None = None
     has_mythal: bool = False
     mythal_name: str | None = None
+    guilds: list[dict[str, object]] = field(default_factory=list)
     mythal_defense_bonus: float = 0.0
     arcane_golden_age_until: int = 0
     weave_defense_delta: float = 0.0
@@ -609,6 +638,7 @@ class SettlementSnapshot:
     arcane_order_name: str | None = None
     has_mythal: bool = False
     mythal_name: str | None = None
+    guilds: list[dict[str, object]] = field(default_factory=list)
 
 
 @dataclass
@@ -652,6 +682,7 @@ class World:
     ley_nexuses: list[tuple[float, float, str]] = field(default_factory=list)
     arcane_orders: dict[str, ArcaneOrder] = field(default_factory=dict)
     wild_magic_zones: dict[int, WildMagicZone] = field(default_factory=dict)
+    guilds: dict[int, GuildOrganization] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -685,6 +716,7 @@ class World:
     next_trade_route_id: int = 1
     next_dungeon_id: int = 1
     next_wmz_id: int = 1
+    next_guild_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -784,3 +816,8 @@ class World:
         wid = self.next_wmz_id
         self.next_wmz_id += 1
         return wid
+
+    def allocate_guild_id(self) -> int:
+        gid = self.next_guild_id
+        self.next_guild_id += 1
+        return gid

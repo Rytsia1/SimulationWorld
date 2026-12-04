@@ -105,6 +105,7 @@ export function getInterpolatedSnapshot(
         arcaneOrderName: t >= 0.5 ? sb.arcaneOrderName : sa.arcaneOrderName,
         hasMythal: t >= 0.5 ? sb.hasMythal : sa.hasMythal,
         mythalName: t >= 0.5 ? sb.mythalName : sa.mythalName,
+        guilds: t >= 0.5 ? sb.guilds : sa.guilds,
       });
     } else {
       merged.push(sa);

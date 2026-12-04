@@ -3,6 +3,7 @@ import {
   getCategoryColor,
   type ArtifactBiography,
   type DeitySummary,
+  type GuildProfile,
   type HistoryEvent,
   type SettlementFrame,
   type ThemeMode,
@@ -14,6 +15,7 @@ interface SettlementInspectorProps {
   events: HistoryEvent[];
   artifacts?: ArtifactBiography[];
   pantheon?: DeitySummary[];
+  guilds?: GuildProfile[];
   currentYear: number;
   theme: ThemeMode;
   selectedHouse: string | null;
@@ -27,6 +29,7 @@ export function SettlementInspector({
   events,
   artifacts = [],
   pantheon = [],
+  guilds = [],
   currentYear,
   theme,
   selectedHouse,
@@ -35,6 +38,13 @@ export function SettlementInspector({
   onClose,
 }: SettlementInspectorProps) {
   const [expandedArtifactId, setExpandedArtifactId] = useState<number | null>(null);
+  const [expandedGuildId, setExpandedGuildId] = useState<number | null>(null);
+
+  const guildById = useMemo(() => {
+    const map = new Map<number, GuildProfile>();
+    for (const g of guilds) map.set(g.id, g);
+    return map;
+  }, [guilds]);
 
   const deityInfo = useMemo(() => {
     if (!settlement.dominantFaithId) return null;
@@ -317,6 +327,82 @@ export function SettlementInspector({
                     OUT: {exp}
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+          {settlement.guilds && settlement.guilds.length > 0 && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Independent Guild Chapters
+              </div>
+              <div className="mt-1 space-y-1.5">
+                {settlement.guilds.map((gb) => {
+                  const prof = guildById.get(gb.id);
+                  const isOpen = expandedGuildId === gb.id;
+                  const visibleRecs = prof
+                    ? prof.historicalRecords.filter((r) => r.year <= currentYear).slice(-6)
+                    : [];
+                  return (
+                    <div
+                      key={gb.id}
+                      className="rounded border px-2 py-1"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        backgroundColor: theme === 'dark' ? 'rgba(15, 23, 42, 0.45)' : 'rgba(255, 253, 248, 0.55)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setExpandedGuildId(isOpen ? null : gb.id)}
+                        className="flex w-full items-center justify-between gap-1 text-left"
+                      >
+                        <span className="text-[11px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                          {gb.name}
+                          {gb.isHq ? ' (HQ)' : ''}
+                        </span>
+                        <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                          {isOpen ? 'Hide' : gb.label}
+                        </span>
+                      </button>
+                      {isOpen && prof && (
+                        <div
+                          className="mt-1 space-y-1 border-t pt-1 text-[10px]"
+                          style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                        >
+                          <div>
+                            Leader: <strong style={{ color: 'var(--text-primary)' }}>{prof.leaderName}</strong> · Founded Y{prof.foundingYear.toLocaleString()}
+                          </div>
+                          <div>
+                            Members: <strong style={{ color: 'var(--text-primary)' }}>{prof.membersCount}</strong> · Rep:{' '}
+                            <strong style={{ color: prof.reputation >= 0 ? 'var(--accent-teal)' : 'var(--accent-crimson)' }}>
+                              {prof.reputation >= 0 ? `+${prof.reputation}` : prof.reputation}
+                            </strong>{' '}
+                            · Resources: <strong style={{ color: 'var(--accent-gold)' }}>{Math.round(prof.resources)}</strong> ({prof.territoryCount} cities)
+                          </div>
+                          {(prof.alliedNames.length > 0 || prof.rivalNames.length > 0) && (
+                            <div>
+                              {prof.alliedNames.length > 0 && `Allies: ${prof.alliedNames.join(', ')}`}
+                              {prof.alliedNames.length > 0 && prof.rivalNames.length > 0 ? ' · ' : ''}
+                              {prof.rivalNames.length > 0 && `Rivals: ${prof.rivalNames.join(', ')}`}
+                            </div>
+                          )}
+                          {visibleRecs.map((rec, idx) => (
+                            <button
+                              key={`${gb.id}-${rec.year}-${idx}`}
+                              type="button"
+                              onClick={() => onJumpYear(rec.year)}
+                              className="block w-full rounded px-1 py-0.5 text-left hover:bg-black/15"
+                            >
+                              <span className="font-bold tabular-nums">Y{rec.year}</span>{' '}
+                              <span className="uppercase" style={{ color: 'var(--accent-gold)' }}>[{rec.event}]</span>{' '}
+                              <span>{rec.detail}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

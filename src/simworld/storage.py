@@ -234,6 +234,27 @@ CREATE TABLE IF NOT EXISTS wild_magic_zones (
     active INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS guilds (
+    id INTEGER PRIMARY KEY,
+    guild_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    founding_year INTEGER NOT NULL,
+    dissolved_year INTEGER,
+    leader_name TEXT NOT NULL,
+    leader_race TEXT NOT NULL,
+    members_count INTEGER NOT NULL,
+    reputation REAL NOT NULL,
+    resources REAL NOT NULL,
+    headquarters_settlement_id INTEGER,
+    territory_settlement_ids_json TEXT NOT NULL,
+    deity_id TEXT,
+    allied_guild_ids_json TEXT NOT NULL,
+    rival_guild_ids_json TEXT NOT NULL,
+    historical_records_json TEXT NOT NULL,
+    actions_count INTEGER NOT NULL,
+    active INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -711,6 +732,40 @@ def save_simulation(
 
             conn.executemany(
                 """
+                INSERT INTO guilds (
+                    id, guild_type, name, founding_year, dissolved_year, leader_name, leader_race,
+                    members_count, reputation, resources, headquarters_settlement_id,
+                    territory_settlement_ids_json, deity_id, allied_guild_ids_json,
+                    rival_guild_ids_json, historical_records_json, actions_count, active
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        g.id,
+                        g.guild_type,
+                        g.name,
+                        g.founding_year,
+                        g.dissolved_year,
+                        g.leader_name,
+                        g.leader_race,
+                        g.members_count,
+                        round(g.reputation, 1),
+                        round(g.resources, 1),
+                        g.headquarters_settlement_id,
+                        json.dumps(sorted(g.territory_settlement_ids)),
+                        g.deity_id,
+                        json.dumps(sorted(g.allied_guild_ids)),
+                        json.dumps(sorted(g.rival_guild_ids)),
+                        json.dumps(g.historical_records),
+                        g.actions_count,
+                        int(g.active),
+                    )
+                    for g in sorted(world.guilds.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
                 INSERT INTO characters (
                     id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
@@ -1034,6 +1089,31 @@ def load_magic_ecosystem(db_path: str | Path) -> dict[str, list[dict[str, Any]]]
         conn.close()
 
 
+def load_guilds(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load all independent Guilds, Organizations & Institutions with resolved chapter city names."""
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        city_names = {
+            int(r["id"]): str(r["name"])
+            for r in conn.execute("SELECT id, name FROM settlements").fetchall()
+        }
+        out: list[dict[str, Any]] = []
+        for r in conn.execute("SELECT * FROM guilds ORDER BY active DESC, resources DESC, id ASC").fetchall():
+            d = dict(r)
+            d["active"] = bool(d["active"])
+            t_ids = json.loads(d.pop("territory_settlement_ids_json"))
+            d["territory_settlement_ids"] = t_ids
+            d["territory_names"] = [city_names.get(int(sid), f"#{sid}") for sid in t_ids]
+            d["allied_guild_ids"] = json.loads(d.pop("allied_guild_ids_json"))
+            d["rival_guild_ids"] = json.loads(d.pop("rival_guild_ids_json"))
+            d["historical_records"] = json.loads(d.pop("historical_records_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -1085,6 +1165,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "arcaneOrderName": ss.arcane_order_name,
                 "hasMythal": ss.has_mythal,
                 "mythalName": ss.mythal_name,
+                "guilds": ss.guilds,
             }
         )
 
@@ -1192,6 +1273,28 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     "active": o.active,
                 }
                 for o in world.arcane_orders.values()
+            ],
+            "guilds": [
+                {
+                    "id": g.id,
+                    "guildType": g.guild_type,
+                    "name": g.name,
+                    "foundingYear": g.founding_year,
+                    "leaderName": g.leader_name,
+                    "membersCount": g.members_count,
+                    "reputation": round(g.reputation, 1),
+                    "resources": round(g.resources, 1),
+                    "territoryCount": len(g.territory_settlement_ids),
+                    "alliedNames": [
+                        world.guilds[aid].name for aid in sorted(g.allied_guild_ids) if aid in world.guilds
+                    ],
+                    "rivalNames": [
+                        world.guilds[rid].name for rid in sorted(g.rival_guild_ids) if rid in world.guilds
+                    ],
+                    "historicalRecords": g.historical_records,
+                    "active": g.active,
+                }
+                for g in sorted(world.guilds.values(), key=lambda x: x.id)
             ],
             "ages": dynamic_ages,
             "stats": result.stats,

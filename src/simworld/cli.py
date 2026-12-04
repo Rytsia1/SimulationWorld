@@ -11,6 +11,7 @@ from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.extractor import (
     format_ages_report,
     format_chronicle,
+    format_guilds_report,
     format_magic_report,
     format_pantheon_chronicle,
     list_notable_houses,
@@ -110,6 +111,11 @@ def build_parser() -> argparse.ArgumentParser:
     # 9. magic
     p_mag = sub.add_parser("magic", help="Inspect Ley Lines, Arcane Orders, Mythals & Wild Magic Zones.")
     p_mag.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+
+    # 10. guilds
+    p_gld = sub.add_parser("guilds", help="Inspect independent Guilds, Orders, Institutions & Historical Records.")
+    p_gld.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_gld.add_argument("--limit", type=int, default=12, help="Max guilds to print (default: 12; 0=all)")
 
     return parser
 
@@ -214,6 +220,12 @@ def main(argv: list[str] | None = None) -> int:
             f"Orders: {st.get('arcane_orders_founded', 0)} | Mythals Woven/Shattered: "
             f"{st.get('mythals_woven', 0)}/{st.get('mythals_shattered', 0)} | "
             f"Wild Magic Zones/Surges: {st.get('wild_magic_zones', 0)}/{st.get('wild_surges', 0)}"
+        )
+        print(
+            f"  Guilds -> Active/Total: {st.get('guilds_active', 0)}/{st.get('guilds_founded', 0)} | "
+            f"Regicides: {st.get('guild_assassinations', 0)} | Royal Defiances: {st.get('guild_defiances', 0)} | "
+            f"Economic Leverages: {st.get('guild_leverages', 0)} | Guild Wars/Alliances: "
+            f"{st.get('guild_wars', 0)}/{st.get('guild_alliances', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
@@ -336,6 +348,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "magic":
         print(format_magic_report(args.db))
+        return 0
+
+    if args.command == "guilds":
+        print(format_guilds_report(args.db, limit=args.limit))
         return 0
 
     return 1

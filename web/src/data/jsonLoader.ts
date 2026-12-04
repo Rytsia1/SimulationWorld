@@ -11,6 +11,8 @@ import {
   type BiomeGridData,
   type DeadMagicZoneSite,
   type DeitySummary,
+  type GuildBadge,
+  type GuildProfile,
   type HistoricalAge,
   type HistoryEvent,
   type LeyLineData,
@@ -43,6 +45,7 @@ interface RawJsonBundle {
     leyNexuses?: LeyNexusData[];
     wildMagicZones?: WildMagicZoneSite[];
     arcaneOrders?: ArcaneOrderSummary[];
+    guilds?: GuildProfile[];
     ages?: HistoricalAge[];
   };
   regions?: Array<{
@@ -115,6 +118,7 @@ interface RawJsonBundle {
       arcaneOrderName?: string | null;
       hasMythal?: boolean;
       mythalName?: string | null;
+      guilds?: GuildBadge[];
     }>;
   }>;
   events?: Array<{
@@ -326,6 +330,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       arcaneOrderName: s.arcaneOrderName ?? null,
       hasMythal: Boolean(s.hasMythal ?? false),
       mythalName: s.mythalName ?? null,
+      guilds: Array.isArray(s.guilds) ? s.guilds : [],
     })),
   }));
 
@@ -371,6 +376,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       leyNexuses: meta.leyNexuses ?? [],
       wildMagicZones: meta.wildMagicZones ?? [],
       arcaneOrders: meta.arcaneOrders ?? [],
+      guilds: meta.guilds ?? [],
       ages: meta.ages ?? [],
     },
     regions,

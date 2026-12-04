@@ -743,3 +743,40 @@ def format_magic_report(db_path: str | Path) -> str:
                 f"| Y{wmz['created_year']}-{wmz['expires_year']} [{state}] | Wild Surges: {wmz['surges_count']}"
             )
     return "\n".join(lines)
+
+
+def format_guilds_report(db_path: str | Path, limit: int = 12) -> str:
+    """Format complete dossiers for all independent Guilds, Orders & Institutions."""
+    from simworld.storage import load_guilds
+
+    meta = load_run_meta(db_path)
+    guilds = load_guilds(db_path)
+    if not guilds:
+        return "No independent Guilds or Institutions recorded in this simulation."
+    name_by_id = {g["id"]: g["name"] for g in guilds}
+    shown = guilds if limit == 0 else guilds[:limit]
+    lines: list[str] = [
+        f"=== INDEPENDENT GUILDS & INSTITUTIONS ({len(shown)}/{len(guilds)} · Seed {meta.get('seed')}) ===",
+        (
+            f"Active: {meta.get('guilds_active', 0)}/{meta.get('guilds_founded', len(guilds))} | "
+            f"Assassinations: {meta.get('guild_assassinations', 0)} | "
+            f"Royal Defiances: {meta.get('guild_defiances', 0)} | "
+            f"Economic Leverages: {meta.get('guild_leverages', 0)} | "
+            f"Guild Wars: {meta.get('guild_wars', 0)}"
+        ),
+    ]
+    for g in shown:
+        status = "ACTIVE" if g["active"] else f"DISSOLVED Y{g['dissolved_year']}"
+        allies = ", ".join(name_by_id.get(aid, f"#{aid}") for aid in g["allied_guild_ids"]) or "None"
+        rivals = ", ".join(name_by_id.get(rid, f"#{rid}") for rid in g["rival_guild_ids"]) or "None"
+        chapters = ", ".join(g["territory_names"]) if g["territory_names"] else "Nomadic"
+        lines.append(
+            f"\n#{g['id']} {g['name']} [{g['guild_type']}] ({status} · Founded Y{g['founding_year']:,})\n"
+            f"   Leader: {g['leader_name']} | Members: {g['members_count']} | "
+            f"Reputation: {g['reputation']:+.0f} | Resources: {int(g['resources'])}\n"
+            f"   Territory ({len(g['territory_settlement_ids'])}): {chapters}\n"
+            f"   Allies: {allies} | Rivals: {rivals}"
+        )
+        for rec in g["historical_records"][-5:]:
+            lines.append(f"     Y{int(rec['year']):>5} [{rec['event']:<13}] {rec['detail']}")
+    return "\n".join(lines)

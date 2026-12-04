@@ -44,6 +44,12 @@ from simworld.ecology import (
     update_ecology,
 )
 from simworld.fiends import ensure_fiendish_factions, step_fiends_year
+from simworld.guilds import (
+    get_settlement_guild_food_bonus,
+    initialize_guilds,
+    serialize_settlement_guilds,
+    update_guilds_5y,
+)
 from simworld.knowledge import (
     burn_archive_and_check_loss,
     check_global_tech_extinction,
@@ -150,6 +156,7 @@ class SimulationEngine:
             recompute_settlement_derived_stats(s)
         initialize_pantheon(self.world, self.rng)
         initialize_magic_ecosystem(self.world, self.rng)
+        initialize_guilds(self.world, self.rng)
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
         self.settlement_snapshots: list[SettlementSnapshot] = []
@@ -356,6 +363,13 @@ class SimulationEngine:
             "wild_surges": sum(z.surges_count for z in self.world.wild_magic_zones.values()),
             "mage_migrations": sum(1 for e in self.events if e.event_type == "MAGE_MIGRATION"),
             "avg_arcane_level": round(sum(s.arcane_level for s in living) / len(living), 2) if living else 0.0,
+            "guilds_founded": len(self.world.guilds),
+            "guilds_active": sum(1 for g in self.world.guilds.values() if g.active),
+            "guild_assassinations": sum(1 for e in self.events if e.event_type == "GUILD_ASSASSINATION"),
+            "guild_defiances": sum(1 for e in self.events if e.event_type == "GUILD_DEFIANCE"),
+            "guild_leverages": sum(1 for e in self.events if e.event_type == "GUILD_LEVERAGE"),
+            "guild_wars": sum(1 for e in self.events if e.event_type == "GUILD_WAR"),
+            "guild_alliances": sum(1 for e in self.events if e.event_type == "GUILD_ALLIANCE"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -451,6 +465,7 @@ class SimulationEngine:
                     ),
                     has_mythal=bool(s.alive and s.has_mythal),
                     mythal_name=s.mythal_name if (s.alive and s.has_mythal) else None,
+                    guilds=serialize_settlement_guilds(self.world, s.id) if s.alive else [],
                 )
             )
 
@@ -554,6 +569,9 @@ class SimulationEngine:
             emit=self._emit,
             declare_war_fn=declare_war,
         )
+
+        # Phase 2.10c: Independent Supra-Kingdom Guilds, Orders & Institutions (5-year tick)
+        update_guilds_5y(self.world, self.rng, self._emit, self._kill_character)
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
@@ -733,7 +751,7 @@ class SimulationEngine:
                 if blight_active
                 else 1.0
             )
-            trade_food_mod = get_settlement_trade_food_modifier(self.world, s)
+            trade_food_mod = get_settlement_trade_food_modifier(self.world, s) + get_settlement_guild_food_bonus(self.world, s.id)
 
             # Food production & consumption driven by tile base_food_yield, Habitat Fitness & Ecology flora/livestock
             yield_per_capita = (
