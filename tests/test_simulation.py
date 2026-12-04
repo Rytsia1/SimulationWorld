@@ -275,6 +275,127 @@ class SimulationTests(unittest.TestCase):
                 break
         self.assertIn("tiefling", w.emerged_races)
 
+    def test_12x12_fiendish_matrix_vassal_blood_war_and_tiefling_stigma_decay(self) -> None:
+        import random
+        from simworld.diplomacy import (
+            BASE_DIPLOMACY_MATRIX,
+            compute_initial_relation_score,
+            get_or_create_relation,
+        )
+        from simworld.fiends import (
+            _open_abyssal_rift,
+            clear_tiefling_stigma,
+            compute_infernal_pact_acceptance_prob,
+            enforce_fiendish_diplomacy_locks,
+            ensure_fiendish_factions,
+            grant_blood_war_devil_bonus,
+            sign_infernal_pact,
+        )
+        from simworld.models import DiplomacyStatus, Faction, FactionTier
+
+        # 1. Verify 12x12 symmetry and key Tiefling / Devil / Demon cells
+        expected_groups = {
+            "Human", "Elf_HW", "Dark_Elf", "Dwarf",
+            "Dragonborn_Metallic", "Dragonborn_Chromatic",
+            "Halfling", "Half_Elf", "Half_Orc",
+            "Tiefling", "Devil", "Demon",
+        }
+        self.assertEqual(set(BASE_DIPLOMACY_MATRIX.keys()), expected_groups)
+        for g1 in expected_groups:
+            for g2 in expected_groups:
+                self.assertEqual(
+                    BASE_DIPLOMACY_MATRIX[g1][g2],
+                    BASE_DIPLOMACY_MATRIX[g2][g1],
+                    f"Asymmetric matrix cell ({g1}, {g2})",
+                )
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Demon"]["Demon"], -50)
+        for g in expected_groups - {"Demon"}:
+            self.assertEqual(BASE_DIPLOMACY_MATRIX["Demon"][g], -100)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Devil"]["Dark_Elf"], -20)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Devil"]["Dragonborn_Chromatic"], -15)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Devil"]["Dragonborn_Metallic"], -80)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Devil"]["Devil"], 20)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Tiefling"]["Half_Orc"], 15)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Tiefling"]["Half_Elf"], 10)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Tiefling"]["Tiefling"], 30)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Tiefling"]["Devil"], -10)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Tiefling"]["Elf_HW"], -25)
+
+        # 2. Verify Devil pact susceptibility ordering & Infernal Pact VASSAL + -60 fallout
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        devil, _demon = ensure_fiendish_factions(w)
+        f_delf = Faction(201, "Drow", "D1", 1, None, "Expansionist", 1, "Elf", "dark_elf", FactionTier.CITY_STATE, alive=True)
+        f_dbc = Faction(202, "Red Clan", "D2", 1, None, "Expansionist", 1, "Dragonborn", "dragonborn_red", FactionTier.CITY_STATE, alive=True)
+        f_dbm = Faction(203, "Gold Clan", "D3", 1, None, "Archivist", 1, "Dragonborn", "dragonborn_gold", FactionTier.CITY_STATE, alive=True)
+        f_elf = Faction(204, "Wood Realm", "D4", 1, None, "Traditionalist", 1, "Elf", "wood_elf", FactionTier.CITY_STATE, alive=True)
+        f_dwf = Faction(205, "Hill Hold", "D5", 1, None, "Traditionalist", 1, "Dwarf", "hill_dwarf", FactionTier.CITY_STATE, alive=True)
+        f_hlf = Faction(206, "Shire", "D6", 1, None, "Mercantile", 1, "Halfling", "stout_halfling", FactionTier.CITY_STATE, alive=True)
+        f_tief = Faction(207, "Ashen Pactless", "D7", 1, None, "Mercantile", 1, "Tiefling", "tiefling", FactionTier.CITY_STATE, alive=True)
+        f_hu = Faction(208, "Human Keep", "D8", 1, None, "Expansionist", 1, "Human", "human", FactionTier.CITY_STATE, alive=True)
+        for fac in (f_delf, f_dbc, f_dbm, f_elf, f_dwf, f_hlf, f_tief, f_hu):
+            w.factions[fac.id] = fac
+
+        enforce_fiendish_diplomacy_locks(w)
+        self.assertEqual(get_or_create_relation(w, devil.id, f_delf.id).score, -20.0)
+        self.assertEqual(get_or_create_relation(w, devil.id, f_dbc.id).score, -15.0)
+        self.assertEqual(get_or_create_relation(w, devil.id, f_dbm.id).score, -80.0)
+
+        p_dbc = compute_infernal_pact_acceptance_prob(w, f_dbc, is_desperate=True)
+        p_delf = compute_infernal_pact_acceptance_prob(w, f_delf, is_desperate=True)
+        p_hu = compute_infernal_pact_acceptance_prob(w, f_hu, is_desperate=True)
+        p_dbm = compute_infernal_pact_acceptance_prob(w, f_dbm, is_desperate=True)
+        self.assertGreater(p_dbc, p_delf)
+        self.assertGreater(p_delf, p_hu)
+        self.assertGreater(p_hu, p_dbm)
+
+        # Record pre-pact standings with good races before signing
+        pre_elf = get_or_create_relation(w, f_delf.id, f_elf.id).score
+        pre_dwf = get_or_create_relation(w, f_delf.id, f_dwf.id).score
+        pre_hlf = get_or_create_relation(w, f_delf.id, f_hlf.id).score
+        pre_dbm = get_or_create_relation(w, f_delf.id, f_dbm.id).score
+
+        ev_list: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_list.append((et, imp, sm))
+        sign_infernal_pact(w, f_delf, None, "desperation in war", emit)
+
+        r_dev_delf = get_or_create_relation(w, devil.id, f_delf.id)
+        self.assertEqual(r_dev_delf.score, 50.0)
+        self.assertEqual(r_dev_delf.status, DiplomacyStatus.VASSAL)
+        self.assertEqual(get_or_create_relation(w, f_delf.id, f_elf.id).score, max(-100.0, pre_elf - 60.0))
+        self.assertEqual(get_or_create_relation(w, f_delf.id, f_dwf.id).score, max(-100.0, pre_dwf - 60.0))
+        self.assertEqual(get_or_create_relation(w, f_delf.id, f_hlf.id).score, max(-100.0, pre_hlf - 60.0))
+        self.assertEqual(get_or_create_relation(w, f_delf.id, f_dbm.id).score, max(-100.0, pre_dbm - 60.0))
+
+        # 3. Verify Blood War temporary +40 Devil bonus while fighting an active Rift
+        w.year = 100
+        rift = _open_abyssal_rift(w, random.Random(3), emit, "test rift")
+        assert rift is not None
+        r_dev_hu = get_or_create_relation(w, devil.id, f_hu.id)
+        self.assertEqual(r_dev_hu.score, -45.0)
+        grant_blood_war_devil_bonus(w, f_hu.id, emit, duration=5)
+        self.assertEqual(r_dev_hu.score, -5.0)
+        self.assertEqual(r_dev_hu.status, DiplomacyStatus.TRUCE)
+        # Once Rift closes and truce expires, temporary +40 bonus cleanly drops back to -45
+        rift.active = False
+        w.year = 200
+        enforce_fiendish_diplomacy_locks(w)
+        self.assertEqual(r_dev_hu.score, -45.0)
+        self.assertEqual(r_dev_hu.status, DiplomacyStatus.NEUTRAL)
+
+        # 4. Verify Per-Faction Tiefling Stigma Decay (+25 permanent to all mortal races)
+        pre_tief_hu = get_or_create_relation(w, f_tief.id, f_hu.id).score
+        pre_tief_elf = get_or_create_relation(w, f_tief.id, f_elf.id).score
+        self.assertEqual(pre_tief_hu, -20.0)
+        self.assertEqual(pre_tief_elf, -25.0)
+        cleared = clear_tiefling_stigma(w, f_tief, "defeating an Abyssal Rift", emit)
+        self.assertTrue(cleared)
+        self.assertTrue(f_tief.stigma_cleared)
+        self.assertEqual(get_or_create_relation(w, f_tief.id, f_hu.id).score, 5.0)
+        self.assertEqual(get_or_create_relation(w, f_tief.id, f_elf.id).score, 0.0)
+        self.assertEqual(compute_initial_relation_score(w, f_tief, f_hu), 5.0)
+        self.assertIn("TIEFLING_STIGMA_CLEARED", [t for t, _, _ in ev_list])
+
 
 if __name__ == "__main__":
     unittest.main()

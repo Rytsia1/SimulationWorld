@@ -6,7 +6,11 @@ import math
 import random
 from typing import Callable
 
-from simworld.diplomacy import get_diplomacy_group, get_or_create_relation
+from simworld.diplomacy import (
+    compute_initial_relation_score,
+    get_diplomacy_group,
+    get_or_create_relation,
+)
 from simworld.knowledge import burn_archive_and_check_loss, recompute_settlement_derived_stats
 from simworld.models import (
     AbyssalRift,
@@ -22,6 +26,7 @@ from simworld.models import (
 )
 from simworld.races import get_race_spec
 from simworld.world_map import BIOME_PROFILES
+from simworld.worldgen import clamp
 
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
 KillCharFn = Callable[[Character, str], None]
@@ -78,30 +83,203 @@ def ensure_fiendish_factions(world: World) -> tuple[Faction, Faction]:
 
 
 def enforce_fiendish_diplomacy_locks(world: World) -> None:
-    """Lock Demon relations at -100 to all mortals & Devils; keep Devil base relations negative (-40..-70)."""
+    """
+    Enforce 12x12 Fiendish Diplomacy Locks:
+      - Demon (HARD_LOCKED): permanently -100 AT_WAR to all mortals & Devils (immune to decay/mediation).
+      - Devil (NEGOTIABLE_EVIL): exact 12x12 matrix baseline; +50 VASSAL under Infernal Pact;
+        temporary +40 bonus while fighting Demons during an active Abyssal Rift.
+    """
     if world.demon_faction_id is None or world.devil_faction_id is None:
         return
-    ensure_fiendish_factions(world)
+    devil_fac, _demon_fac = ensure_fiendish_factions(world)
+    has_active_rift = any(r.active for r in world.abyssal_rifts.values())
 
     for fac in world.living_factions():
-        # Demon is permanently -100 AT_WAR with every mortal faction
+        # Demon is permanently -100 AT_WAR with every mortal faction (immune to decay & mediation)
         r_dem = get_or_create_relation(world, world.demon_faction_id, fac.id)
         r_dem.score = -100.0
         r_dem.status = DiplomacyStatus.AT_WAR
         r_dem.grudge = 100.0
 
-        # Devil base relation is -40 to -70 unless bound by an Infernal Pact or Blood War Truce
+        # Devil (NEGOTIABLE_EVIL): matrix baseline, VASSAL (+50) under Pact, or temporary +40 Blood War bonus
         r_dev = get_or_create_relation(world, world.devil_faction_id, fac.id)
+        base_score = compute_initial_relation_score(world, devil_fac, fac)
+
         if fac.has_infernal_pact:
-            r_dev.score = max(25.0, r_dev.score)
-            r_dev.status = DiplomacyStatus.ALLIED
-        elif world.year <= world.blood_war_truce_until:
-            r_dev.status = DiplomacyStatus.TRUCE
-            r_dev.score = max(-20.0, r_dev.score)
+            r_dev.score = 50.0
+            r_dev.status = DiplomacyStatus.VASSAL
+            r_dev.blood_war_bonus_applied = False
+            continue
+
+        if r_dev.status == DiplomacyStatus.VASSAL:
+            r_dev.status = DiplomacyStatus.NEUTRAL
+
+        if has_active_rift and world.year <= r_dev.blood_war_bonus_until:
+            if not r_dev.blood_war_bonus_applied:
+                r_dev.score = round(clamp(r_dev.score + 40.0, -100.0, 100.0), 2)
+                r_dev.blood_war_bonus_applied = True
+            if world.year <= world.blood_war_truce_until or r_dev.score >= -15.0:
+                r_dev.status = DiplomacyStatus.TRUCE
         else:
-            r_dev.score = max(-70.0, min(-40.0, r_dev.score if r_dev.score < 0 else -55.0))
-            if r_dev.status == DiplomacyStatus.ALLIED:
-                r_dev.status = DiplomacyStatus.NEUTRAL
+            if r_dev.blood_war_bonus_applied:
+                r_dev.score = round(clamp(r_dev.score - 40.0, -100.0, 100.0), 2)
+                r_dev.blood_war_bonus_applied = False
+            if world.year <= world.blood_war_truce_until:
+                r_dev.status = DiplomacyStatus.TRUCE
+            else:
+                if r_dev.status in (DiplomacyStatus.TRUCE, DiplomacyStatus.ALLIED):
+                    r_dev.status = DiplomacyStatus.NEUTRAL
+                r_dev.score = min(base_score, -65.0) if fac.freed_from_pact else base_score
+
+
+def grant_blood_war_devil_bonus(
+    world: World,
+    faction_id: int,
+    emit: EmitFn,
+    duration: int = 5,
+) -> bool:
+    """Grant temporary +40 Devil relation bonus to a mortal faction actively fighting Demons."""
+    if world.devil_faction_id is None:
+        return False
+    fac = world.factions.get(faction_id)
+    if not fac or not fac.alive or fac.is_planar or fac.has_infernal_pact:
+        return False
+
+    r_dev = get_or_create_relation(world, world.devil_faction_id, fac.id)
+    newly_applied = False
+    if not r_dev.blood_war_bonus_applied:
+        r_dev.score = round(clamp(r_dev.score + 40.0, -100.0, 100.0), 2)
+        r_dev.blood_war_bonus_applied = True
+        newly_applied = True
+    r_dev.blood_war_bonus_until = max(r_dev.blood_war_bonus_until, world.year + duration)
+
+    if r_dev.score >= -15.0 and r_dev.status == DiplomacyStatus.NEUTRAL:
+        r_dev.status = DiplomacyStatus.TRUCE
+        if world.year > world.blood_war_truce_until:
+            world.blood_war_truce_until = world.year + 25
+            emit(
+                "BLOOD_WAR_TRUCE",
+                9,
+                f"BLOOD WAR TRUCE: Fighting the Abyssal Horde side by side warmed Infernal relations with "
+                f"{fac.name} (+40), forging a 25-year Blood War Truce against the Demon Rifts!",
+                [fac.ruler_id] if fac.ruler_id else [],
+                fac.capital_settlement_id,
+            )
+    return newly_applied
+
+
+def clear_tiefling_stigma(
+    world: World,
+    fac: Faction,
+    reason: str,
+    emit: EmitFn,
+) -> bool:
+    """
+    Per-Faction Tiefling Stigma Decay: when a Tiefling faction fights Demons/Devils or breaks
+    an Infernal Pact, permanently clear its initial stigma (+25 to all mortal races).
+    """
+    if not fac.alive or fac.is_planar or fac.race != "Tiefling" or fac.stigma_cleared:
+        return False
+
+    fac.stigma_cleared = True
+    for other in sorted(world.living_factions(), key=lambda f: f.id):
+        if other.id == fac.id or other.race == "Tiefling":
+            continue
+        rel = get_or_create_relation(world, fac.id, other.id)
+        rel.score = round(clamp(rel.score + 25.0, -100.0, 100.0), 2)
+
+    emit(
+        "TIEFLING_STIGMA_CLEARED",
+        8,
+        f"STIGMA CLEARED: By {reason}, the Tieflings of {fac.name} proved their defiance of the lower planes, "
+        f"permanently earning +25 standing with all mortal realms!",
+        [fac.ruler_id] if fac.ruler_id else [],
+        fac.capital_settlement_id,
+    )
+    return True
+
+
+def compute_infernal_pact_acceptance_prob(
+    world: World,
+    fac: Faction,
+    is_desperate: bool,
+) -> float:
+    """
+    Scale Infernal Pact acceptance probability directly from the faction's relation score with Devil.
+    Dark Elves (-20) and Chromatic Dragonborn (-15) sit closest to zero and are statistically most vulnerable.
+    """
+    devil_id = world.devil_faction_id
+    if devil_id is None:
+        return 0.0
+    r_dev = get_or_create_relation(world, devil_id, fac.id)
+    rel_factor = clamp((r_dev.score + 90.0) / 80.0, 0.08, 1.0)
+    base_prob = 0.36 if is_desperate else 0.18
+    return round(clamp(base_prob * rel_factor, 0.02, 0.38), 4)
+
+
+def sign_infernal_pact(
+    world: World,
+    fac: Faction,
+    ruler: Character | None,
+    reason: str,
+    emit: EmitFn,
+) -> InfernalPact:
+    """Execute an Infernal Pact: +50 VASSAL with Devil, and -60 standing with good mortal races."""
+    devil_id = world.devil_faction_id
+    if devil_id is None:
+        devil_fac, _ = ensure_fiendish_factions(world)
+        devil_id = devil_fac.id
+
+    pid = world.allocate_pact_id()
+    pact = InfernalPact(
+        id=pid,
+        faction_id=fac.id,
+        devil_faction_id=devil_id,
+        signed_year=world.year,
+        dark_tech_bonus=0.65,
+        military_boost_until=world.year + 15,
+        soul_tax_active=True,
+        active=True,
+    )
+    world.infernal_pacts[pid] = pact
+    fac.has_infernal_pact = True
+    fac.pact_years = 0
+
+    # Immediate dark tech & military boost on all faction settlements
+    for s in world.faction_settlements(fac.id):
+        s.has_infernal_pact = True
+        s.pact_years = 0
+        s.relics += 4
+        recompute_settlement_derived_stats(s)
+
+    # Immediate Devil Vassalage (+50, VASSAL)
+    r_dev = get_or_create_relation(world, devil_id, fac.id)
+    r_dev.score = 50.0
+    r_dev.status = DiplomacyStatus.VASSAL
+    r_dev.blood_war_bonus_applied = False
+
+    # Diplomatic Fallout: -60 standing immediately with Elf_HW, Dwarf, Halfling, and Dragonborn_Metallic
+    for other in world.living_factions():
+        if other.id == fac.id:
+            continue
+        ogrp = get_diplomacy_group(other.subrace_id)
+        if ogrp in ("Elf_HW", "Dwarf", "Halfling", "Dragonborn_Metallic"):
+            rel = get_or_create_relation(world, fac.id, other.id)
+            rel.score = round(clamp(rel.score - 60.0, -100.0, 100.0), 2)
+            rel.grudge += 25.0
+            if rel.status == DiplomacyStatus.ALLIED:
+                rel.status = DiplomacyStatus.NEUTRAL
+
+    ruler_label = f"{ruler.name} of House {ruler.house}" if ruler else f"House {fac.ruling_house}"
+    emit(
+        "INFERNAL_PACT_SIGNED",
+        9,
+        f"INFERNAL PACT: Driven by {reason}, {ruler_label} ({fac.name}) signed a soul-contract with the "
+        f"Infernal Dominion (VASSAL +50), gaining dark power while alienating righteous realms (-60)!",
+        [ruler.id] if ruler else [],
+        fac.capital_settlement_id,
+    )
+    return pact
 
 
 def _corrupt_tile(world: World, x: int, y: int, heal_year: int) -> None:
@@ -231,63 +409,24 @@ def _offer_infernal_pacts(world: World, rng: random.Random, emit: EmitFn) -> Non
         if not ruler or not ruler.alive:
             continue
 
+        r_dev = get_or_create_relation(world, devil_id, fac.id)
         is_desperate = fac.id in desperate_factions
-        is_corrupt_ambition = ruler.trait("ambition") > 0.80 and ruler.trait("empathy") < 0.30
+        amb_thresh = 0.72 if r_dev.score >= -25.0 else 0.80
+        is_corrupt_ambition = ruler.trait("ambition") > amb_thresh and ruler.trait("empathy") < 0.32
         if not (is_desperate or is_corrupt_ambition):
             continue
 
-        # Good-aligned races resist unless truly desperate
+        # Righteous races resist unless truly desperate
         grp = get_diplomacy_group(fac.subrace_id)
-        if grp in ("Elf_HW", "Halfling", "Dragonborn_Metallic") and not is_desperate:
+        if grp in ("Elf_HW", "Dwarf", "Halfling", "Dragonborn_Metallic") and not is_desperate:
             continue
 
-        sign_prob = 0.24 if is_desperate else 0.14
+        sign_prob = compute_infernal_pact_acceptance_prob(world, fac, is_desperate)
         if rng.random() > sign_prob:
             continue
 
-        pid = world.allocate_pact_id()
-        pact = InfernalPact(
-            id=pid,
-            faction_id=fac.id,
-            devil_faction_id=devil_id,
-            signed_year=world.year,
-            dark_tech_bonus=0.65,
-            military_boost_until=world.year + 15,
-            soul_tax_active=True,
-            active=True,
-        )
-        world.infernal_pacts[pid] = pact
-        fac.has_infernal_pact = True
-        fac.pact_years = 0
-
-        # Immediate dark tech & military boost on all faction settlements
-        for s in world.faction_settlements(fac.id):
-            s.has_infernal_pact = True
-            s.pact_years = 0
-            s.relics += 4
-            recompute_settlement_derived_stats(s)
-
-        # Long-Term Diplomatic Cost: relations with good races plummet to -80!
-        for other in world.living_factions():
-            if other.id == fac.id:
-                continue
-            ogrp = get_diplomacy_group(other.subrace_id)
-            if ogrp in ("Elf_HW", "Halfling", "Dragonborn_Metallic"):
-                rel = get_or_create_relation(world, fac.id, other.id)
-                rel.score = min(rel.score, -80.0)
-                rel.grudge += 25.0
-                if rel.status == DiplomacyStatus.ALLIED:
-                    rel.status = DiplomacyStatus.NEUTRAL
-
         reason = "desperation in war" if is_desperate else "unbridled ambition"
-        emit(
-            "INFERNAL_PACT_SIGNED",
-            9,
-            f"INFERNAL PACT: Driven by {reason}, {ruler.name} of House {ruler.house} ({fac.name}) "
-            f"signed a soul-contract with the Infernal Dominion, gaining dark power at the cost of a Soul Tax!",
-            [ruler.id],
-            fac.capital_settlement_id,
-        )
+        sign_infernal_pact(world, fac, ruler, reason, emit)
 
 
 def _check_pact_rebellions(world: World, rng: random.Random, emit: EmitFn) -> None:
@@ -329,6 +468,8 @@ def _check_pact_rebellions(world: World, rng: random.Random, emit: EmitFn) -> No
                 [ruler.id],
                 fac.capital_settlement_id,
             )
+            if fac.race == "Tiefling":
+                clear_tiefling_stigma(world, fac, "shattering an Infernal Pact", emit)
 
 
 def step_fiends_year(
@@ -381,7 +522,32 @@ def step_fiends_year(
 
     truce_active = world.year <= world.blood_war_truce_until
 
+    # Tiefling Stigma Decay: fighting an Infernal-Pact Devil vassal in war redeems the Tiefling faction
+    for w in world.wars.values():
+        if not w.active:
+            continue
+        atk_side = {w.attacker_faction_id} | w.attacker_allies
+        def_side = {w.defender_faction_id} | w.defender_allies
+        atk_has_vassal = any(
+            (f := world.factions.get(fid)) is not None and f.alive and f.has_infernal_pact for fid in atk_side
+        )
+        def_has_vassal = any(
+            (f := world.factions.get(fid)) is not None and f.alive and f.has_infernal_pact for fid in def_side
+        )
+        if def_has_vassal:
+            for fid in sorted(atk_side):
+                fac = world.factions.get(fid)
+                if fac and fac.race == "Tiefling" and not fac.stigma_cleared:
+                    clear_tiefling_stigma(world, fac, "waging war against an Infernal vassal", emit)
+        if atk_has_vassal:
+            for fid in sorted(def_side):
+                fac = world.factions.get(fid)
+                if fac and fac.race == "Tiefling" and not fac.stigma_cleared:
+                    clear_tiefling_stigma(world, fac, "defying an Infernal vassal in war", emit)
+
     for rift in active_rifts:
+        if not rift.active:
+            continue
         # (a) Demon forces corrupt nearby tiles & raid nearby mortal settlements
         if rng.random() < 0.45:
             ox = rift.x + rng.randint(-rift.radius, rift.radius)
@@ -392,6 +558,26 @@ def step_fiends_year(
         nearby_towns = [
             s for s in living if math.hypot(s.x - rift.x, s.y - rift.y) <= 13.0
         ]
+        # Chaotic Evil Demon Infighting (-50 rivalry): if no mortals are nearby, rival Demon Rifts clash!
+        if not nearby_towns:
+            other_rifts = [r for r in active_rifts if r.active and r.id != rift.id]
+            if other_rifts:
+                rival_rift = min(other_rifts, key=lambda r: math.hypot(r.x - rift.x, r.y - rift.y))
+                clash_dmg = round(rng.uniform(32.0, 58.0), 1)
+                rift.strength -= clash_dmg
+                rival_rift.strength -= clash_dmg * 0.85
+                rift.casualties += int(clash_dmg * 1.2)
+                rival_rift.casualties += int(clash_dmg)
+                if rng.random() < 0.35:
+                    emit(
+                        "DEMON_INFIGHTING",
+                        7,
+                        f"ABYSSAL INFIGHTING: With no mortal prey near Rift ({rift.x}, {rift.y}), Chaotic Evil "
+                        f"Demon warbands turned on rival hordes from Rift ({rival_rift.x}, {rival_rift.y})!",
+                        [],
+                        None,
+                    )
+
         for s in nearby_towns:
             if rng.random() > 0.30:
                 continue
@@ -425,8 +611,9 @@ def step_fiends_year(
                 None,
             )
 
-        # (c) Mortal Expeditionary/Crusade pressure against the Rift (boosted under BLOOD_WAR_TRUCE)
+        # (c) Mortal Expeditionary/Crusade pressure against the Rift (grants +40 Blood War Devil bonus & clears Tiefling stigma!)
         crusade_power = 0.0
+        crusading_fids: set[int] = set()
         crusaders = [
             s for s in world.living_settlements()
             if s.population >= 150 and math.hypot(s.x - rift.x, s.y - rift.y) <= (28.0 if truce_active else 18.0)
@@ -434,7 +621,14 @@ def step_fiends_year(
         for cs in crusaders[:4]:
             crusade_power += cs.population * 0.03 * (1.0 + 0.1 * cs.tech_level) * (1.35 if truce_active else 1.0)
             cs.population = max(40, cs.population - max(6, int(cs.population * 0.025)))
+            crusading_fids.add(cs.faction_id)
         rift.strength -= crusade_power
+
+        for fid in sorted(crusading_fids):
+            grant_blood_war_devil_bonus(world, fid, emit, duration=5)
+            cfac = world.factions.get(fid)
+            if cfac and cfac.race == "Tiefling" and not cfac.stigma_cleared:
+                clear_tiefling_stigma(world, cfac, f"marching against the Abyssal Rift at ({rift.x}, {rift.y})", emit)
 
         # (d) Check if Rift is closed!
         if rift.strength <= 0.0:
@@ -560,8 +754,7 @@ def _step_tiefling_emergence(
     )
     recompute_settlement_derived_stats(colony)
     fac = create_faction_fn(world, colony, founder, rng)
-    rel = get_or_create_relation(world, host.faction_id, fac.id)
-    rel.score = -10.0
+    get_or_create_relation(world, host.faction_id, fac.id)
 
     world.settlements[colony.id] = colony
     dest.settled_by = colony.id

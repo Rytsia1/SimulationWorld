@@ -22,6 +22,7 @@ class DiplomacyStatus(str, Enum):
     ALLIED = "ALLIED"
     AT_WAR = "AT_WAR"
     TRUCE = "TRUCE"
+    VASSAL = "VASSAL"
 
 
 class FactionTier(str, Enum):
@@ -144,6 +145,7 @@ class Faction:
     has_infernal_pact: bool = False
     pact_years: int = 0
     freed_from_pact: bool = False
+    stigma_cleared: bool = False
     alive: bool = True
     collapsed_year: int | None = None
 
@@ -160,6 +162,8 @@ class DiplomacyRelation:
     grudge: float = 0.0
     last_common_threat_year: int = -100
     last_mediation_log_year: int = -100
+    blood_war_bonus_until: int = 0
+    blood_war_bonus_applied: bool = False
 
 
 @dataclass(slots=True)
@@ -204,6 +208,7 @@ class Settlement:
     has_infernal_pact: bool = False
     pact_years: int = 0
     freed_from_pact: bool = False
+    stigma_cleared: bool = False
     alive: bool = True
     destroyed_year: int | None = None
     fortification: float = 0.0  # 0.0 to 1.0 fireproofing/walls

@@ -1054,6 +1054,8 @@ class SimulationEngine:
             parent_size = len(self.world.faction_settlements(s.faction_id)) if parent_fac else 1
             if col_house != ruler.house or (parent_size >= 3 and self.rng.random() < 0.65) or self.rng.random() < 0.42:
                 new_fac = create_faction_for_settlement(self.world, colony, founder, self.rng)
+                if parent_fac and parent_fac.race == "Tiefling" and parent_fac.stigma_cleared:
+                    new_fac.stigma_cleared = True
                 rel = get_or_create_relation(self.world, s.faction_id, new_fac.id)
                 rel.score = 18.0
                 fac_note = f" as the independent {new_fac.name}"

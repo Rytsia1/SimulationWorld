@@ -9,58 +9,82 @@
     "Halfling",
     "Half_Elf",
     "Half_Orc",
-    "Tiefling"
+    "Tiefling",
+    "Devil",
+    "Demon"
   ],
   "matrix": {
     "Human": {
       "Human": 10, "Elf_HW": 10, "Dark_Elf": -30, "Dwarf": 10,
       "Dragonborn_Metallic": 15, "Dragonborn_Chromatic": -20,
-      "Halfling": 25, "Half_Elf": 30, "Half_Orc": -15, "Tiefling": -20
+      "Halfling": 25, "Half_Elf": 30, "Half_Orc": -15,
+      "Tiefling": -20, "Devil": -45, "Demon": -100
     },
     "Elf_HW": {
       "Human": 10, "Elf_HW": 25, "Dark_Elf": -70, "Dwarf": -15,
       "Dragonborn_Metallic": 20, "Dragonborn_Chromatic": -30,
-      "Halfling": 15, "Half_Elf": 20, "Half_Orc": -35, "Tiefling": -20
+      "Halfling": 15, "Half_Elf": 20, "Half_Orc": -35,
+      "Tiefling": -25, "Devil": -70, "Demon": -100
     },
     "Dark_Elf": {
       "Human": -30, "Elf_HW": -70, "Dark_Elf": 10, "Dwarf": -50,
       "Dragonborn_Metallic": -40, "Dragonborn_Chromatic": 15,
-      "Halfling": -20, "Half_Elf": -30, "Half_Orc": 5, "Tiefling": -10
+      "Halfling": -20, "Half_Elf": -30, "Half_Orc": 5,
+      "Tiefling": -10, "Devil": -20, "Demon": -100
     },
     "Dwarf": {
       "Human": 10, "Elf_HW": -15, "Dark_Elf": -50, "Dwarf": 30,
       "Dragonborn_Metallic": 25, "Dragonborn_Chromatic": -35,
-      "Halfling": 20, "Half_Elf": 5, "Half_Orc": -30, "Tiefling": -20
+      "Halfling": 20, "Half_Elf": 5, "Half_Orc": -30,
+      "Tiefling": -20, "Devil": -60, "Demon": -100
     },
     "Dragonborn_Metallic": {
       "Human": 15, "Elf_HW": 20, "Dark_Elf": -40, "Dwarf": 25,
       "Dragonborn_Metallic": 35, "Dragonborn_Chromatic": -60,
-      "Halfling": 20, "Half_Elf": 20, "Half_Orc": -10, "Tiefling": -20
+      "Halfling": 20, "Half_Elf": 20, "Half_Orc": -10,
+      "Tiefling": -30, "Devil": -80, "Demon": -100
     },
     "Dragonborn_Chromatic": {
       "Human": -20, "Elf_HW": -30, "Dark_Elf": 15, "Dwarf": -35,
       "Dragonborn_Metallic": -60, "Dragonborn_Chromatic": -10,
-      "Halfling": -25, "Half_Elf": -20, "Half_Orc": 20, "Tiefling": -10
+      "Halfling": -25, "Half_Elf": -20, "Half_Orc": 20,
+      "Tiefling": 0, "Devil": -15, "Demon": -100
     },
     "Halfling": {
       "Human": 25, "Elf_HW": 15, "Dark_Elf": -20, "Dwarf": 20,
       "Dragonborn_Metallic": 20, "Dragonborn_Chromatic": -25,
-      "Halfling": 40, "Half_Elf": 30, "Half_Orc": -10, "Tiefling": -20
+      "Halfling": 40, "Half_Elf": 30, "Half_Orc": -10,
+      "Tiefling": -10, "Devil": -55, "Demon": -100
     },
     "Half_Elf": {
       "Human": 30, "Elf_HW": 20, "Dark_Elf": -30, "Dwarf": 5,
       "Dragonborn_Metallic": 20, "Dragonborn_Chromatic": -20,
-      "Halfling": 30, "Half_Elf": 25, "Half_Orc": 0, "Tiefling": -10
+      "Halfling": 30, "Half_Elf": 25, "Half_Orc": 0,
+      "Tiefling": 10, "Devil": -50, "Demon": -100
     },
     "Half_Orc": {
       "Human": -15, "Elf_HW": -35, "Dark_Elf": 5, "Dwarf": -30,
       "Dragonborn_Metallic": -10, "Dragonborn_Chromatic": 20,
-      "Halfling": -10, "Half_Elf": 0, "Half_Orc": 15, "Tiefling": 0
+      "Halfling": -10, "Half_Elf": 0, "Half_Orc": 15,
+      "Tiefling": 15, "Devil": -35, "Demon": -100
     },
     "Tiefling": {
-      "Human": -20, "Elf_HW": -20, "Dark_Elf": -10, "Dwarf": -20,
-      "Dragonborn_Metallic": -20, "Dragonborn_Chromatic": -10,
-      "Halfling": -20, "Half_Elf": -10, "Half_Orc": 0, "Tiefling": 15
+      "Human": -20, "Elf_HW": -25, "Dark_Elf": -10, "Dwarf": -20,
+      "Dragonborn_Metallic": -30, "Dragonborn_Chromatic": 0,
+      "Halfling": -10, "Half_Elf": 10, "Half_Orc": 15,
+      "Tiefling": 30, "Devil": -10, "Demon": -100
+    },
+    "Devil": {
+      "Human": -45, "Elf_HW": -70, "Dark_Elf": -20, "Dwarf": -60,
+      "Dragonborn_Metallic": -80, "Dragonborn_Chromatic": -15,
+      "Halfling": -55, "Half_Elf": -50, "Half_Orc": -35,
+      "Tiefling": -10, "Devil": 20, "Demon": -100
+    },
+    "Demon": {
+      "Human": -100, "Elf_HW": -100, "Dark_Elf": -100, "Dwarf": -100,
+      "Dragonborn_Metallic": -100, "Dragonborn_Chromatic": -100,
+      "Halfling": -100, "Half_Elf": -100, "Half_Orc": -100,
+      "Tiefling": -100, "Devil": -100, "Demon": -50
     }
   }
 }

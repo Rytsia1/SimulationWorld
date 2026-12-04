@@ -35,7 +35,12 @@ BASE_DIPLOMACY_MATRIX: dict[str, dict[str, float]] = _load_diplomacy_matrix()
 
 
 def get_diplomacy_group(subrace_id: str) -> str:
-    """Map a subrace_id onto one of the 9 diplomacy matrix groups."""
+    """Map a subrace_id onto one of the 12 diplomacy matrix groups."""
+    sid = (subrace_id or "").lower()
+    if sid == "devil":
+        return "Devil"
+    if sid == "demon":
+        return "Demon"
     spec = get_race_spec(subrace_id)
     if spec.id == "dark_elf":
         return "Dark_Elf"
@@ -80,10 +85,24 @@ def rel_key(fa: int, fb: int) -> tuple[int, int]:
 
 
 def compute_initial_relation_score(world: World, fac_a: Faction, fac_b: Faction) -> float:
-    """Compute initial bilateral score from the 9x9 Base Matrix + Sub-race Special Offsets."""
+    """Compute initial bilateral score from the 12x12 Base Matrix + Sub-race & Tiefling Redemption Offsets."""
     grp_a = get_diplomacy_group(fac_a.subrace_id)
     grp_b = get_diplomacy_group(fac_b.subrace_id)
     score = BASE_DIPLOMACY_MATRIX.get(grp_a, {}).get(grp_b, 0.0)
+
+    # Demon (HARD_LOCKED): -100 to all mortals & Devils, -50 among rival Demons
+    if grp_a == "Demon" or grp_b == "Demon":
+        return -50.0 if (grp_a == "Demon" and grp_b == "Demon") else -100.0
+
+    # Devil (NEGOTIABLE_EVIL): exact 12x12 matrix baseline without mortal sub-race offsets
+    if grp_a == "Devil" or grp_b == "Devil":
+        return round(clamp(score, -100.0, 100.0), 2)
+
+    # Tiefling per-faction Stigma Decay: +25 permanent bonus with all mortal races once redeemed
+    if (grp_a == "Tiefling" and fac_a.stigma_cleared and grp_b != "Tiefling") or (
+        grp_b == "Tiefling" and fac_b.stigma_cleared and grp_a != "Tiefling"
+    ):
+        score += 25.0
 
     towns_a = world.faction_settlements(fac_a.id)
     towns_b = world.faction_settlements(fac_b.id)
@@ -136,15 +155,23 @@ def get_or_create_relation(world: World, fa: int, fb: int) -> DiplomacyRelation:
     rel = world.diplomacy.get(key)
     if rel is None:
         init_score = 0.0
+        init_status = DiplomacyStatus.NEUTRAL
+        init_grudge = 0.0
         fac_a = world.factions.get(key[0])
         fac_b = world.factions.get(key[1])
         if fac_a and fac_b:
             init_score = compute_initial_relation_score(world, fac_a, fac_b)
+            grp_a = get_diplomacy_group(fac_a.subrace_id)
+            grp_b = get_diplomacy_group(fac_b.subrace_id)
+            if (grp_a == "Demon") ^ (grp_b == "Demon"):
+                init_status = DiplomacyStatus.AT_WAR
+                init_grudge = 100.0
         rel = DiplomacyRelation(
             faction_a=key[0],
             faction_b=key[1],
             score=init_score,
-            status=DiplomacyStatus.NEUTRAL,
+            status=init_status,
+            grudge=init_grudge,
         )
         world.diplomacy[key] = rel
     return rel
@@ -284,7 +311,11 @@ def apply_common_threat_boost(
     Common Threat mechanic: when a global disaster (Dragon Migration, Plague, Ash Winter) strikes
     multiple factions simultaneously, grant a +20 relation boost (max 1x per 30-year cycle per pair).
     """
-    fids = sorted(fid for fid in affected_faction_ids if fid in world.factions and world.factions[fid].alive)
+    fids = sorted(
+        fid
+        for fid in affected_faction_ids
+        if fid in world.factions and world.factions[fid].alive and not world.factions[fid].is_planar
+    )
     if len(fids) < 2:
         return
 
@@ -351,6 +382,16 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             fb = factions[j]
             rb = world.characters.get(fb.ruler_id) if fb.ruler_id else None
             rel = get_or_create_relation(world, fa.id, fb.id)
+
+            if fa.race == "Demon" or fb.race == "Demon":
+                rel.score = -50.0 if (fa.race == "Demon" and fb.race == "Demon") else -100.0
+                if fa.race != fb.race:
+                    rel.status = DiplomacyStatus.AT_WAR
+                    rel.grudge = 100.0
+                continue
+
+            if rel.status == DiplomacyStatus.VASSAL:
+                continue
 
             # 1. Truce expiration
             if rel.status == DiplomacyStatus.TRUCE and world.year >= rel.truce_until_year:

@@ -153,7 +153,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('RAID') ||
     upper.includes('BATTLE') ||
     upper.includes('SACKED') ||
-    upper.includes('SECESSION')
+    upper.includes('SECESSION') ||
+    upper === 'DEMON_INFIGHTING'
   ) {
     return 'WAR';
   }
@@ -167,7 +168,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'ARCHIVE_BUILT' ||
     upper === 'EMERGENT_RACE_BORN' ||
     upper === 'HYBRID_SETTLEMENT_FOUNDED' ||
-    upper === 'ABYSSAL_RIFT_CLOSED'
+    upper === 'ABYSSAL_RIFT_CLOSED' ||
+    upper === 'TIEFLING_STIGMA_CLEARED'
   ) {
     return 'DISCOVERY';
   }
