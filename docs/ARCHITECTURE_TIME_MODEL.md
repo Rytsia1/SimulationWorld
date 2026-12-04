@@ -82,3 +82,15 @@ To support both batch execution (`run()`) and live fixed-cadence stepping (`step
 ### Determinism Guarantee
 
 For any fixed `SimulationConfig(seed, years, ...)`, running `engine.run()` must produce the exact same world state, RNG internal state, event log, snapshots, factions, settlements, and characters as calling `engine.step_year()` `years` times (stopping on `tick.extinct`) followed by `engine.finalize()`.
+
+---
+
+## Continuous Runtime Contract (`SimulationRunner`)
+
+`src/simworld/runtime.py` wraps `SimulationEngine` in a thread-safe background runtime (`SimulationRunner`) that enforces the fixed backend cadence:
+
+- **Fixed Cadence**: `RunnerConfig.target_ticks_per_sec` defaults to `20.0` (`50 ms` per yearly tick) and is immutable for the lifetime of the runner. Frontend animation speed changes (`1×..20×`) never modify the runner's schedule.
+- **Anti-Spiral-of-Death**: If a single tick exceeds `tick_interval_sec`, `overrun_ticks` increments, `cadence_lagging` flips to `True`, and the next deadline re-anchors to `now` rather than bursting multiple ticks back-to-back.
+- **Lifecycle**: `start()`, `pause()`, `resume()`, `stop()`, `reset(seed=None)`, and synchronous `step_once()` (permitted when `IDLE`, `PAUSED`, or `STOPPED` for deterministic debugging).
+- **Bounded Buffer & Telemetry**: Stores recent `TickResult`s in a bounded ring buffer (`get_buffered_ticks(since_year=...)`) and reports live throughput (`actual_ticks_per_sec`, `avg_ticks_per_sec`, `last_tick_ms`, `avg_tick_ms`, `overrun_ticks`, `cadence_lagging`) via `get_status() -> RuntimeStatus`.
+
