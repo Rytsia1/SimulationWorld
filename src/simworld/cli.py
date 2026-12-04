@@ -9,6 +9,7 @@ from pathlib import Path
 
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.extractor import (
+    format_ages_report,
     format_chronicle,
     format_pantheon_chronicle,
     list_notable_houses,
@@ -100,6 +101,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_pan = sub.add_parser("pantheon", help="Inspect the 10-Domain Pantheon ranks, schisms, falls & Apocalyptic Cults.")
     p_pan.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_pan.add_argument("--limit", type=int, default=25, help="Max key divine events to print (default: 25)")
+
+    # 8. ages
+    p_age = sub.add_parser("ages", help="Segment the simulation timeline into automatically named Dynamic Ages.")
+    p_age.add_argument("db", type=str, help="Path to simulation SQLite .db file")
 
     return parser
 
@@ -312,6 +317,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "pantheon":
         print(format_pantheon_chronicle(args.db, max_events=args.limit))
+        return 0
+
+    if args.command == "ages":
+        print(format_ages_report(args.db))
         return 0
 
     return 1

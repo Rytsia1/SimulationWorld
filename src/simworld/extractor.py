@@ -41,11 +41,16 @@ def format_chronicle(
             f"Dragonbonds Forged: {meta.get('dragonbond_forged')} | Lost: {meta.get('dragonbond_lost')} | "
             f"Active Bonded Houses: {', '.join(meta.get('dragonbond_houses', [])) or 'None'}"
         ),
+    ]
+    ages = extract_dynamic_ages(db_path)
+    if ages:
+        lines.append("Dynamic Ages: " + " -> ".join(f"{a['roman']}. {a['name']} (Y{a['startYear']}-{a['endYear']})" for a in ages))
+    lines.extend([
         f"Filter: impact_score >= {min_impact}"
         + (f", years {min_year or 1}..{max_year}" if max_year is not None else "")
         + f" (showing {len(events)} events)",
         "-" * 78,
-    ]
+    ])
     for ev in events:
         lines.append(
             f"[Year {ev['year']:5d}] (Impact {ev['impact_score']:2d} | {ev['event_type']:<23}) {ev['summary']}"
@@ -343,4 +348,350 @@ def format_pantheon_chronicle(db_path: str | Path, max_events: int = 25) -> str:
         lines.append("\nKey Divine Turning Points:")
         for ev in major_faith:
             lines.append(f"  [Y{ev['year']:>5}] [{ev['event_type']:<21}] {ev['summary']}")
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------
+# Dynamic Ages (Automatic Era Naming from Dominant Event Clusters)
+# ------------------------------------------------------------------
+_ROMAN_NUMERALS: tuple[str, ...] = (
+    "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
+    "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
+)
+
+_AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
+    "EMBERS": {
+        "DRAGON_MIGRATION",
+        "DRAGON_MIGRATION_BURN",
+        "DRAGON_MIGRATION_WARDED",
+        "ELDER_WYRM_SURGE",
+        "DRAGONBOND_FORGED",
+        "DRAGONBOND_LOST",
+        "VOLCANIC_ERUPTION",
+        "ASH_WINTER_BLIGHT",
+    },
+    "BLOOD_WAR": {
+        "ABYSSAL_RIFT_OPENED",
+        "ABYSSAL_RIFT_CLOSED",
+        "BLOOD_WAR_CLASH",
+        "BLOOD_WAR_TRUCE",
+        "INFERNAL_PACT_SIGNED",
+        "PACT_BROKEN",
+        "CELESTIAL_HOST_DESCENDED",
+        "DIVINE_CHOSEN_ANOINTED",
+        "CORPSE_BOMB_OUTBREAK",
+    },
+    "SPELLPLAGUE": {
+        "SPELLPLAGUE_TRIGGERED",
+        "DEAD_MAGIC_ZONE_FORMED",
+        "FORBIDDEN_RITUAL_SUCCEEDED",
+        "TECH_LOST",
+        "ARCHIVE_BURNED",
+    },
+    "UNDEAD": {
+        "LICH_ASCENDED",
+        "LICH_REFORMED",
+        "LICH_DESTROYED",
+        "NECROPOLIS_RISEN",
+        "ANTI_LICH_CRUSADE",
+    },
+    "SCHISM": {
+        "FAITH_SCHISM",
+        "DEITY_FALLEN",
+        "MORTAL_ASCENSION",
+        "APOCALYPTIC_CULT_BORN",
+        "HOLY_WAR_DECLARED",
+        "FAITH_CONVERTED",
+    },
+    "TRADE": {
+        "TRADE_ROUTE_ESTABLISHED",
+        "TRADE_ROUTE_RESTORED",
+        "TRADE_ROUTE_DISRUPTED",
+        "TRADE_SUPPLY_SHOCK",
+        "TRADE_WAR_DECLARED",
+        "ZHENTARIM_SMUGGLING",
+        "FAUNA_DOMESTICATED",
+        "ARCHIVE_BUILT",
+        "ALLIANCE_FORMED",
+    },
+    "FRACTURED": {
+        "WAR_DECLARED",
+        "MAJOR_BATTLE",
+        "CITY_SACKED",
+        "CIVIL_WAR_SECESSION",
+        "DYNASTIC_COUP",
+        "SETTLEMENT_RAZED",
+        "FACTION_COLLAPSED",
+        "PEACE_TREATY",
+    },
+    "RELICS": {
+        "ARTIFACT_FORGED",
+        "ARTIFACT_REDISCOVERED",
+        "ARTIFACT_LOOTED",
+        "DUNGEON_FORMED",
+        "DUNGEON_DELVED",
+        "DUNGEON_THREAT_AWAKENED",
+        "TECH_REDISCOVERED",
+        "HERO_RETIRED",
+        "COLONY_FOUNDED",
+        "EMERGENT_RACE_BORN",
+    },
+}
+
+_EVENT_TO_AGE_THEME: dict[str, str] = {
+    et: theme for theme, types in _AGE_THEME_EVENT_MAP.items() for et in types
+}
+
+_AGE_TITLES: dict[str, tuple[str, ...]] = {
+    "EMBERS": (
+        "The Age of Embers",
+        "The Wyrmfire Reckoning",
+        "The Ash-Choked Centuries",
+        "The Second Age of Embers",
+    ),
+    "BLOOD_WAR": (
+        "The First Blood War",
+        "The Second Blood War",
+        "The Abyssal Reckoning",
+        "The Infernal Tide",
+    ),
+    "SPELLPLAGUE": (
+        "The Blue-Fire Dark Age",
+        "The Shattered Weave",
+        "The Netherese Hubris",
+        "The Dead-Magic Centuries",
+    ),
+    "UNDEAD": (
+        "The Undying Reign",
+        "The Pale Dominion",
+        "The Phylactery Wars",
+        "The Ashen Necropolis",
+    ),
+    "SCHISM": (
+        "The Age of Schisms",
+        "The Fractured Faiths",
+        "The Twilight of the Gods",
+        "The Heretic Crusades",
+    ),
+    "TRADE": (
+        "The Long Trade",
+        "The Gilded Crossroads",
+        "The Merchant Centuries",
+        "The Caravan Era",
+    ),
+    "FRACTURED": (
+        "The Fractured Millennium",
+        "The Age of Broken Crowns",
+        "The Iron Strife",
+        "The Sundering Wars",
+    ),
+    "RELICS": (
+        "The Age of Relics",
+        "The Delvers' Dawn",
+        "The Heroic Renaissance",
+        "The Unburied Past",
+    ),
+}
+
+_AGE_THEME_COLORS: dict[str, str] = {
+    "EMBERS": "#e07a3f",
+    "BLOOD_WAR": "#c026d3",
+    "SPELLPLAGUE": "#0ea5e9",
+    "UNDEAD": "#10b981",
+    "SCHISM": "#f43f5e",
+    "TRADE": "#eab308",
+    "FRACTURED": "#ef4444",
+    "RELICS": "#8b5cf6",
+}
+
+
+def extract_dynamic_ages_from_events(
+    events: list[Any],
+    max_year: int,
+) -> list[dict[str, Any]]:
+    """
+    Segment a simulation chronicle (0..max_year) into organic named Dynamic Ages
+    using TF-IDF-normalized dominant event clusters and adjacent-theme merging.
+    Accepts either EventLog dataclass instances or dict event rows.
+    """
+    safe_max = max(1, int(max_year))
+    if not events:
+        return [
+            {
+                "index": 1,
+                "roman": "I",
+                "name": "The Dawn Era",
+                "theme": "RELICS",
+                "color": _AGE_THEME_COLORS["RELICS"],
+                "startYear": 0,
+                "endYear": safe_max,
+                "eventCount": 0,
+                "summary": "A quiet era of early settlement.",
+            }
+        ]
+
+    # Normalize event records into lightweight tuples (year, event_type, impact_score, summary)
+    norm: list[tuple[int, str, int, str]] = []
+    for e in events:
+        if isinstance(e, dict):
+            yr = int(e.get("year", 0))
+            et = str(e.get("event_type", e.get("eventType", "")))
+            imp = int(e.get("impact_score", e.get("impactScore", 5)))
+            sm = str(e.get("summary", ""))
+        else:
+            yr = int(e.year)
+            et = str(e.event_type)
+            imp = int(e.impact_score)
+            sm = str(e.summary)
+        norm.append((yr, et, imp, sm))
+
+    # Choose adaptive base window (~24 slices across the timeline, 100..450y each)
+    target_windows = max(4, min(28, safe_max // 350 if safe_max >= 2000 else max(4, safe_max // 120)))
+    win_size = max(50, int(round(safe_max / target_windows)))
+    num_bins = max(1, (safe_max + win_size - 1) // win_size)
+
+    # Aggregate raw impact-weighted theme scores per bin and globally
+    bin_scores: list[dict[str, float]] = [{} for _ in range(num_bins)]
+    bin_counts: list[int] = [0] * num_bins
+    bin_top_ev: list[tuple[int, str, str] | None] = [None] * num_bins
+    global_theme_totals: dict[str, float] = {}
+
+    for yr, et, imp, sm in norm:
+        b = min(num_bins - 1, max(0, yr // win_size))
+        bin_counts[b] += 1
+        theme = _EVENT_TO_AGE_THEME.get(et)
+        if theme:
+            w = float(max(1, imp - 3)) ** 1.45
+            bin_scores[b][theme] = bin_scores[b].get(theme, 0.0) + w
+            global_theme_totals[theme] = global_theme_totals.get(theme, 0.0) + w
+            prev = bin_top_ev[b]
+            if prev is None or imp > prev[0]:
+                bin_top_ev[b] = (imp, et, sm)
+
+    # Compute TF-IDF lift per bin so bursty iconic crises (Spellplague, Blood War, Schism, Undead) pop cleanly!
+    total_global = sum(global_theme_totals.values()) or 1.0
+    bin_themes: list[str] = []
+    for b in range(num_bins):
+        scores = bin_scores[b]
+        if not scores:
+            bin_themes.append("RELICS")
+            continue
+        bin_total = sum(scores.values()) or 1.0
+        best_theme = "FRACTURED"
+        best_lift = -1.0
+        for theme, val in sorted(scores.items()):
+            local_share = val / bin_total
+            global_share = max(0.02, global_theme_totals.get(theme, 1.0) / total_global)
+            # Blend local share with relative lift over global baseline
+            lift = (local_share / (global_share ** 0.65)) * (1.0 + 0.15 * (val / max(1.0, bin_total)))
+            if lift > best_lift:
+                best_lift = lift
+                best_theme = theme
+        bin_themes.append(best_theme)
+
+    # Build contiguous segments by merging identical adjacent themes
+    segments: list[dict[str, Any]] = []
+    for b in range(num_bins):
+        st_yr = b * win_size
+        en_yr = min(safe_max, (b + 1) * win_size)
+        theme = bin_themes[b]
+        if segments and segments[-1]["theme"] == theme:
+            segments[-1]["endYear"] = en_yr
+            segments[-1]["eventCount"] += bin_counts[b]
+            if bin_top_ev[b] is not None:
+                cur_top = segments[-1]["_top"]
+                if cur_top is None or bin_top_ev[b][0] > cur_top[0]:
+                    segments[-1]["_top"] = bin_top_ev[b]
+        else:
+            segments.append(
+                {
+                    "theme": theme,
+                    "startYear": st_yr,
+                    "endYear": en_yr,
+                    "eventCount": bin_counts[b],
+                    "_top": bin_top_ev[b],
+                }
+            )
+
+    # Collapse overly fragmented timelines to at most 11 crisp, readable ages
+    while len(segments) > 11:
+        # Merge the shortest segment into its longer adjacent neighbor
+        idx = min(range(len(segments)), key=lambda i: (segments[i]["endYear"] - segments[i]["startYear"], i))
+        if idx == 0:
+            target = 1
+        elif idx == len(segments) - 1:
+            target = idx - 1
+        else:
+            left_span = segments[idx - 1]["endYear"] - segments[idx - 1]["startYear"]
+            right_span = segments[idx + 1]["endYear"] - segments[idx + 1]["startYear"]
+            target = idx - 1 if left_span >= right_span else idx + 1
+        seg = segments.pop(idx)
+        t_idx = target if target < idx else target - 1
+        segments[t_idx]["startYear"] = min(segments[t_idx]["startYear"], seg["startYear"])
+        segments[t_idx]["endYear"] = max(segments[t_idx]["endYear"], seg["endYear"])
+        segments[t_idx]["eventCount"] += seg["eventCount"]
+
+    # Ensure Year 0..max_year continuous coverage & assign unique evocative titles
+    used_theme_counts: dict[str, int] = {}
+    ages: list[dict[str, Any]] = []
+    for i, seg in enumerate(segments):
+        theme = seg["theme"]
+        occ = used_theme_counts.get(theme, 0)
+        used_theme_counts[theme] = occ + 1
+        titles = _AGE_TITLES.get(theme, ("The Turning Age",))
+        if occ < len(titles):
+            name = titles[occ]
+        else:
+            name = f"{titles[0]} ({_ROMAN_NUMERALS[min(occ, len(_ROMAN_NUMERALS) - 1)]})"
+
+        # First era with early dragon/founding energy reads great if starting at Year 0
+        if i == 0 and seg["startYear"] == 0 and theme == "FRACTURED" and (seg["endYear"] - seg["startYear"]) >= 900:
+            name = "The Fractured Millennium"
+
+        top = seg.get("_top")
+        landmark = top[2] if top else f"Dominated by {theme.lower().replace('_', ' ')} upheavals."
+        if len(landmark) > 135:
+            landmark = landmark[:132].rstrip() + "..."
+        roman = _ROMAN_NUMERALS[i] if i < len(_ROMAN_NUMERALS) else str(i + 1)
+        ages.append(
+            {
+                "index": i + 1,
+                "roman": roman,
+                "name": name,
+                "theme": theme,
+                "color": _AGE_THEME_COLORS.get(theme, "#d4a24c"),
+                "startYear": int(seg["startYear"]),
+                "endYear": int(seg["endYear"]),
+                "eventCount": int(seg["eventCount"]),
+                "summary": landmark,
+            }
+        )
+    if ages:
+        ages[0]["startYear"] = 0
+        ages[-1]["endYear"] = safe_max
+    return ages
+
+
+def extract_dynamic_ages(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load events from SQLite and compute the simulation's named Dynamic Ages."""
+    meta = load_run_meta(db_path)
+    max_year = int(meta.get("years_simulated", 1))
+    events = load_events(db_path, min_impact=5, limit=None)
+    return extract_dynamic_ages_from_events(events, max_year)
+
+
+def format_ages_report(db_path: str | Path) -> str:
+    """Format a readable CLI summary of all automatically named Dynamic Ages."""
+    meta = load_run_meta(db_path)
+    ages = extract_dynamic_ages(db_path)
+    lines: list[str] = [
+        f"=== DYNAMIC AGES OF THE CONTINENT (Seed {meta.get('seed')}, {meta.get('years_simulated', 0):,}y) ===",
+        f"{'Era':<4} | {'Years':<13} | {'Theme':<11} | {'Era Name':<28} | {'Landmark Event'}",
+        "-" * 112,
+    ]
+    for a in ages:
+        span = f"{a['startYear']:,}-{a['endYear']:,}"
+        lines.append(
+            f"{a['roman']:<4} | {span:<13} | {a['theme']:<11} | {a['name']:<28} | {a['summary']}"
+        )
     return "\n".join(lines)

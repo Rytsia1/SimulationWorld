@@ -917,9 +917,12 @@ def load_pantheon(db_path: str | Path) -> list[dict[str, Any]]:
 
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
+    from simworld.extractor import extract_dynamic_ages_from_events
+
     out = Path(json_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     world = result.world
+    dynamic_ages = extract_dynamic_ages_from_events(result.events, result.years_simulated)
 
     by_year: dict[int, list[dict[str, Any]]] = {}
     for ss in result.settlement_snapshots:
@@ -1029,6 +1032,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 }
                 for d in world.pantheon.values()
             ],
+            "ages": dynamic_ages,
             "stats": result.stats,
         },
         "regions": [

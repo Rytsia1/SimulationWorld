@@ -1,5 +1,10 @@
 import { useMemo } from 'react';
-import { getCategoryColor, type HistoryEvent, type ThemeMode } from '../data/types';
+import {
+  getCategoryColor,
+  type HistoricalAge,
+  type HistoryEvent,
+  type ThemeMode,
+} from '../data/types';
 import { PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon } from './Icons';
 
 export type PlaybackSpeed = 1 | 10 | 100;
@@ -11,6 +16,7 @@ interface TimelineScrubberProps {
   speed: PlaybackSpeed;
   theme: ThemeMode;
   majorEvents: HistoryEvent[];
+  ages?: HistoricalAge[];
   selectedHouse: string | null;
   onChangeYear: (year: number) => void;
   onTogglePlay: () => void;
@@ -28,6 +34,7 @@ export function TimelineScrubber({
   speed,
   theme,
   majorEvents,
+  ages = [],
   selectedHouse,
   onChangeYear,
   onTogglePlay,
@@ -35,6 +42,14 @@ export function TimelineScrubber({
   onJumpPrevMajor,
   onJumpNextMajor,
 }: TimelineScrubberProps) {
+  const activeAge = useMemo(() => {
+    if (ages.length === 0) return null;
+    const yr = Math.round(currentYear);
+    return (
+      ages.find((a) => yr >= a.startYear && yr <= a.endYear) ??
+      ages[ages.length - 1]
+    );
+  }, [ages, currentYear]);
   // Deduplicate markers per visual bucket so 10,000-year runs render crisply without DOM bloat
   const markers = useMemo(() => {
     const safeMax = Math.max(1, maxYear);
@@ -63,6 +78,50 @@ export function TimelineScrubber({
         borderColor: 'var(--border-subtle)',
       }}
     >
+      {/* Dynamic Ages Segmented Era Bar (click any era to jump to its start) */}
+      {ages.length > 0 && (
+        <div
+          className="mx-1 flex h-6 overflow-hidden rounded border"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            backgroundColor: 'var(--bg-ground)',
+          }}
+          role="navigation"
+          aria-label="Dynamic historical ages"
+        >
+          {ages.map((age) => {
+            const span = Math.max(1, age.endYear - age.startYear);
+            const widthPct = (span / Math.max(1, maxYear)) * 100;
+            const isActive = activeAge?.index === age.index;
+            return (
+              <button
+                key={age.index}
+                type="button"
+                onClick={() => onChangeYear(age.startYear)}
+                title={`Era ${age.roman}: ${age.name} (Yr ${age.startYear.toLocaleString()}–${age.endYear.toLocaleString()}) — ${age.summary}`}
+                className="relative flex h-full items-center justify-center overflow-hidden border-r px-1.5 text-[10px] transition-opacity last:border-r-0 hover:opacity-100"
+                style={{
+                  width: `${widthPct}%`,
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: isActive
+                    ? `${age.color}${theme === 'dark' ? '38' : '2e'}`
+                    : `${age.color}${theme === 'dark' ? '18' : '14'}`,
+                  color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  opacity: isActive ? 1 : 0.78,
+                  boxShadow: isActive ? `inset 0 -2px 0 ${age.color}` : undefined,
+                }}
+              >
+                {widthPct >= 7.5 && (
+                  <span className="truncate font-atlas font-semibold tracking-tight">
+                    {widthPct >= 14 ? `${age.roman}. ${age.name}` : age.roman}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Major event markers track (impact_score >= 8) */}
       <div className="relative mx-1 h-4" aria-hidden="false">
         {markers.map((ev) => {
@@ -151,6 +210,30 @@ export function TimelineScrubber({
             <StepNextIcon className="h-3.5 w-3.5" />
           </button>
         </div>
+
+        {/* Active Dynamic Age Pill */}
+        {activeAge && (
+          <div
+            className="inline-flex max-w-full items-center gap-2 rounded border px-2.5 py-1 text-xs"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-elevated)',
+              color: 'var(--text-primary)',
+            }}
+            title={activeAge.summary}
+          >
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: activeAge.color }}
+            />
+            <span className="font-atlas font-bold truncate">
+              Era {activeAge.roman} · {activeAge.name}
+            </span>
+            <span className="hidden text-[11px] tabular-nums md:inline" style={{ color: 'var(--text-secondary)' }}>
+              (Yr {activeAge.startYear.toLocaleString()}–{activeAge.endYear.toLocaleString()})
+            </span>
+          </div>
+        )}
 
         {/* Playback speed selector */}
         <div className="flex items-center gap-2">

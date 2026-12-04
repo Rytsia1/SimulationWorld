@@ -1,4 +1,5 @@
 import type {
+  HistoricalAge,
   HistoryEvent,
   HouseInfo,
   SettlementFrame,
@@ -186,7 +187,7 @@ export function getRecentEventsInWindow(
  * Finalize derived indices (houses, majorEvents, settlementCoords) on any loaded dataset.
  */
 export function finalizeDataset(
-  partial: Omit<SimulationDataset, 'houses' | 'majorEvents' | 'settlementCoords'>,
+  partial: Omit<SimulationDataset, 'houses' | 'majorEvents' | 'ages' | 'settlementCoords'>,
 ): SimulationDataset {
   const snapshots = [...partial.snapshots].sort((a, b) => a.year - b.year);
   const events = [...partial.events].sort((a, b) => a.year - b.year || a.id - b.id);
@@ -261,14 +262,188 @@ export function finalizeDataset(
     });
 
   const majorEvents = events.filter((e) => e.impactScore >= 8);
+  const ages: HistoricalAge[] =
+    partial.metadata.ages && partial.metadata.ages.length > 0
+      ? partial.metadata.ages
+      : computeDynamicAgesFallback(events, partial.metadata.years);
 
   return {
-    metadata: partial.metadata,
+    metadata: {
+      ...partial.metadata,
+      ages,
+    },
     regions: partial.regions,
     snapshots,
     events,
     houses,
     majorEvents,
+    ages,
     settlementCoords,
   };
+}
+
+const ROMANS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+
+const THEME_COLORS: Record<string, string> = {
+  EMBERS: '#e07a3f',
+  BLOOD_WAR: '#c026d3',
+  SPELLPLAGUE: '#0ea5e9',
+  UNDEAD: '#10b981',
+  SCHISM: '#f43f5e',
+  TRADE: '#eab308',
+  FRACTURED: '#ef4444',
+  RELICS: '#8b5cf6',
+};
+
+const THEME_TITLES: Record<string, string[]> = {
+  EMBERS: ['The Age of Embers', 'The Wyrmfire Reckoning', 'The Ash-Choked Centuries', 'The Second Age of Embers'],
+  BLOOD_WAR: ['The First Blood War', 'The Second Blood War', 'The Abyssal Reckoning', 'The Infernal Tide'],
+  SPELLPLAGUE: ['The Blue-Fire Dark Age', 'The Shattered Weave', 'The Netherese Hubris', 'The Dead-Magic Centuries'],
+  UNDEAD: ['The Undying Reign', 'The Pale Dominion', 'The Phylactery Wars', 'The Ashen Necropolis'],
+  SCHISM: ['The Age of Schisms', 'The Fractured Faiths', 'The Twilight of the Gods', 'The Heretic Crusades'],
+  TRADE: ['The Long Trade', 'The Gilded Crossroads', 'The Merchant Centuries', 'The Caravan Era'],
+  FRACTURED: ['The Fractured Millennium', 'The Age of Broken Crowns', 'The Iron Strife', 'The Sundering Wars'],
+  RELICS: ['The Age of Relics', "The Delvers' Dawn", 'The Heroic Renaissance', 'The Unburied Past'],
+};
+
+function classifyEventTheme(rawType: string): string | null {
+  const u = rawType.toUpperCase();
+  if (u.includes('DRAGON') || u.includes('WYRM') || u === 'VOLCANIC_ERUPTION' || u === 'ASH_WINTER_BLIGHT') return 'EMBERS';
+  if (u.includes('RIFT') || u.includes('BLOOD_WAR') || u.includes('PACT') || u.includes('CELESTIAL') || u.includes('CHOSEN') || u === 'CORPSE_BOMB_OUTBREAK') return 'BLOOD_WAR';
+  if (u.includes('SPELLPLAGUE') || u.includes('DEAD_MAGIC') || u === 'FORBIDDEN_RITUAL_SUCCEEDED' || u === 'TECH_LOST' || u === 'ARCHIVE_BURNED') return 'SPELLPLAGUE';
+  if (u.includes('LICH') || u.includes('NECROPOLIS')) return 'UNDEAD';
+  if (u.includes('FAITH') || u.includes('DEITY') || u === 'MORTAL_ASCENSION' || u.includes('CULT') || u === 'HOLY_WAR_DECLARED') return 'SCHISM';
+  if (u.includes('TRADE') || u === 'ZHENTARIM_SMUGGLING' || u === 'FAUNA_DOMESTICATED' || u === 'ARCHIVE_BUILT' || u === 'ALLIANCE_FORMED') return 'TRADE';
+  if (u.includes('WAR') || u.includes('BATTLE') || u.includes('SACKED') || u.includes('SECESSION') || u.includes('COUP') || u === 'SETTLEMENT_RAZED') return 'FRACTURED';
+  if (u.includes('ARTIFACT') || u.includes('DUNGEON') || u === 'TECH_REDISCOVERED' || u === 'HERO_RETIRED' || u === 'COLONY_FOUNDED') return 'RELICS';
+  return null;
+}
+
+/**
+ * Deterministic browser fallback mirroring extractor.py Dynamic Ages for .db / .jsonl files
+ * that do not include precomputed metadata.ages.
+ */
+export function computeDynamicAgesFallback(events: HistoryEvent[], maxYear: number): HistoricalAge[] {
+  const safeMax = Math.max(1, Math.round(maxYear));
+  if (events.length === 0) {
+    return [
+      {
+        index: 1,
+        roman: 'I',
+        name: 'The Dawn Era',
+        theme: 'RELICS',
+        color: THEME_COLORS.RELICS,
+        startYear: 0,
+        endYear: safeMax,
+        eventCount: 0,
+        summary: 'A quiet era of early settlement.',
+      },
+    ];
+  }
+
+  const targetBins = Math.max(4, Math.min(28, safeMax >= 2000 ? Math.floor(safeMax / 350) : Math.max(4, Math.floor(safeMax / 120))));
+  const winSize = Math.max(50, Math.round(safeMax / targetBins));
+  const numBins = Math.max(1, Math.ceil(safeMax / winSize));
+  const binScores: Array<Record<string, number>> = Array.from({ length: numBins }, () => ({}));
+  const binCounts = new Array<number>(numBins).fill(0);
+  const binTop: Array<HistoryEvent | null> = new Array(numBins).fill(null);
+  const globalTotals: Record<string, number> = {};
+
+  for (const ev of events) {
+    const b = Math.min(numBins - 1, Math.max(0, Math.floor(ev.year / winSize)));
+    binCounts[b] += 1;
+    const theme = classifyEventTheme(ev.eventType);
+    if (theme) {
+      const w = Math.pow(Math.max(1, ev.impactScore - 3), 1.45);
+      binScores[b][theme] = (binScores[b][theme] ?? 0) + w;
+      globalTotals[theme] = (globalTotals[theme] ?? 0) + w;
+      if (!binTop[b] || ev.impactScore > binTop[b]!.impactScore) {
+        binTop[b] = ev;
+      }
+    }
+  }
+
+  const totalGlobal = Object.values(globalTotals).reduce((a, b) => a + b, 0) || 1;
+  const segments: Array<{ theme: string; startYear: number; endYear: number; eventCount: number; top: HistoryEvent | null }> = [];
+
+  for (let b = 0; b < numBins; b++) {
+    const scores = binScores[b];
+    const keys = Object.keys(scores).sort();
+    let bestTheme = 'RELICS';
+    if (keys.length > 0) {
+      const binTotal = Object.values(scores).reduce((a, c) => a + c, 0) || 1;
+      let bestLift = -1;
+      for (const theme of keys) {
+        const localShare = scores[theme] / binTotal;
+        const globalShare = Math.max(0.02, (globalTotals[theme] ?? 1) / totalGlobal);
+        const lift = localShare / Math.pow(globalShare, 0.65);
+        if (lift > bestLift) {
+          bestLift = lift;
+          bestTheme = theme;
+        }
+      }
+    }
+    const st = b * winSize;
+    const en = Math.min(safeMax, (b + 1) * winSize);
+    const prev = segments[segments.length - 1];
+    if (prev && prev.theme === bestTheme) {
+      prev.endYear = en;
+      prev.eventCount += binCounts[b];
+      if (binTop[b] && (!prev.top || binTop[b]!.impactScore > prev.top.impactScore)) {
+        prev.top = binTop[b];
+      }
+    } else {
+      segments.push({ theme: bestTheme, startYear: st, endYear: en, eventCount: binCounts[b], top: binTop[b] });
+    }
+  }
+
+  while (segments.length > 11) {
+    let minIdx = 0;
+    let minSpan = Infinity;
+    for (let i = 0; i < segments.length; i++) {
+      const span = segments[i].endYear - segments[i].startYear;
+      if (span < minSpan) {
+        minSpan = span;
+        minIdx = i;
+      }
+    }
+    const seg = segments.splice(minIdx, 1)[0];
+    const targetIdx =
+      minIdx === 0
+        ? 0
+        : minIdx >= segments.length
+          ? segments.length - 1
+          : segments[minIdx - 1].endYear - segments[minIdx - 1].startYear >=
+              segments[minIdx].endYear - segments[minIdx].startYear
+            ? minIdx - 1
+            : minIdx;
+    segments[targetIdx].startYear = Math.min(segments[targetIdx].startYear, seg.startYear);
+    segments[targetIdx].endYear = Math.max(segments[targetIdx].endYear, seg.endYear);
+    segments[targetIdx].eventCount += seg.eventCount;
+  }
+
+  const used: Record<string, number> = {};
+  const ages: HistoricalAge[] = segments.map((seg, i) => {
+    const occ = used[seg.theme] ?? 0;
+    used[seg.theme] = occ + 1;
+    const pool = THEME_TITLES[seg.theme] ?? ['The Turning Age'];
+    const name = occ < pool.length ? pool[occ] : `${pool[0]} (${ROMANS[occ] ?? occ + 1})`;
+    const rawSum = seg.top?.summary ?? `Dominated by ${seg.theme.toLowerCase().replace(/_/g, ' ')} events.`;
+    return {
+      index: i + 1,
+      roman: ROMANS[i] ?? String(i + 1),
+      name,
+      theme: seg.theme,
+      color: THEME_COLORS[seg.theme] ?? '#d4a24c',
+      startYear: seg.startYear,
+      endYear: seg.endYear,
+      eventCount: seg.eventCount,
+      summary: rawSum.length > 135 ? `${rawSum.slice(0, 132)}...` : rawSum,
+    };
+  });
+  if (ages.length > 0) {
+    ages[0].startYear = 0;
+    ages[ages.length - 1].endYear = safeMax;
+  }
+  return ages;
 }

@@ -10,6 +10,7 @@ import {
   type BiomeGridData,
   type DeadMagicZoneSite,
   type DeitySummary,
+  type HistoricalAge,
   type HistoryEvent,
   type LivingDungeonFrame,
   type RegionSite,
@@ -34,6 +35,7 @@ interface RawJsonBundle {
     deadMagicZones?: DeadMagicZoneSite[];
     artifacts?: ArtifactBiography[];
     pantheon?: DeitySummary[];
+    ages?: HistoricalAge[];
   };
   regions?: Array<{
     id: number;
@@ -345,6 +347,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       deadMagicZones: meta.deadMagicZones ?? [],
       artifacts: meta.artifacts ?? [],
       pantheon: meta.pantheon ?? [],
+      ages: meta.ages ?? [],
     },
     regions,
     snapshots,

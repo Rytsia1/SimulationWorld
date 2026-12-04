@@ -523,6 +523,7 @@ export function App() {
                 speed={speed}
                 theme={theme}
                 majorEvents={dataset.majorEvents}
+                ages={dataset.ages}
                 selectedHouse={selectedHouse}
                 onChangeYear={(yr) => {
                   setPlaying(false);

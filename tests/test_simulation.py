@@ -1406,6 +1406,66 @@ class SimulationTests(unittest.TestCase):
             chron = format_pantheon_chronicle(db_path)
             self.assertIn("10-DOMAIN PANTHEON CHRONICLE", chron)
 
+    def test_dynamic_ages_segmentation_naming_export_and_cli(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        from simworld.extractor import (
+            extract_dynamic_ages,
+            extract_dynamic_ages_from_events,
+            format_ages_report,
+        )
+        from simworld.storage import export_web_json, save_simulation
+
+        # 1. Synthetic multi-cluster 4,000-year chronicle -> distinct named eras covering 0..4000 seamlessly
+        synthetic = [
+            {"year": 120, "event_type": "DRAGON_MIGRATION_BURN", "impact_score": 9, "summary": "Wyrms burned the coast."},
+            {"year": 240, "event_type": "ELDER_WYRM_SURGE", "impact_score": 10, "summary": "Elder Wyrm Surge."},
+            {"year": 420, "event_type": "DRAGONBOND_FORGED", "impact_score": 10, "summary": "First Dragonbond forged."},
+            {"year": 1150, "event_type": "ABYSSAL_RIFT_OPENED", "impact_score": 10, "summary": "Abyssal Rift opened."},
+            {"year": 1300, "event_type": "BLOOD_WAR_CLASH", "impact_score": 9, "summary": "Infernal legions clashed."},
+            {"year": 1520, "event_type": "CELESTIAL_HOST_DESCENDED", "impact_score": 10, "summary": "Celestial Host descended."},
+            {"year": 2250, "event_type": "TRADE_ROUTE_ESTABLISHED", "impact_score": 7, "summary": "Duskwood route opened."},
+            {"year": 2400, "event_type": "TRADE_ROUTE_RESTORED", "impact_score": 7, "summary": "Sea lanes restored."},
+            {"year": 2650, "event_type": "ALLIANCE_FORMED", "impact_score": 8, "summary": "Great trade league signed."},
+            {"year": 3300, "event_type": "SPELLPLAGUE_TRIGGERED", "impact_score": 10, "summary": "The Weave shattered."},
+            {"year": 3500, "event_type": "DEAD_MAGIC_ZONE_FORMED", "impact_score": 9, "summary": "Dead Magic Zone formed."},
+        ]
+        ages = extract_dynamic_ages_from_events(synthetic, 4000)
+        self.assertGreaterEqual(len(ages), 4)
+        self.assertEqual(ages[0]["startYear"], 0)
+        self.assertEqual(ages[-1]["endYear"], 4000)
+        themes = {a["theme"] for a in ages}
+        self.assertIn("EMBERS", themes)
+        self.assertIn("BLOOD_WAR", themes)
+        self.assertIn("TRADE", themes)
+        self.assertIn("SPELLPLAGUE", themes)
+        # Verify continuous non-overlapping coverage & unique era names
+        names = [a["name"] for a in ages]
+        self.assertEqual(len(names), len(set(names)))
+        for prev, nxt in zip(ages, ages[1:]):
+            self.assertEqual(prev["endYear"], nxt["startYear"])
+
+        # 2. Full DB + Web JSON export roundtrip + CLI report formatter
+        res = SimulationEngine(SimulationConfig(seed=42, years=1200)).run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "ages_test.db"
+            json_path = Path(td) / "ages_test_web.json"
+            save_simulation(res, db_path, export_jsonl=False)
+            export_web_json(res, json_path)
+
+            db_ages = extract_dynamic_ages(db_path)
+            self.assertGreaterEqual(len(db_ages), 2)
+            self.assertEqual(db_ages[0]["startYear"], 0)
+            self.assertEqual(db_ages[-1]["endYear"], res.years_simulated)
+
+            bundle = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertIn("ages", bundle["metadata"])
+            self.assertGreaterEqual(len(bundle["metadata"]["ages"]), 2)
+
+            report = format_ages_report(db_path)
+            self.assertIn("DYNAMIC AGES OF THE CONTINENT", report)
+
 
 if __name__ == "__main__":
     unittest.main()

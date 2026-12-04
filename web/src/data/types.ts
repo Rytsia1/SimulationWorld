@@ -88,6 +88,18 @@ export interface DeitySummary {
   ascendedFrom: string | null;
 }
 
+export interface HistoricalAge {
+  index: number;
+  roman: string;
+  name: string;
+  theme: string;
+  color: string;
+  startYear: number;
+  endYear: number;
+  eventCount: number;
+  summary: string;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -102,6 +114,7 @@ export interface WorldMetadata {
   deadMagicZones?: DeadMagicZoneSite[];
   artifacts?: ArtifactBiography[];
   pantheon?: DeitySummary[];
+  ages?: HistoricalAge[];
 }
 
 export interface RegionSite {
@@ -264,6 +277,7 @@ export interface SimulationDataset {
   events: HistoryEvent[];
   houses: HouseInfo[];
   majorEvents: HistoryEvent[];
+  ages: HistoricalAge[];
   settlementCoords: Record<number, { x: number; y: number; name: string }>;
 }
 
