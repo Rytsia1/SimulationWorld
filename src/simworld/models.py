@@ -136,6 +136,21 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class ShadowOrder:
+    """Landless covert faction operating behind the scenes via Shadow Cells across mortal cities."""
+
+    id: str
+    name: str
+    short_label: str
+    agenda: str
+    influence: float = 48.0  # 0..100
+    cell_settlement_ids: set[int] = field(default_factory=set)
+    ops_executed: int = 0
+    cells_purged: int = 0
+    last_major_op_year: int = -100
+
+
+@dataclass(slots=True)
 class DeadMagicZone:
     """Localized arcane void scarred onto the 60x60 map by a Spellplague / Forbidden Ritual backlash."""
 
@@ -342,6 +357,7 @@ class SettlementSnapshot:
     subrace_id: str = "human"
     is_lich_ruled: bool = False
     undead_ratio: float = 0.0
+    shadow_cells: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -372,6 +388,8 @@ class World:
     dead_magic_zones: dict[int, DeadMagicZone] = field(default_factory=dict)
     liches_ascended: int = 0
     liches_destroyed: int = 0
+    shadow_orders: dict[str, ShadowOrder] = field(default_factory=dict)
+    zhentarim_mercenaries: dict[int, int] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0

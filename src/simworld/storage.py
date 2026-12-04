@@ -644,6 +644,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "subrace": ss.subrace_id,
                 "isLichRuled": ss.is_lich_ruled,
                 "undeadRatio": ss.undead_ratio,
+                "shadowCells": ss.shadow_cells,
             }
         )
 

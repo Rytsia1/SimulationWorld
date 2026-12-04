@@ -783,6 +783,92 @@ class SimulationTests(unittest.TestCase):
         self.assertLess(s1.undead_ratio, pre_undead)
         self.assertIn("LICH_DESTROYED", [t for t, _, _ in ev_out])
 
+    def test_landless_shadow_orders_cells_ops_and_purges(self) -> None:
+        import random
+        from simworld.knowledge import recompute_settlement_derived_stats
+        from simworld.models import War
+        from simworld.shadow_orders import (
+            _step_black_network_op,
+            _step_cult_of_the_wyrm_op,
+            _step_emerald_enclave_op,
+            get_settlement_shadow_cells,
+            get_zhentarim_mercenary_bonus,
+            harper_rescue_archive_tech,
+            update_shadow_orders,
+        )
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 100
+        self.assertEqual(
+            set(w.shadow_orders.keys()),
+            {"silver_harpers", "black_network", "emerald_enclave", "cult_of_the_wyrm"},
+        )
+        for order in w.shadow_orders.values():
+            self.assertGreaterEqual(len(order.cell_settlement_ids), 1)
+
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        # 1. Silver Harpers rescue endangered manuscript from burning archive
+        harpers = w.shadow_orders["silver_harpers"]
+        harpers.cell_settlement_ids = {1, 2}
+        w.settlements[2].known_techs.discard("gunpowder")
+        rescued: list[str] = []
+        for try_seed in range(30):
+            rescued = harper_rescue_archive_tech(
+                w, w.settlements[1], ["gunpowder"], random.Random(try_seed), emit, recompute_settlement_derived_stats
+            )
+            if rescued:
+                break
+        self.assertEqual(rescued, ["gunpowder"])
+        self.assertIn("gunpowder", w.settlements[2].known_techs)
+        self.assertIn("HARPER_RESCUE", [t for t, _, _ in ev_out])
+        self.assertIn("Silver Harpers", get_settlement_shadow_cells(w, 1))
+
+        # 2. Black Network (Zhentarim) contracts shadow mercenaries during active war
+        zhent = w.shadow_orders["black_network"]
+        w.wars[1] = War(1, 1, 2, 95, "territorial_conquest", active=True)
+        contracted = False
+        for try_seed in range(20):
+            if _step_black_network_op(w, zhent, random.Random(try_seed), emit, recompute_settlement_derived_stats):
+                if any(t == "ZHENTARIM_MERCENARIES" for t, _, _ in ev_out):
+                    contracted = True
+                    break
+        self.assertTrue(contracted)
+        self.assertTrue(get_zhentarim_mercenary_bonus(w, 1) > 0.0 or get_zhentarim_mercenary_bonus(w, 2) > 0.0)
+
+        # 3. Emerald Enclave rescues endangered apex species from brink of extinction
+        enclave = w.shadow_orders["emerald_enclave"]
+        any_zone = next(iter(w.eco_zones.values()))
+        any_sp = next(iter(any_zone.apex_populations.keys()))
+        any_zone.apex_populations[any_sp] = 8.0
+        self.assertTrue(_step_emerald_enclave_op(w, enclave, random.Random(1), emit))
+        self.assertGreater(any_zone.apex_populations[any_sp], 25.0)
+        self.assertIn("ENCLAVE_INTERVENTION", [t for t, _, _ in ev_out])
+
+        # 4. Cult of the Wyrm whispers forbidden lore to ambitious ruler & drains Weave Stability
+        cult = w.shadow_orders["cult_of_the_wyrm"]
+        cult.cell_settlement_ids = {1}
+        r1 = w.characters[w.settlements[1].ruler_id]
+        r1.traits["ambition"] = 0.80
+        pre_weave = w.weave_stability
+        self.assertTrue(_step_cult_of_the_wyrm_op(w, cult, random.Random(1), emit, recompute_settlement_derived_stats))
+        self.assertLess(w.weave_stability, pre_weave)
+        self.assertIn("CULT_WHISPER", [t for t, _, _ in ev_out])
+
+        # 5. High-cunning ruler purges Shadow Cell, and resilient orders rebuild cells
+        r1.traits["cunning"] = 0.98
+        purged = False
+        for try_seed in range(120):
+            cult.cell_settlement_ids.add(1)
+            w.year = 105
+            update_shadow_orders(w, random.Random(try_seed), emit, recompute_settlement_derived_stats)
+            if any(t == "SHADOW_CELL_PURGED" for t, _, _ in ev_out):
+                purged = True
+                break
+        self.assertTrue(purged)
+
 
 if __name__ == "__main__":
     unittest.main()

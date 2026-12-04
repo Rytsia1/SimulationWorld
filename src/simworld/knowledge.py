@@ -358,6 +358,11 @@ def burn_archive_and_check_loss(
             s.id,
         )
 
+    # Silver Harpers covert hook: smuggle endangered scrolls to another cell before extinction check!
+    from simworld.shadow_orders import harper_rescue_archive_tech
+
+    harper_rescue_archive_tech(world, s, lost_here, rng, emit, recompute_settlement_derived_stats)
+
     # Check if any stripped tech is now extinct across ALL living settlements!
     check_global_tech_extinction(world, lost_here, s, cause, emit)
     return lost_here

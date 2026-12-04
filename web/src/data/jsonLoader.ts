@@ -73,6 +73,7 @@ interface RawJsonBundle {
       subrace?: string;
       isLichRuled?: boolean;
       undeadRatio?: number;
+      shadowCells?: string[];
     }>;
   }>;
   events?: Array<{
@@ -261,6 +262,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       subrace: s.subrace,
       isLichRuled: Boolean(s.isLichRuled ?? false),
       undeadRatio: s.undeadRatio ?? 0,
+      shadowCells: Array.isArray(s.shadowCells) ? s.shadowCells : [],
     })),
   }));
 

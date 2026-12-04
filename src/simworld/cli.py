@@ -149,6 +149,11 @@ def main(argv: list[str] | None = None) -> int:
             f"Necropolises: {st.get('necropolises_risen', 0)} | "
             f"Longest Reign: {st.get('longest_lich_reign', 0):,}y"
         )
+        print(
+            f"  Shadow Orders -> Ops: {st.get('shadow_ops', 0)} | Purged Cells: {st.get('shadow_purges', 0)} | "
+            f"Harper Rescues: {st.get('harper_rescues', 0)} | Zhentarim Mercs: {st.get('zhentarim_contracts', 0)} | "
+            f"Enclave Saves: {st.get('enclave_interventions', 0)} | Cult Whispers: {st.get('cult_whispers', 0)}"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:

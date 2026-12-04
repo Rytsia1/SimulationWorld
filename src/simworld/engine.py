@@ -54,6 +54,11 @@ from simworld.races import (
     get_race_spec,
     step_emergent_races_decadal,
 )
+from simworld.shadow_orders import (
+    get_settlement_shadow_cells,
+    initialize_shadow_orders,
+    update_shadow_orders,
+)
 from simworld.warfare import declare_war, step_war_declarations, step_war_resolution
 from simworld.weave import (
     get_weave_settlement_modifiers,
@@ -102,6 +107,7 @@ class SimulationEngine:
         self.rng = random.Random(config.seed)
         self.world = create_initial_world(config.seed, self.rng)
         initialize_eco_zones(self.world, self.rng)
+        initialize_shadow_orders(self.world, self.rng)
         for s in self.world.settlements.values():
             initialize_settlement_faith(self.world, s)
             sync_settlement_eco_defense(self.world, s)
@@ -261,6 +267,12 @@ class SimulationEngine:
                 ),
                 default=0,
             ),
+            "shadow_ops": sum(o.ops_executed for o in self.world.shadow_orders.values()),
+            "shadow_purges": sum(o.cells_purged for o in self.world.shadow_orders.values()),
+            "harper_rescues": sum(1 for e in self.events if e.event_type == "HARPER_RESCUE"),
+            "zhentarim_contracts": sum(1 for e in self.events if e.event_type == "ZHENTARIM_MERCENARIES"),
+            "enclave_interventions": sum(1 for e in self.events if e.event_type == "ENCLAVE_INTERVENTION"),
+            "cult_whispers": sum(1 for e in self.events if e.event_type == "CULT_WHISPER"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -328,6 +340,7 @@ class SimulationEngine:
                     subrace_id=s.subrace_id,
                     is_lich_ruled=bool(s.alive and ruler and ruler.alive and ruler.is_lich),
                     undead_ratio=round(s.undead_ratio, 3) if s.alive else 0.0,
+                    shadow_cells=get_settlement_shadow_cells(self.world, s.id) if s.alive else [],
                 )
             )
 
@@ -409,6 +422,14 @@ class SimulationEngine:
         )
         if self._check_continent_extinction():
             return migration_year
+
+        # Phase 2.10: Landless Shadow Factions (Harpers, Black Network, Emerald Enclave, Cult of the Wyrm)
+        update_shadow_orders(
+            world=self.world,
+            rng=self.rng,
+            emit=self._emit,
+            recompute_stats_fn=recompute_settlement_derived_stats,
+        )
 
         # Phase 3: Faction Diplomacy Matrix, Alliances, Internal House Politics & Multi-Year Warfare
         step_diplomacy_phase(self.world, self.rng, self._emit)

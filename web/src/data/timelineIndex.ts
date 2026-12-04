@@ -81,6 +81,7 @@ export function getInterpolatedSnapshot(
         undeadRatio: Number(
           ((sa.undeadRatio ?? 0) + ((sb.undeadRatio ?? 0) - (sa.undeadRatio ?? 0)) * t).toFixed(3),
         ),
+        shadowCells: t >= 0.5 ? sb.shadowCells : sa.shadowCells,
       });
     } else {
       merged.push(sa);

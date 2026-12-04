@@ -83,6 +83,7 @@ export interface SettlementFrame {
   subrace?: string;
   isLichRuled?: boolean;
   undeadRatio?: number;
+  shadowCells?: string[];
 }
 
 export interface SnapshotFrame {
@@ -165,7 +166,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'SPECIES_EXTINCT' ||
     upper === 'SPELLPLAGUE_TRIGGERED' ||
     upper === 'DEAD_MAGIC_ZONE_FORMED' ||
-    upper === 'NECROPOLIS_RISEN'
+    upper === 'NECROPOLIS_RISEN' ||
+    upper === 'CULT_WHISPER'
   ) {
     return 'CATASTROPHE';
   }
@@ -178,7 +180,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('SECESSION') ||
     upper === 'DEMON_INFIGHTING' ||
     upper === 'HOLY_WAR_DECLARED' ||
-    upper === 'ANTI_LICH_CRUSADE'
+    upper === 'ANTI_LICH_CRUSADE' ||
+    upper === 'ZHENTARIM_MERCENARIES' ||
+    upper === 'ZHENTARIM_SABOTAGE'
   ) {
     return 'WAR';
   }
@@ -202,7 +206,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'FORBIDDEN_RITUAL_SUCCEEDED' ||
     upper === 'SPELLPLAGUE_ENDED' ||
     upper === 'DEAD_MAGIC_ZONE_HEALED' ||
-    upper === 'LICH_DESTROYED'
+    upper === 'LICH_DESTROYED' ||
+    upper === 'HARPER_RESCUE' ||
+    upper === 'ENCLAVE_INTERVENTION'
   ) {
     return 'DISCOVERY';
   }

@@ -28,6 +28,7 @@ from simworld.models import (
     World,
 )
 from simworld.races import get_race_spec
+from simworld.shadow_orders import get_zhentarim_mercenary_bonus
 from simworld.weave import is_in_dead_magic_zone, is_spellplague_active
 from simworld.worldgen import clamp, spawn_character
 
@@ -95,6 +96,11 @@ def _side_military_strength(
     dom_bonus = get_faction_domestication_military_bonus(leader)
     if dom_bonus > 0.0:
         total_strength *= 1.0 + dom_bonus
+
+    # Temporary Black Network (Zhentarim) shadow mercenary contract (+32% strength)
+    zhent_bonus = get_zhentarim_mercenary_bonus(world, leader_id)
+    if zhent_bonus > 0.0:
+        total_strength *= 1.0 + zhent_bonus
 
     # Commander traits modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5

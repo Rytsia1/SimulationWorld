@@ -143,6 +143,28 @@ export function SettlementInspector({
               </span>
             )}
           </div>
+          {settlement.shadowCells && settlement.shadowCells.length > 0 && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Covert Shadow Cells
+              </div>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {settlement.shadowCells.map((cell) => (
+                  <span
+                    key={cell}
+                    className="rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                    style={{
+                      borderColor: theme === 'dark' ? 'rgba(167, 139, 250, 0.45)' : 'rgba(109, 40, 217, 0.40)',
+                      backgroundColor: theme === 'dark' ? 'rgba(139, 92, 246, 0.14)' : 'rgba(139, 92, 246, 0.10)',
+                      color: theme === 'dark' ? '#ddd6fe' : '#5b21b6',
+                    }}
+                  >
+                    {cell}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
