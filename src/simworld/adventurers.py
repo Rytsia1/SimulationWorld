@@ -6,6 +6,7 @@ import math
 import random
 from typing import Callable
 
+from simworld.artifacts import forge_legendary_artifact, try_rediscover_buried_artifact
 from simworld.celestials import liberate_infernal_vassal, purify_tiles_around
 from simworld.diplomacy import get_or_create_relation
 from simworld.dnd_classes import assign_dnd_class, get_class_spec
@@ -327,6 +328,17 @@ def _resolve_party_quest(
                 home.food = min(max(400.0, home.population * 3.0), home.food + 120.0 * tier)
                 recompute_settlement_derived_stats(home)
                 reward_note = f"returning +{relic_gain} ancient relics and supplies to {home.name}"
+                try_rediscover_buried_artifact(
+                    world,
+                    finder_settlement=home,
+                    finder_label=f"adventuring party {party.name}",
+                    finder_race=members[0].race,
+                    rng=rng,
+                    emit=emit,
+                    actor_ids=actor_ids,
+                    min_burial_years=800,
+                    prob=0.015,
+                )
             else:
                 reward_note = "recovering ancient relics"
 
@@ -494,6 +506,31 @@ def _resolve_party_quest(
             home.id if (home and home.alive) else None,
         )
 
+        # Tier 3-4 legendary victories can forge a named Legendary Artifact for the party's home city!
+        if (
+            home
+            and home.alive
+            and tier >= 3
+            and qtype in ("SEAL_ABYSSAL_RIFT", "HUNT_LICH_PHYLACTERY", "RECOVER_LOST_KNOWLEDGE")
+            and rng.random() < 0.22
+        ):
+            top_hero = max(members, key=lambda m: (m.level, m.id))
+            arch_map = {
+                "SEAL_ABYSSAL_RIFT": ("Blade", "Aegis"),
+                "HUNT_LICH_PHYLACTERY": ("Blade", "Relic"),
+                "RECOVER_LOST_KNOWLEDGE": ("Grimoire", "Relic"),
+            }
+            forge_legendary_artifact(
+                world,
+                settlement=home,
+                creator=top_hero,
+                archetype=rng.choice(arch_map[qtype]),
+                origin_deed=f"after {party.name} triumphed in '{party.quest_label}'",
+                rng=rng,
+                emit=emit,
+                is_cursed=False,
+            )
+
         # Check Legendary Retirement (Lv 16+ or 6+ completed quests!)
         if _party_avg_level(members) >= 16.0 or party.quests_completed >= 6:
             _retire_legendary_party(world, party, members, rng, emit)
@@ -553,6 +590,17 @@ def _retire_legendary_party(
         home.relics += 4
         home.fortification = round(min(1.0, home.fortification + 0.22), 3)
         recompute_settlement_derived_stats(home)
+        if rng.random() < 0.18:
+            forge_legendary_artifact(
+                world,
+                settlement=home,
+                creator=leader,
+                archetype=rng.choice(("Blade", "Crown", "Aegis", "Relic")),
+                origin_deed=f"as the crowning heirloom of legendary party {party.name}",
+                rng=rng,
+                emit=emit,
+                is_cursed=False,
+            )
 
         cur_ruler = world.characters.get(home.ruler_id) if home.ruler_id else None
         # Legendary hero (Lv 15+) may claim leadership of a frontier city without a Lich or Chosen ruler

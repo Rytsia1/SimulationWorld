@@ -6,6 +6,7 @@ import random
 from dataclasses import dataclass
 from typing import Callable
 
+from simworld.artifacts import get_settlement_artifact_research_bonus
 from simworld.dnd_classes import get_class_spec
 from simworld.ecology import get_firelichen_research_bonus
 from simworld.models import Biome, Character, DiplomacyStatus, Region, Settlement, World
@@ -86,7 +87,15 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
     if spec.has_trait("forest_defense") and s.biome == Biome.FOREST:
         race_def += 2.5
     biome_base_def = BIOME_PROFILES.get(s.biome, BIOME_PROFILES[Biome.PLAINS]).base_defense
-    raw_def = biome_base_def + s.fortification * 4.5 + tech_def + race_def + s.eco_defense_bonus + s.weave_defense_delta
+    raw_def = (
+        biome_base_def
+        + s.fortification * 4.5
+        + tech_def
+        + race_def
+        + s.eco_defense_bonus
+        + s.weave_defense_delta
+        + s.artifact_defense_bonus
+    )
     s.defense_level = round(max(0.5, min(10.0, raw_def)), 2)
 
 
@@ -177,6 +186,7 @@ def research_settlement_knowledge(
         race_research_mult += 0.45
     race_research_mult += get_firelichen_research_bonus(world, s, chosen_id)
     race_research_mult += get_class_spec(ruler.dnd_class).research_bonus
+    race_research_mult += get_settlement_artifact_research_bonus(world, s.id)
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))

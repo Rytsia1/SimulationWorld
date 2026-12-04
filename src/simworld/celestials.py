@@ -6,6 +6,7 @@ import math
 import random
 from typing import Callable
 
+from simworld.artifacts import forge_legendary_artifact
 from simworld.diplomacy import get_diplomacy_group, get_or_create_relation
 from simworld.dnd_classes import get_class_spec
 from simworld.knowledge import recompute_settlement_derived_stats
@@ -255,6 +256,17 @@ def _try_anoint_chosen(world: World, rng: random.Random, emit: EmitFn) -> Charac
         [hero.id],
         target_s.id,
     )
+    if rng.random() < 0.25:
+        forge_legendary_artifact(
+            world,
+            settlement=target_s,
+            creator=hero,
+            archetype=rng.choice(("Blade", "Aegis")),
+            origin_deed="upon being anointed as a Mortal Chosen",
+            rng=rng,
+            emit=emit,
+            is_cursed=False,
+        )
     return hero
 
 

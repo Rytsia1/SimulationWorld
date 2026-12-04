@@ -6,6 +6,10 @@ import math
 import random
 from typing import Callable
 
+from simworld.artifacts import (
+    get_faction_artifact_military_bonus,
+    loot_artifacts_on_city_sack,
+)
 from simworld.celestials import liberate_infernal_vassal
 from simworld.diplomacy import get_or_create_relation, rel_key
 from simworld.dnd_classes import get_class_spec
@@ -102,6 +106,11 @@ def _side_military_strength(
     zhent_bonus = get_zhentarim_mercenary_bonus(world, leader_id)
     if zhent_bonus > 0.0:
         total_strength *= 1.0 + zhent_bonus
+
+    # Held Legendary Artifacts military bonus
+    art_mil = get_faction_artifact_military_bonus(world, leader_id, vs_fiend_or_undead=False)
+    if art_mil > 0.0:
+        total_strength *= 1.0 + art_mil
 
     # Commander traits & D&D class martial/arcane bonus modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5
@@ -345,13 +354,21 @@ def step_war_resolution(
             _conclude_war(world, war, "territorial exhaustion", emit)
             continue
 
-        # Mortal Chosen receive massive anti-fiend & anti-undead bonus against Infernal vassals and Liches!
+        # Mortal Chosen & radiant Legendary Artifacts receive anti-fiend & anti-undead bonuses!
         fa_lich = is_faction_lich_ruled(world, fa)
         fb_lich = is_faction_lich_ruled(world, fb)
-        if atk_cmd and atk_cmd.alive and atk_cmd.is_chosen and (fb.has_infernal_pact or fb_lich):
-            atk_str *= 1.48
-        if def_cmd and def_cmd.alive and def_cmd.is_chosen and (fa.has_infernal_pact or fa_lich):
-            def_str *= 1.48
+        if fb.has_infernal_pact or fb_lich:
+            if atk_cmd and atk_cmd.alive and atk_cmd.is_chosen:
+                atk_str *= 1.48
+            atk_af = get_faction_artifact_military_bonus(world, fa.id, vs_fiend_or_undead=True) - get_faction_artifact_military_bonus(world, fa.id, vs_fiend_or_undead=False)
+            if atk_af > 0.0:
+                atk_str *= 1.0 + atk_af
+        if fa.has_infernal_pact or fa_lich:
+            if def_cmd and def_cmd.alive and def_cmd.is_chosen:
+                def_str *= 1.48
+            def_af = get_faction_artifact_military_bonus(world, fb.id, vs_fiend_or_undead=True) - get_faction_artifact_military_bonus(world, fb.id, vs_fiend_or_undead=False)
+            if def_af > 0.0:
+                def_str *= 1.0 + def_af
 
         war.battles_fought += 1
         # Determine who holds the initiative this campaign year
@@ -479,6 +496,9 @@ def step_war_resolution(
                     emit,
                     [win_cmd.id],
                 )
+
+            # Loot any Legendary Artifacts stored in the sacked city's vault!
+            loot_artifacts_on_city_sack(world, target_city, winner_faction, lead_win_town, win_cmd, emit)
 
             # Archive destruction & global tech regression check!
             burn_archive_and_check_loss(

@@ -84,6 +84,7 @@ export function getInterpolatedSnapshot(
         shadowCells: t >= 0.5 ? sb.shadowCells : sa.shadowCells,
         rulerClass: t >= 0.5 ? sb.rulerClass : sa.rulerClass,
         rulerLevel: t >= 0.5 ? sb.rulerLevel : sa.rulerLevel,
+        artifacts: t >= 0.5 ? sb.artifacts : sa.artifacts,
       });
     } else {
       merged.push(sa);

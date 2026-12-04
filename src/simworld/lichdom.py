@@ -6,6 +6,7 @@ import math
 import random
 from typing import Callable
 
+from simworld.artifacts import forge_legendary_artifact
 from simworld.diplomacy import get_diplomacy_group, get_or_create_relation
 from simworld.models import Character, DiplomacyStatus, Faction, Settlement, World
 from simworld.races import get_race_spec
@@ -113,6 +114,17 @@ def try_lichdom_ritual(
         [ruler.id],
         s.id,
     )
+    if rng.random() < 0.24:
+        forge_legendary_artifact(
+            world,
+            settlement=s,
+            creator=ruler,
+            archetype=rng.choice(("Blade", "Crown", "Grimoire")),
+            origin_deed="in the dark fire of Lichdom ascension",
+            rng=rng,
+            emit=emit,
+            is_cursed=True,
+        )
     return True
 
 

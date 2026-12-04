@@ -8,6 +8,7 @@ import random
 from pathlib import Path
 from typing import Callable
 
+from simworld.artifacts import get_faction_artifact_diplomacy_bonus
 from simworld.dnd_classes import get_class_spec
 from simworld.models import (
     Biome,
@@ -412,6 +413,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
     fac_grudge_rate: dict[int, float] = {}
     fac_traits: dict[int, tuple[float, float, float]] = {}
     fac_cls_diplo: dict[int, float] = {}
+    fac_art_diplo: dict[int, float] = {}
     fac_flags: dict[int, tuple[bool, bool, bool]] = {}  # (diplomacy_mastery, metallic_diplomacy, isolationist)
     fac_centroids: dict[int, tuple[float, float] | None] = {}
 
@@ -442,6 +444,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
         else:
             fac_traits[fid] = (0.5, 0.5, 0.5)
             fac_cls_diplo[fid] = 0.0
+        fac_art_diplo[fid] = get_faction_artifact_diplomacy_bonus(world, fid)
 
     friction_dist = world.map_width * 0.36
     friction_dist_shared = friction_dist * 1.25
@@ -542,7 +545,12 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             if has_iso:
                 drift -= 0.70
 
-            drift += 1.35 * (avg_emp - 0.45) - 1.45 * (max_amb - 0.50) + 0.5 * (fac_cls_diplo[fa_id] + fac_cls_diplo[fb_id])
+            drift += (
+                1.35 * (avg_emp - 0.45)
+                - 1.45 * (max_amb - 0.50)
+                + 0.5 * (fac_cls_diplo[fa_id] + fac_cls_diplo[fb_id])
+                + 0.5 * (fac_art_diplo[fa_id] + fac_art_diplo[fb_id])
+            )
 
             # 3. Grudge Decay (+2.0/yr for Human/Half-Orc; +0.2/yr for Elf/Dwarf)
             mediator = mediated_pairs.get(key)

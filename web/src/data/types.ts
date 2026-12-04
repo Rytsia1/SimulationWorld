@@ -40,6 +40,39 @@ export interface DeadMagicZoneSite {
   originName: string;
 }
 
+export interface ArtifactHistoryEntry {
+  year: number;
+  event: string;
+  race: string;
+  detail: string;
+}
+
+export interface ArtifactBiography {
+  id: number;
+  name: string;
+  archetype: string;
+  isCursed: boolean;
+  originYear: number;
+  creatorName: string;
+  creatorRace: string;
+  originDeed: string;
+  status: string;
+  bonusSummary: string;
+  timesLooted: number;
+  timesBuried: number;
+  timesRediscovered: number;
+  longestBurialYears: number;
+  history: ArtifactHistoryEntry[];
+}
+
+export interface ArtifactBadge {
+  id: number;
+  name: string;
+  archetype: string;
+  isCursed: boolean;
+  bonusSummary: string;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -52,6 +85,7 @@ export interface WorldMetadata {
   biomeGrid?: BiomeGridData | null;
   rifts?: RiftSite[];
   deadMagicZones?: DeadMagicZoneSite[];
+  artifacts?: ArtifactBiography[];
 }
 
 export interface RegionSite {
@@ -119,6 +153,7 @@ export interface SettlementFrame {
   shadowCells?: string[];
   rulerClass?: string;
   rulerLevel?: number;
+  artifacts?: ArtifactBadge[];
 }
 
 export interface SnapshotFrame {
@@ -207,7 +242,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'CULT_WHISPER' ||
     upper === 'PARTY_TPK' ||
     upper === 'QUEST_ESCALATED' ||
-    upper === 'QUEST_EXPIRED'
+    upper === 'QUEST_EXPIRED' ||
+    upper === 'ARTIFACT_BURIED'
   ) {
     return 'CATASTROPHE';
   }
@@ -222,12 +258,15 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'HOLY_WAR_DECLARED' ||
     upper === 'ANTI_LICH_CRUSADE' ||
     upper === 'ZHENTARIM_MERCENARIES' ||
-    upper === 'ZHENTARIM_SABOTAGE'
+    upper === 'ZHENTARIM_SABOTAGE' ||
+    upper === 'ARTIFACT_LOOTED'
   ) {
     return 'WAR';
   }
   if (
     upper === 'DRAGONBOND_FORGED' ||
+    upper === 'ARTIFACT_FORGED' ||
+    upper === 'ARTIFACT_REDISCOVERED' ||
     upper.includes('BREAKTHROUGH') ||
     upper.includes('RELIC') ||
     upper.includes('FOUNDED') ||

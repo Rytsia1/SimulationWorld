@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 from typing import Callable
 
+from simworld.artifacts import forge_legendary_artifact
 from simworld.knowledge import (
     APEX_ARCANE_TECH_IDS,
     burn_archive_and_check_loss,
@@ -284,6 +285,18 @@ def attempt_forbidden_ritual(
             destroy_settlement_fn=destroy_settlement_fn,
         )
         return "SPELLPLAGUE"
+
+    if rng.random() < 0.30:
+        forge_legendary_artifact(
+            world,
+            settlement=s,
+            creator=ruler,
+            archetype=rng.choice(("Grimoire", "Crown")),
+            origin_deed="during a Forbidden Ascension Ritual",
+            rng=rng,
+            emit=emit,
+            is_cursed=(rng.random() < 0.50),
+        )
 
     return "SUCCEEDED"
 

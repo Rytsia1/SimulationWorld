@@ -138,6 +138,38 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class LegendaryArtifact:
+    """One-of-a-kind mythic artifact with a full multi-millennium Object Biography."""
+
+    id: int
+    name: str
+    archetype: str  # Blade, Crown, Grimoire, Aegis, Relic
+    is_cursed: bool
+    origin_year: int
+    creator_name: str
+    creator_race: str
+    origin_deed: str
+    status: str = "HELD"  # HELD or BURIED
+    holder_settlement_id: int | None = None
+    holder_character_id: int | None = None
+    buried_region_id: int | None = None
+    buried_x: float = 0.0
+    buried_y: float = 0.0
+    buried_year: int | None = None
+    bonus_summary: str = ""
+    military_bonus: float = 0.0
+    research_bonus: float = 0.0
+    diplomacy_bonus: float = 0.0
+    defense_bonus: float = 0.0
+    anti_fiend_bonus: float = 0.0
+    times_looted: int = 0
+    times_buried: int = 0
+    times_rediscovered: int = 0
+    longest_burial_years: int = 0
+    history: list[dict[str, object]] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class Quest:
     """World-condition-driven contract posted to the global Quest Board for Adventuring Parties."""
 
@@ -336,6 +368,7 @@ class Settlement:
     has_archive: bool = False
     archive_level: int = 0  # 0=None, 1=Scribal Hall, 2=Great Library, 3=Grand Citadel Archive
     eco_defense_bonus: float = 0.0
+    artifact_defense_bonus: float = 0.0
     last_spore_outbreak_year: int = -100
     faith_level: float = 40.0
     zealotry: float = 0.0
@@ -410,6 +443,7 @@ class SettlementSnapshot:
     shadow_cells: list[str] = field(default_factory=list)
     ruler_class: str = "Fighter"
     ruler_level: int = 3
+    artifacts: list[dict[str, object]] = field(default_factory=list)
 
 
 @dataclass
@@ -444,6 +478,7 @@ class World:
     zhentarim_mercenaries: dict[int, int] = field(default_factory=dict)
     adventuring_parties: dict[int, AdventuringParty] = field(default_factory=dict)
     quests: dict[int, Quest] = field(default_factory=dict)
+    artifacts: dict[int, LegendaryArtifact] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -473,6 +508,7 @@ class World:
     next_dmz_id: int = 1
     next_party_id: int = 1
     next_quest_id: int = 1
+    next_artifact_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -552,3 +588,8 @@ class World:
         qid = self.next_quest_id
         self.next_quest_id += 1
         return qid
+
+    def allocate_artifact_id(self) -> int:
+        aid = self.next_artifact_id
+        self.next_artifact_id += 1
+        return aid

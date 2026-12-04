@@ -4,6 +4,8 @@ import {
   mapRawEventTypeToCategory,
   type ActivePartyFrame,
   type ActiveQuestFrame,
+  type ArtifactBadge,
+  type ArtifactBiography,
   type BiomeGridData,
   type DeadMagicZoneSite,
   type HistoryEvent,
@@ -27,6 +29,7 @@ interface RawJsonBundle {
     biomeGrid?: BiomeGridData | null;
     rifts?: RiftSite[];
     deadMagicZones?: DeadMagicZoneSite[];
+    artifacts?: ArtifactBiography[];
   };
   regions?: Array<{
     id: number;
@@ -80,6 +83,7 @@ interface RawJsonBundle {
       shadowCells?: string[];
       rulerClass?: string;
       rulerLevel?: number;
+      artifacts?: ArtifactBadge[];
     }>;
   }>;
   events?: Array<{
@@ -273,6 +277,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       shadowCells: Array.isArray(s.shadowCells) ? s.shadowCells : [],
       rulerClass: s.rulerClass,
       rulerLevel: s.rulerLevel,
+      artifacts: Array.isArray(s.artifacts) ? s.artifacts : [],
     })),
   }));
 
@@ -312,6 +317,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       biomeGrid: meta.biomeGrid ?? null,
       rifts: meta.rifts ?? [],
       deadMagicZones: meta.deadMagicZones ?? [],
+      artifacts: meta.artifacts ?? [],
     },
     regions,
     snapshots,

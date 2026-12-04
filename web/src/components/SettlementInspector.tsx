@@ -1,10 +1,17 @@
-import { useMemo } from 'react';
-import { getCategoryColor, type HistoryEvent, type SettlementFrame, type ThemeMode } from '../data/types';
+import { useMemo, useState } from 'react';
+import {
+  getCategoryColor,
+  type ArtifactBiography,
+  type HistoryEvent,
+  type SettlementFrame,
+  type ThemeMode,
+} from '../data/types';
 import { CloseIcon } from './Icons';
 
 interface SettlementInspectorProps {
   settlement: SettlementFrame;
   events: HistoryEvent[];
+  artifacts?: ArtifactBiography[];
   currentYear: number;
   theme: ThemeMode;
   selectedHouse: string | null;
@@ -16,6 +23,7 @@ interface SettlementInspectorProps {
 export function SettlementInspector({
   settlement,
   events,
+  artifacts = [],
   currentYear,
   theme,
   selectedHouse,
@@ -23,6 +31,15 @@ export function SettlementInspector({
   onJumpYear,
   onClose,
 }: SettlementInspectorProps) {
+  const [expandedArtifactId, setExpandedArtifactId] = useState<number | null>(null);
+
+  const artifactById = useMemo(() => {
+    const map = new Map<number, ArtifactBiography>();
+    for (const a of artifacts) {
+      map.set(a.id, a);
+    }
+    return map;
+  }, [artifacts]);
   const settlementEvents = useMemo(() => {
     return events
       .filter((e) => e.settlementId === settlement.id && e.year <= currentYear)
@@ -167,6 +184,84 @@ export function SettlementInspector({
                     {cell}
                   </span>
                 ))}
+              </div>
+            </div>
+          )}
+          {settlement.artifacts && settlement.artifacts.length > 0 && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Vaulted Legendary Artifacts
+              </div>
+              <div className="mt-1 space-y-1.5">
+                {settlement.artifacts.map((art) => {
+                  const bio = artifactById.get(art.id);
+                  const isOpen = expandedArtifactId === art.id;
+                  const visibleHistory = bio
+                    ? bio.history.filter((h) => h.year <= currentYear)
+                    : [];
+                  return (
+                    <div
+                      key={art.id}
+                      className="rounded border px-2 py-1.5"
+                      style={{
+                        borderColor: art.isCursed
+                          ? theme === 'dark' ? 'rgba(244, 63, 94, 0.45)' : 'rgba(190, 18, 60, 0.40)'
+                          : theme === 'dark' ? 'rgba(251, 191, 36, 0.45)' : 'rgba(180, 83, 9, 0.40)',
+                        backgroundColor: art.isCursed
+                          ? theme === 'dark' ? 'rgba(225, 29, 72, 0.12)' : 'rgba(225, 29, 72, 0.08)'
+                          : theme === 'dark' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.08)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setExpandedArtifactId(isOpen ? null : art.id)}
+                        className="flex w-full items-center justify-between gap-1 text-left"
+                      >
+                        <span
+                          className="text-[11px] font-bold"
+                          style={{
+                            color: art.isCursed
+                              ? theme === 'dark' ? '#fda4af' : '#9f1239'
+                              : theme === 'dark' ? '#fde68a' : '#92400e',
+                          }}
+                        >
+                          {art.name} ({art.archetype}{art.isCursed ? ' · Cursed' : ''})
+                        </span>
+                        <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                          {isOpen ? 'Hide' : 'Biography'}
+                        </span>
+                      </button>
+                      <div className="mt-0.5 text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                        {art.bonusSummary}
+                      </div>
+                      {isOpen && bio && (
+                        <div
+                          className="mt-1.5 space-y-1 border-t pt-1.5 text-[10px]"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <div style={{ color: 'var(--text-secondary)' }}>
+                            Forged Yr {bio.originYear.toLocaleString()} by {bio.creatorName} ({bio.creatorRace})
+                            {bio.longestBurialYears > 0 ? ` · Longest Burial: ${bio.longestBurialYears.toLocaleString()}y` : ''}
+                          </div>
+                          {visibleHistory.map((h, idx) => (
+                            <button
+                              key={`${art.id}-${h.year}-${idx}`}
+                              type="button"
+                              onClick={() => onJumpYear(h.year)}
+                              className="block w-full rounded px-1 py-0.5 text-left hover:bg-black/15"
+                            >
+                              <span className="font-bold tabular-nums">Y{h.year}</span>{' '}
+                              <span className="uppercase" style={{ color: 'var(--accent-gold)' }}>
+                                [{h.event}]
+                              </span>{' '}
+                              <span style={{ color: 'var(--text-secondary)' }}>{h.detail}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

@@ -117,6 +117,26 @@ CREATE TABLE IF NOT EXISTS infernal_pacts (
     active INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS artifacts (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    archetype TEXT NOT NULL,
+    is_cursed INTEGER NOT NULL,
+    origin_year INTEGER NOT NULL,
+    creator_name TEXT NOT NULL,
+    creator_race TEXT NOT NULL,
+    origin_deed TEXT NOT NULL,
+    status TEXT NOT NULL,
+    holder_settlement_id INTEGER,
+    buried_year INTEGER,
+    bonus_summary TEXT NOT NULL,
+    times_looted INTEGER NOT NULL,
+    times_buried INTEGER NOT NULL,
+    times_rediscovered INTEGER NOT NULL,
+    longest_burial_years INTEGER NOT NULL,
+    history_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -404,6 +424,38 @@ def save_simulation(
 
             conn.executemany(
                 """
+                INSERT INTO artifacts (
+                    id, name, archetype, is_cursed, origin_year, creator_name, creator_race,
+                    origin_deed, status, holder_settlement_id, buried_year, bonus_summary,
+                    times_looted, times_buried, times_rediscovered, longest_burial_years, history_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        a.id,
+                        a.name,
+                        a.archetype,
+                        int(a.is_cursed),
+                        a.origin_year,
+                        a.creator_name,
+                        a.creator_race,
+                        a.origin_deed,
+                        a.status,
+                        a.holder_settlement_id,
+                        a.buried_year,
+                        a.bonus_summary,
+                        a.times_looted,
+                        a.times_buried,
+                        a.times_rediscovered,
+                        a.longest_burial_years,
+                        json.dumps(a.history),
+                    )
+                    for a in sorted(world.artifacts.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
                 INSERT INTO characters (
                     id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
@@ -615,6 +667,30 @@ def load_map_data(db_path: str | Path) -> tuple[list[dict[str, Any]], list[dict[
         conn.close()
 
 
+def load_artifacts(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load all Legendary Artifacts and their chronological Object Biographies from a simulation DB."""
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT a.*, s.name AS holder_settlement_name
+            FROM artifacts a
+            LEFT JOIN settlements s ON s.id = a.holder_settlement_id
+            ORDER BY a.origin_year ASC, a.id ASC
+            """
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["is_cursed"] = bool(d["is_cursed"])
+            d["history"] = json.loads(d.pop("history_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     out = Path(json_path)
@@ -647,6 +723,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "shadowCells": ss.shadow_cells,
                 "rulerClass": ss.ruler_class,
                 "rulerLevel": ss.ruler_level,
+                "artifacts": ss.artifacts,
             }
         )
 
@@ -681,6 +758,26 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     "originName": d.origin_name,
                 }
                 for d in world.dead_magic_zones.values()
+            ],
+            "artifacts": [
+                {
+                    "id": a.id,
+                    "name": a.name,
+                    "archetype": a.archetype,
+                    "isCursed": a.is_cursed,
+                    "originYear": a.origin_year,
+                    "creatorName": a.creator_name,
+                    "creatorRace": a.creator_race,
+                    "originDeed": a.origin_deed,
+                    "status": a.status,
+                    "bonusSummary": a.bonus_summary,
+                    "timesLooted": a.times_looted,
+                    "timesBuried": a.times_buried,
+                    "timesRediscovered": a.times_rediscovered,
+                    "longestBurialYears": a.longest_burial_years,
+                    "history": a.history,
+                }
+                for a in sorted(world.artifacts.values(), key=lambda x: x.id)
             ],
             "stats": result.stats,
         },

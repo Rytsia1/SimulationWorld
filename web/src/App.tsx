@@ -422,6 +422,7 @@ export function App() {
               <SettlementInspector
                 settlement={selectedSettlement}
                 events={dataset.events}
+                artifacts={dataset.metadata.artifacts}
                 currentYear={currentYear}
                 theme={theme}
                 selectedHouse={selectedHouse}

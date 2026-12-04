@@ -9,6 +9,14 @@ from dataclasses import dataclass, field
 
 from simworld.adventurers import serialize_active_parties, update_adventuring_parties
 from simworld.ai import choose_ruler_action
+from simworld.artifacts import (
+    bury_artifacts_on_city_razed,
+    forge_legendary_artifact,
+    serialize_settlement_artifacts,
+    step_artifacts_decadal,
+    transfer_artifacts_on_succession,
+    try_rediscover_buried_artifact,
+)
 from simworld.celestials import initialize_settlement_faith, update_divine_balance
 from simworld.diplomacy import (
     apply_common_threat_boost,
@@ -283,6 +291,20 @@ class SimulationEngine:
             "quests_posted": len(self.world.quests),
             "quests_escalated": sum(1 for e in self.events if e.event_type == "QUEST_ESCALATED"),
             "quests_expired": sum(1 for q in self.world.quests.values() if q.status == "EXPIRED"),
+            "artifacts_forged": len(self.world.artifacts),
+            "artifacts_looted": sum(a.times_looted for a in self.world.artifacts.values()),
+            "artifacts_buried": sum(a.times_buried for a in self.world.artifacts.values()),
+            "artifacts_rediscovered": sum(a.times_rediscovered for a in self.world.artifacts.values()),
+            "longest_artifact_burial": max(
+                (
+                    max(
+                        a.longest_burial_years,
+                        (self.world.year - a.buried_year) if (a.status == "BURIED" and a.buried_year is not None) else 0,
+                    )
+                    for a in self.world.artifacts.values()
+                ),
+                default=0,
+            ),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -355,6 +377,7 @@ class SimulationEngine:
                     shadow_cells=get_settlement_shadow_cells(self.world, s.id) if s.alive else [],
                     ruler_class=ruler.dnd_class if ruler else "Fighter",
                     ruler_level=ruler.level if ruler else 1,
+                    artifacts=serialize_settlement_artifacts(self.world, s.id) if s.alive else [],
                 )
             )
 
@@ -477,7 +500,7 @@ class SimulationEngine:
         # Phase 5: Aging, death, succession, lineage & faction tier sync
         self._phase_aging_and_succession()
 
-        # Phase 6 (Decadal): Check Emergent Hybrid Races (Half-Elf & Half-Orc) every 10 years
+        # Phase 6 (Decadal): Check Emergent Hybrid Races (Half-Elf & Half-Orc) & buried Legendary Artifacts every 10 years
         if self.world.year % 10 == 0:
             step_emergent_races_decadal(
                 world=self.world,
@@ -489,6 +512,7 @@ class SimulationEngine:
                 get_rel_fn=get_or_create_relation,
                 max_active_settlements=self.config.max_active_settlements,
             )
+            step_artifacts_decadal(self.world, self.rng, self._emit)
 
         sync_factions_and_tiers(self.world, self._emit)
         self._check_continent_extinction()
@@ -1255,9 +1279,33 @@ class SimulationEngine:
                 ),
             )
             excavate_lost_tech_from_region(self.world, colony, founder, target, self.rng, self._emit)
+            try_rediscover_buried_artifact(
+                self.world,
+                finder_settlement=colony,
+                finder_label=f"settlers led by {founder.name}",
+                finder_race=colony.race,
+                rng=self.rng,
+                emit=self._emit,
+                region_id=target.id,
+                actor_ids=[founder.id],
+                min_burial_years=600,
+                prob=0.08,
+            )
         else:
             excavated = excavate_lost_tech_from_region(self.world, s, ruler, target, self.rng, self._emit)
-            if not excavated:
+            found_art = try_rediscover_buried_artifact(
+                self.world,
+                finder_settlement=s,
+                finder_label=f"expedition of {ruler.name}",
+                finder_race=ruler.race,
+                rng=self.rng,
+                emit=self._emit,
+                region_id=target.id,
+                actor_ids=[ruler.id],
+                min_burial_years=600,
+                prob=0.08,
+            )
+            if not excavated and found_art is None:
                 s.relics += 1
                 recompute_settlement_derived_stats(s)
                 self._emit(
@@ -1309,6 +1357,17 @@ class SimulationEngine:
                     f"near {s.name} and forged a bloodline Dragonbond! House {ruler.house} now commands the flame."
                 ),
             )
+            if self.rng.random() < 0.28:
+                forge_legendary_artifact(
+                    self.world,
+                    settlement=s,
+                    creator=ruler,
+                    archetype=self.rng.choice(("Crown", "Relic")),
+                    origin_deed="upon forging a bloodline Dragonbond",
+                    rng=self.rng,
+                    emit=self._emit,
+                    is_cursed=False,
+                )
         else:
             # High risk of death on failed taming
             casualties = max(8, int(s.population * 0.07))
@@ -1513,6 +1572,7 @@ class SimulationEngine:
             heir.role = "RULER"
             heir.settlement_id = s.id
             s.ruler_id = heir.id
+            transfer_artifacts_on_succession(self.world, s, old_ruler, heir)
             if heir.chosen_generations > 0:
                 s.chosen_bloodline_gens = max(s.chosen_bloodline_gens, heir.chosen_generations)
             is_bonded = heir.house in self.world.dragonbond_houses
@@ -1545,6 +1605,7 @@ class SimulationEngine:
         new_house = new_ruler.house
         self._register_character(new_ruler)
         s.ruler_id = new_ruler.id
+        transfer_artifacts_on_succession(self.world, s, old_ruler, new_ruler)
 
         self._emit(
             event_type="NEW_DYNASTY_RISEN",
@@ -1628,6 +1689,7 @@ class SimulationEngine:
             settlement_id=s.id,
             summary=f"{s.name} ({s.biome.value}) fell to {cause} and was reduced to ruins.",
         )
+        bury_artifacts_on_city_razed(self.world, s, cause, self._emit)
         check_global_tech_extinction(self.world, remaining_techs, s, cause, self._emit)
 
     def _check_continent_extinction(self) -> bool:

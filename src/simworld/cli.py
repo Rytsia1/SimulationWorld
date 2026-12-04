@@ -9,7 +9,7 @@ from pathlib import Path
 
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.extractor import format_chronicle, list_notable_houses, run_batch_test, trace_lineage
-from simworld.storage import export_web_json, save_simulation
+from simworld.storage import export_web_json, load_artifacts, save_simulation
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -79,6 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_batch.add_argument("--start-seed", type=int, default=1, help="Starting seed value (default: 1)")
     p_batch.add_argument("--years", type=int, default=10_000, help="Years per seed (default: 10000)")
     p_batch.add_argument("--save-json", type=str, default=None, help="Optional path to save raw batch JSON")
+
+    # 5. artifacts
+    p_art = sub.add_parser("artifacts", help="Inspect Legendary Artifacts and their chronological Object Biographies.")
+    p_art.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_art.add_argument("--limit", type=int, default=20, help="Max artifacts to print (default: 20; 0=all)")
 
     return parser
 
@@ -159,6 +164,11 @@ def main(argv: list[str] | None = None) -> int:
             f"{st.get('quests_posted', 0)}/{st.get('quests_completed', 0)}/{st.get('quests_escalated', 0)} | "
             f"TPKs: {st.get('party_tpks', 0)} | Legends Retired: {st.get('heroes_retired', 0)}"
         )
+        print(
+            f"  Artifacts -> Forged: {st.get('artifacts_forged', 0)} | Looted: {st.get('artifacts_looted', 0)} | "
+            f"Buried/Rediscovered: {st.get('artifacts_buried', 0)}/{st.get('artifacts_rediscovered', 0)} | "
+            f"Longest Burial: {st.get('longest_artifact_burial', 0):,}y"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:
@@ -225,6 +235,27 @@ def main(argv: list[str] | None = None) -> int:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(json.dumps(rows, indent=2), encoding="utf-8")
             print(f"Saved batch stats JSON to {p}")
+        return 0
+
+    if args.command == "artifacts":
+        arts = load_artifacts(args.db)
+        if not arts:
+            print("No Legendary Artifacts recorded in this simulation.")
+            return 0
+        shown = arts if args.limit == 0 else arts[: args.limit]
+        print(f"=== LEGENDARY ARTIFACTS ({len(shown)}/{len(arts)}) ===")
+        for a in shown:
+            cursed = " [CURSED]" if a["is_cursed"] else ""
+            holder = a["holder_settlement_name"] if a["status"] == "HELD" and a["holder_settlement_name"] else a["status"]
+            burial_note = f" | Longest Burial: {a['longest_burial_years']:,}y" if a["longest_burial_years"] > 0 else ""
+            print(
+                f"\n#{a['id']} {a['name']} ({a['archetype']}{cursed}) — {a['bonus_summary']}\n"
+                f"   Origin: Year {a['origin_year']:,} by {a['creator_name']} ({a['creator_race']}) | "
+                f"Status: {holder} | Looted: {a['times_looted']}x | Buried: {a['times_buried']}x | "
+                f"Rediscovered: {a['times_rediscovered']}x{burial_note}"
+            )
+            for entry in a["history"]:
+                print(f"     Y{int(entry['year']):>5} [{entry['event']:<12}] {entry['detail']}")
         return 0
 
     return 1

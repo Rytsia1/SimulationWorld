@@ -1017,6 +1017,110 @@ class SimulationTests(unittest.TestCase):
         generate_world_quests(w, random.Random(9), emit, force=True)
         self.assertEqual(claimed.status, "EXPIRED")
 
+    def test_legendary_artifacts_forging_looting_millennia_burial_and_biography(self) -> None:
+        import random
+        import tempfile
+        from pathlib import Path
+        from simworld.artifacts import (
+            bury_artifacts_on_city_razed,
+            forge_legendary_artifact,
+            get_faction_artifact_diplomacy_bonus,
+            get_faction_artifact_military_bonus,
+            get_settlement_artifact_defense_bonus,
+            get_settlement_artifact_research_bonus,
+            loot_artifacts_on_city_sack,
+            transfer_artifacts_on_succession,
+            try_rediscover_buried_artifact,
+        )
+        from simworld.storage import load_artifacts, save_simulation
+        from simworld.worldgen import spawn_character
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 150
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        towns = w.living_settlements()
+        s_origin = towns[0]
+        s_conqueror = next(s for s in towns if s.faction_id != s_origin.faction_id)
+        s_finder = next(s for s in towns if s.race != s_origin.race and s.id not in (s_origin.id, s_conqueror.id))
+        ruler = w.characters[s_origin.ruler_id]
+        assert ruler is not None
+
+        # 1. Forge Heroic Blade + Cursed Grimoire & verify mechanical bonuses
+        blade = forge_legendary_artifact(
+            w, s_origin, ruler, "Blade", "upon slaying a demon lord", random.Random(1), emit, is_cursed=False
+        )
+        tome = forge_legendary_artifact(
+            w, s_origin, ruler, "Grimoire", "during a Forbidden Ritual", random.Random(2), emit, is_cursed=True
+        )
+        assert blade is not None and tome is not None
+        self.assertFalse(blade.is_cursed)
+        self.assertTrue(tome.is_cursed)
+        self.assertGreater(get_faction_artifact_military_bonus(w, s_origin.faction_id, vs_fiend_or_undead=True), 0.40)
+        self.assertGreater(get_settlement_artifact_research_bonus(w, s_origin.id), 0.35)
+        self.assertLess(get_faction_artifact_diplomacy_bonus(w, s_origin.faction_id), 0.0)
+
+        # 2. Dynastic succession transfer
+        w.year = 210
+        heir = spawn_character(w, house="NewHouse", subrace_id=s_origin.subrace_id, age=24, parent_id=None, settlement_id=s_origin.id, role="RULER", rng=random.Random(3))
+        transfer_artifacts_on_succession(w, s_origin, ruler, heir)
+        self.assertEqual(blade.holder_character_id, heir.id)
+        self.assertEqual(blade.history[-1]["event"], "INHERITED")
+
+        # 3. Looting on city sack
+        w.year = 320
+        win_fac = w.factions[s_conqueror.faction_id]
+        win_cmd = w.characters.get(s_conqueror.ruler_id) if s_conqueror.ruler_id else None
+        looted = loot_artifacts_on_city_sack(w, s_origin, win_fac, s_conqueror, win_cmd, emit)
+        self.assertEqual(len(looted), 2)
+        self.assertEqual(blade.holder_settlement_id, s_conqueror.id)
+        self.assertEqual(blade.times_looted, 1)
+        self.assertEqual(get_settlement_artifact_defense_bonus(w, s_origin.id), 0.0)
+
+        # 4. Burial beneath ruins on city destruction
+        w.year = 500
+        buried = bury_artifacts_on_city_razed(w, s_conqueror, "the Great Dragon Migration", emit)
+        self.assertEqual(len(buried), 2)
+        self.assertEqual(blade.status, "BURIED")
+        self.assertEqual(blade.buried_year, 500)
+
+        # 5. Cross-race rediscovery 3,000 years later!
+        w.year = 3500
+        found = try_rediscover_buried_artifact(
+            w,
+            finder_settlement=s_finder,
+            finder_label=f"explorers of {s_finder.name}",
+            finder_race=s_finder.race,
+            rng=random.Random(4),
+            emit=emit,
+            min_burial_years=250,
+            prob=1.0,
+        )
+        self.assertIsNotNone(found)
+        assert found is not None
+        self.assertEqual(found.id, blade.id)
+        self.assertEqual(found.status, "HELD")
+        self.assertEqual(found.holder_settlement_id, s_finder.id)
+        self.assertEqual(found.longest_burial_years, 3000)
+        events_seq = [h["event"] for h in found.history]
+        self.assertEqual(events_seq, ["FORGED", "INHERITED", "LOOTED", "BURIED", "REDISCOVERED"])
+        self.assertIn(s_finder.race, found.history[-1]["detail"])
+
+        # 6. SQLite persistence & load_artifacts roundtrip
+        res = eng.run()
+        # Attach our crafted artifact into result.world and persist
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "art_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_artifacts(db_path)
+            self.assertGreaterEqual(len(loaded), 2)
+            loaded_blade = next(a for a in loaded if a["id"] == blade.id)
+            self.assertEqual(loaded_blade["name"], blade.name)
+            self.assertEqual(loaded_blade["longest_burial_years"], 3000)
+            self.assertEqual(len(loaded_blade["history"]), 5)
+
 
 if __name__ == "__main__":
     unittest.main()
