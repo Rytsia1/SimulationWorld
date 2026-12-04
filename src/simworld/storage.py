@@ -257,6 +257,32 @@ CREATE TABLE IF NOT EXISTS guilds (
     active INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS noble_houses (
+    name TEXT PRIMARY KEY,
+    race TEXT NOT NULL,
+    founded_year INTEGER NOT NULL,
+    extinct_year INTEGER,
+    prestige REAL NOT NULL,
+    married_houses_json TEXT NOT NULL,
+    rival_houses_json TEXT NOT NULL,
+    marriages_count INTEGER NOT NULL,
+    assassinations_plotted INTEGER NOT NULL,
+    claims_pressed INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inheritance_claims (
+    id INTEGER PRIMARY KEY,
+    claimant_house TEXT NOT NULL,
+    target_settlement_id INTEGER NOT NULL,
+    target_faction_id INTEGER NOT NULL,
+    origin_year INTEGER NOT NULL,
+    expires_year INTEGER NOT NULL,
+    strength TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    pressed INTEGER NOT NULL,
+    active INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -770,6 +796,55 @@ def save_simulation(
 
             conn.executemany(
                 """
+                INSERT INTO noble_houses (
+                    name, race, founded_year, extinct_year, prestige,
+                    married_houses_json, rival_houses_json, marriages_count,
+                    assassinations_plotted, claims_pressed
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        nh.name,
+                        nh.race,
+                        nh.founded_year,
+                        nh.extinct_year,
+                        round(nh.prestige, 1),
+                        json.dumps(sorted(nh.married_houses)),
+                        json.dumps(sorted(nh.rival_houses)),
+                        nh.marriages_count,
+                        nh.assassinations_plotted,
+                        nh.claims_pressed,
+                    )
+                    for nh in sorted(world.noble_houses.values(), key=lambda x: x.name)
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO inheritance_claims (
+                    id, claimant_house, target_settlement_id, target_faction_id,
+                    origin_year, expires_year, strength, reason, pressed, active
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        c.id,
+                        c.claimant_house,
+                        c.target_settlement_id,
+                        c.target_faction_id,
+                        c.origin_year,
+                        c.expires_year,
+                        c.strength,
+                        c.reason,
+                        int(c.pressed),
+                        int(c.active),
+                    )
+                    for c in sorted(world.inheritance_claims.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
                 INSERT INTO characters (
                     id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
@@ -1118,6 +1193,28 @@ def load_guilds(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_noble_houses(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted Noble Houses sorted by prestige and marriage alliances."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT * FROM noble_houses
+            ORDER BY prestige DESC, marriages_count DESC, founded_year ASC
+            """
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["married_houses"] = json.loads(d.pop("married_houses_json"))
+            d["rival_houses"] = json.loads(d.pop("rival_houses_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -1172,6 +1269,11 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "guilds": ss.guilds,
                 "urbanTier": ss.urban_tier,
                 "buildings": ss.buildings,
+                "regentName": ss.regent_name,
+                "regentHouse": ss.regent_house,
+                "marriedHouses": ss.married_houses,
+                "rivalHouses": ss.rival_houses,
+                "claimsCount": ss.claims_count,
             }
         )
 
@@ -1301,6 +1403,25 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     "active": g.active,
                 }
                 for g in sorted(world.guilds.values(), key=lambda x: x.id)
+            ],
+            "nobleHouses": [
+                {
+                    "name": nh.name,
+                    "race": nh.race,
+                    "foundedYear": nh.founded_year,
+                    "extinctYear": nh.extinct_year,
+                    "prestige": round(nh.prestige, 1),
+                    "marriedHouses": sorted(nh.married_houses),
+                    "rivalHouses": sorted(nh.rival_houses),
+                    "marriagesCount": nh.marriages_count,
+                    "assassinationsPlotted": nh.assassinations_plotted,
+                    "claimsPressed": nh.claims_pressed,
+                }
+                for nh in sorted(
+                    world.noble_houses.values(),
+                    key=lambda x: (x.prestige, x.marriages_count),
+                    reverse=True,
+                )[:40]
             ],
             "ages": dynamic_ages,
             "stats": result.stats,

@@ -18,6 +18,7 @@ import {
   type LeyLineData,
   type LeyNexusData,
   type LivingDungeonFrame,
+  type NobleHouseSummary,
   type RegionSite,
   type RiftSite,
   type SettlementFrame,
@@ -46,6 +47,7 @@ interface RawJsonBundle {
     wildMagicZones?: WildMagicZoneSite[];
     arcaneOrders?: ArcaneOrderSummary[];
     guilds?: GuildProfile[];
+    nobleHouses?: NobleHouseSummary[];
     ages?: HistoricalAge[];
   };
   regions?: Array<{
@@ -121,6 +123,11 @@ interface RawJsonBundle {
       guilds?: GuildBadge[];
       urbanTier?: string;
       buildings?: string[];
+      regentName?: string | null;
+      regentHouse?: string | null;
+      marriedHouses?: string[];
+      rivalHouses?: string[];
+      claimsCount?: number;
     }>;
   }>;
   events?: Array<{
@@ -335,6 +342,11 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       guilds: Array.isArray(s.guilds) ? s.guilds : [],
       urbanTier: s.urbanTier ?? 'Hamlet',
       buildings: Array.isArray(s.buildings) ? s.buildings : [],
+      regentName: s.regentName ?? null,
+      regentHouse: s.regentHouse ?? null,
+      marriedHouses: Array.isArray(s.marriedHouses) ? s.marriedHouses : [],
+      rivalHouses: Array.isArray(s.rivalHouses) ? s.rivalHouses : [],
+      claimsCount: s.claimsCount ?? 0,
     })),
   }));
 
@@ -381,6 +393,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       wildMagicZones: meta.wildMagicZones ?? [],
       arcaneOrders: meta.arcaneOrders ?? [],
       guilds: meta.guilds ?? [],
+      nobleHouses: meta.nobleHouses ?? [],
       ages: meta.ages ?? [],
     },
     regions,

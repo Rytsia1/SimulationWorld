@@ -219,6 +219,55 @@ export function SettlementInspector({
               </div>
             </div>
           )}
+          {(settlement.regentName ||
+            (settlement.marriedHouses && settlement.marriedHouses.length > 0) ||
+            (settlement.rivalHouses && settlement.rivalHouses.length > 0) ||
+            (settlement.claimsCount ?? 0) > 0) && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex items-center justify-between text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                <span>Noble Court &amp; Intrigue</span>
+                {(settlement.claimsCount ?? 0) > 0 && (
+                  <span
+                    className="font-semibold tabular-nums"
+                    style={{ color: theme === 'dark' ? '#fbbf24' : '#b45309' }}
+                  >
+                    {settlement.claimsCount} Active Claim{settlement.claimsCount === 1 ? '' : 's'}
+                  </span>
+                )}
+              </div>
+              {settlement.regentName && (
+                <div
+                  className="mt-1 rounded border px-2 py-1 text-[11px] font-semibold"
+                  style={{
+                    borderColor: theme === 'dark' ? 'rgba(245, 158, 11, 0.50)' : 'rgba(180, 83, 9, 0.45)',
+                    backgroundColor: theme === 'dark' ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.10)',
+                    color: theme === 'dark' ? '#fde68a' : '#92400e',
+                  }}
+                >
+                  Regency Active: Lord Regent {settlement.regentName}
+                  {settlement.regentHouse ? ` of House ${settlement.regentHouse}` : ''}
+                </div>
+              )}
+              <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                {settlement.marriedHouses && settlement.marriedHouses.length > 0 && (
+                  <div>
+                    Marriage Alliances:{' '}
+                    <strong style={{ color: theme === 'dark' ? '#6ee7b7' : '#047857' }}>
+                      {settlement.marriedHouses.map((h) => `House ${h}`).join(', ')}
+                    </strong>
+                  </div>
+                )}
+                {settlement.rivalHouses && settlement.rivalHouses.length > 0 && (
+                  <div>
+                    Rival Houses:{' '}
+                    <strong style={{ color: theme === 'dark' ? '#fda4af' : '#be123c' }}>
+                      {settlement.rivalHouses.map((h) => `House ${h}`).join(', ')}
+                    </strong>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           {((settlement.leyFlux ?? 0) >= 0.15 ||
             settlement.academyName ||
             settlement.arcaneOrderName ||

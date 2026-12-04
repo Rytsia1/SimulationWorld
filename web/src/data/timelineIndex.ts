@@ -108,6 +108,11 @@ export function getInterpolatedSnapshot(
         guilds: t >= 0.5 ? sb.guilds : sa.guilds,
         urbanTier: t >= 0.5 ? sb.urbanTier : sa.urbanTier,
         buildings: t >= 0.5 ? sb.buildings : sa.buildings,
+        regentName: t >= 0.5 ? sb.regentName : sa.regentName,
+        regentHouse: t >= 0.5 ? sb.regentHouse : sa.regentHouse,
+        marriedHouses: t >= 0.5 ? sb.marriedHouses : sa.marriedHouses,
+        rivalHouses: t >= 0.5 ? sb.rivalHouses : sa.rivalHouses,
+        claimsCount: t >= 0.5 ? sb.claimsCount : sa.claimsCount,
       });
     } else {
       merged.push(sa);

@@ -138,6 +138,38 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class NobleHouse:
+    """First-class noble dynasty registry tracking prestige, marriage alliances, rivalries & claims."""
+
+    name: str
+    race: str
+    founded_year: int
+    extinct_year: int | None = None
+    prestige: float = 25.0
+    married_houses: set[str] = field(default_factory=set)
+    rival_houses: set[str] = field(default_factory=set)
+    marriages_count: int = 0
+    assassinations_plotted: int = 0
+    claims_pressed: int = 0
+
+
+@dataclass(slots=True)
+class InheritanceClaim:
+    """Dynastic inheritance claim over a settlement/throne forged via marriage or succession dispute."""
+
+    id: int
+    claimant_house: str
+    target_settlement_id: int
+    target_faction_id: int
+    origin_year: int
+    expires_year: int
+    strength: str = "STRONG"  # STRONG or WEAK
+    reason: str = "royal marriage alliance"
+    pressed: bool = False
+    active: bool = True
+
+
+@dataclass(slots=True)
 class GuildOrganization:
     """Independent supra-kingdom Guild, Order, or Institution with leader, chapters, rivalries & historical records."""
 
@@ -525,6 +557,11 @@ class Settlement:
     guilds: list[dict[str, object]] = field(default_factory=list)
     urban_tier: str = "Hamlet"
     buildings: list[str] = field(default_factory=list)
+    regent_name: str | None = None
+    regent_house: str | None = None
+    married_houses: list[str] = field(default_factory=list)
+    rival_houses: list[str] = field(default_factory=list)
+    claims_count: int = 0
     last_spore_outbreak_year: int = -100
     faith_level: float = 40.0
     zealotry: float = 0.0
@@ -542,6 +579,11 @@ class Settlement:
     guilds: list[dict[str, object]] = field(default_factory=list)
     urban_tier: str = "Hamlet"
     buildings: list[str] = field(default_factory=list)
+    regent_name: str | None = None
+    regent_house: str | None = None
+    married_houses: list[str] = field(default_factory=list)
+    rival_houses: list[str] = field(default_factory=list)
+    claims_count: int = 0
     cult_born_year: int | None = None
     faith_defense_bonus: float = 0.0
     celestial_saved_year: int | None = None
@@ -557,10 +599,19 @@ class Settlement:
     guilds: list[dict[str, object]] = field(default_factory=list)
     urban_tier: str = "Hamlet"
     buildings: list[str] = field(default_factory=list)
+    regent_name: str | None = None
+    regent_house: str | None = None
+    married_houses: list[str] = field(default_factory=list)
+    rival_houses: list[str] = field(default_factory=list)
+    claims_count: int = 0
     mythal_defense_bonus: float = 0.0
     urban_tier: str = "Hamlet"  # Hamlet, Village, Town, City
     buildings: set[str] = field(default_factory=set)  # market, harbor, barracks, temple, academy
     urban_defense_bonus: float = 0.0
+    regent_name: str | None = None
+    regent_house: str | None = None
+    regent_ambition: float = 0.0
+    regency_until_age: int = 0
     arcane_golden_age_until: int = 0
     weave_defense_delta: float = 0.0
     undead_ratio: float = 0.0
@@ -650,6 +701,11 @@ class SettlementSnapshot:
     guilds: list[dict[str, object]] = field(default_factory=list)
     urban_tier: str = "Hamlet"
     buildings: list[str] = field(default_factory=list)
+    regent_name: str | None = None
+    regent_house: str | None = None
+    married_houses: list[str] = field(default_factory=list)
+    rival_houses: list[str] = field(default_factory=list)
+    claims_count: int = 0
 
 
 @dataclass
@@ -694,6 +750,8 @@ class World:
     arcane_orders: dict[str, ArcaneOrder] = field(default_factory=dict)
     wild_magic_zones: dict[int, WildMagicZone] = field(default_factory=dict)
     guilds: dict[int, GuildOrganization] = field(default_factory=dict)
+    noble_houses: dict[str, NobleHouse] = field(default_factory=dict)
+    inheritance_claims: dict[int, InheritanceClaim] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -728,6 +786,7 @@ class World:
     next_dungeon_id: int = 1
     next_wmz_id: int = 1
     next_guild_id: int = 1
+    next_claim_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -832,3 +891,8 @@ class World:
         gid = self.next_guild_id
         self.next_guild_id += 1
         return gid
+
+    def allocate_claim_id(self) -> int:
+        cid = self.next_claim_id
+        self.next_claim_id += 1
+        return cid

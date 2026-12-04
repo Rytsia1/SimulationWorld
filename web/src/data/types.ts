@@ -162,6 +162,19 @@ export interface GuildBadge {
   isHq: boolean;
 }
 
+export interface NobleHouseSummary {
+  name: string;
+  race: string;
+  foundedYear: number;
+  extinctYear: number | null;
+  prestige: number;
+  marriedHouses: string[];
+  rivalHouses: string[];
+  marriagesCount: number;
+  assassinationsPlotted: number;
+  claimsPressed: number;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -181,6 +194,7 @@ export interface WorldMetadata {
   wildMagicZones?: WildMagicZoneSite[];
   arcaneOrders?: ArcaneOrderSummary[];
   guilds?: GuildProfile[];
+  nobleHouses?: NobleHouseSummary[];
   ages?: HistoricalAge[];
 }
 
@@ -304,6 +318,11 @@ export interface SettlementFrame {
   guilds?: GuildBadge[];
   urbanTier?: string;
   buildings?: string[];
+  regentName?: string | null;
+  regentHouse?: string | null;
+  marriedHouses?: string[];
+  rivalHouses?: string[];
+  claimsCount?: number;
 }
 
 export interface SnapshotFrame {
@@ -427,7 +446,12 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'FAITH_SCHISM' ||
     upper === 'GUILD_ASSASSINATION' ||
     upper === 'GUILD_WAR' ||
-    upper === 'GUILD_DEFIANCE'
+    upper === 'GUILD_DEFIANCE' ||
+    upper === 'SUCCESSION_DISPUTE' ||
+    upper === 'REGENT_USURPATION' ||
+    upper === 'COURT_ASSASSINATION' ||
+    upper === 'ASSASSINATION_FOILED' ||
+    upper === 'HOUSE_RIVALRY'
   ) {
     return 'WAR';
   }
@@ -483,7 +507,11 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'PACT_BROKEN' ||
     upper === 'LICH_ASCENDED' ||
     upper === 'LICH_REFORMED' ||
-    upper === 'LICH_RITUAL_FAILED'
+    upper === 'LICH_RITUAL_FAILED' ||
+    upper === 'MARRIAGE_ALLIANCE' ||
+    upper === 'REGENCY_BEGUN' ||
+    upper === 'REGENCY_ENDED' ||
+    upper === 'INHERITANCE_CLAIMED'
   ) {
     return 'SUCCESSION';
   }

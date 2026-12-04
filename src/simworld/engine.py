@@ -65,6 +65,15 @@ from simworld.magic import (
     sync_settlement_ley_and_mythal,
     update_magic_ecosystem_5y,
 )
+from simworld.nobility import (
+    begin_regency_if_minor,
+    check_foreign_inheritance_claim_on_extinction,
+    ensure_noble_house,
+    get_settlement_court_snapshot_fields,
+    handle_succession_dispute_among_heirs,
+    initialize_noble_houses,
+    update_court_intrigue_5y,
+)
 from simworld.pantheon import (
     assign_initial_faith_for_settlement,
     get_settlement_domain_modifier,
@@ -163,6 +172,7 @@ class SimulationEngine:
         initialize_magic_ecosystem(self.world, self.rng)
         initialize_guilds(self.world, self.rng)
         initialize_urban_state(self.world)
+        initialize_noble_houses(self.world)
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
         self.settlement_snapshots: list[SettlementSnapshot] = []
@@ -382,6 +392,14 @@ class SimulationEngine:
             "hamlets_count": sum(1 for s in living if s.urban_tier == "Hamlet"),
             "settlement_upgrades": sum(1 for e in self.events if e.event_type == "SETTLEMENT_UPGRADED"),
             "buildings_constructed": sum(1 for e in self.events if e.event_type == "BUILDING_CONSTRUCTED"),
+            "noble_houses_total": len(self.world.noble_houses),
+            "marriages_forged": sum(1 for e in self.events if e.event_type == "MARRIAGE_ALLIANCE"),
+            "regencies_begun": sum(1 for e in self.events if e.event_type == "REGENCY_BEGUN"),
+            "regent_usurpations": sum(1 for e in self.events if e.event_type == "REGENT_USURPATION"),
+            "succession_disputes": sum(1 for e in self.events if e.event_type == "SUCCESSION_DISPUTE"),
+            "inheritances_claimed": sum(1 for e in self.events if e.event_type == "INHERITANCE_CLAIMED"),
+            "court_assassinations": sum(1 for e in self.events if e.event_type == "COURT_ASSASSINATION"),
+            "house_rivalries": sum(1 for e in self.events if e.event_type == "HOUSE_RIVALRY"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -432,6 +450,11 @@ class SimulationEngine:
             ruler_name = ruler.name if ruler else "None"
             fac = self.world.factions.get(s.faction_id)
             t_imps, t_exps = serialize_settlement_trade_io(self.world, s.id) if s.alive else ([], [])
+            married_h, rival_h, claims_cnt = (
+                get_settlement_court_snapshot_fields(self.world, s, house)
+                if s.alive
+                else ([], [], 0)
+            )
             self.settlement_snapshots.append(
                 SettlementSnapshot(
                     year=yr,
@@ -480,6 +503,11 @@ class SimulationEngine:
                     guilds=serialize_settlement_guilds(self.world, s.id) if s.alive else [],
                     urban_tier=s.urban_tier if s.alive else "Ruins",
                     buildings=sorted(s.buildings) if s.alive else [],
+                    regent_name=s.regent_name if s.alive else None,
+                    regent_house=s.regent_house if s.alive else None,
+                    married_houses=married_h,
+                    rival_houses=rival_h,
+                    claims_count=claims_cnt,
                 )
             )
 
@@ -488,6 +516,12 @@ class SimulationEngine:
         self._active_houses.add(c.house)
         self._existing_houses.add(c.house)
         self.world.house_founding_years.setdefault(c.house, self.world.year)
+        ensure_noble_house(
+            self.world,
+            c.house,
+            race=c.race,
+            founded_year=self.world.house_founding_years.get(c.house, self.world.year),
+        )
 
     def step_year(self) -> bool:
         """Public single-year tick pipeline: economy, threats, diplomacy, warfare, AI, succession."""
@@ -589,6 +623,16 @@ class SimulationEngine:
 
         # Phase 2.10d: Urban Development (Hamlet -> Village -> Town -> City & 5 Civic Buildings, 5-year tick)
         update_urban_development_5y(self.world, self.rng, self._emit)
+
+        # Phase 2.10e: Noble Houses & Court Intrigue (Marriages, Claims, Regencies, Usurpations & Regicide, 5-year tick)
+        update_court_intrigue_5y(
+            self.world,
+            self.rng,
+            self._emit,
+            self._kill_character,
+            self._spawn_and_register_char,
+            declare_war,
+        )
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
@@ -1736,6 +1780,38 @@ class SimulationEngine:
                     + (" and its Dragonbond." if is_bonded else ".")
                 ),
             )
+            begin_regency_if_minor(self.world, s, heir, self.rng, self._emit)
+            other_heirs = [c for c in candidates if c.id != heir.id]
+            handle_succession_dispute_among_heirs(self.world, s, heir, other_heirs, self.rng, self._emit)
+            for oh in other_heirs:
+                if oh.house != heir.house:
+                    self._active_houses.add(oh.house)
+                    self._existing_houses.add(oh.house)
+            return
+
+        # Check if a foreign Noble House holds an active Inheritance Claim -> Personal Union or War of Succession
+        s.regent_name = None
+        s.regent_house = None
+        s.regent_ambition = 0.0
+        s.regency_until_age = 0
+        claimant_fac = check_foreign_inheritance_claim_on_extinction(
+            self.world, s, old_house, self.rng, self._emit, declare_war
+        )
+        if claimant_fac is not None:
+            c_spec = get_race_spec(claimant_fac.subrace_id)
+            gov_age = max(20, int(c_spec.lifespan_min * self.rng.uniform(0.28, 0.42)))
+            governor = self._spawn_and_register_char(
+                self.world,
+                house=claimant_fac.ruling_house,
+                subrace_id=claimant_fac.subrace_id,
+                age=gov_age,
+                parent_id=claimant_fac.ruler_id,
+                settlement_id=s.id,
+                role="RULER",
+                rng=self.rng,
+            )
+            s.ruler_id = governor.id
+            transfer_artifacts_on_succession(self.world, s, old_ruler, governor)
             return
 
         # No heir of old house available -> new noble house rises from the settlement's race

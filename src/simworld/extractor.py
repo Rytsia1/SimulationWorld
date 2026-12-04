@@ -416,6 +416,7 @@ _AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
         "FAUNA_DOMESTICATED",
         "ARCHIVE_BUILT",
         "ALLIANCE_FORMED",
+        "MARRIAGE_ALLIANCE",
     },
     "FRACTURED": {
         "WAR_DECLARED",
@@ -426,6 +427,12 @@ _AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
         "SETTLEMENT_RAZED",
         "FACTION_COLLAPSED",
         "PEACE_TREATY",
+        "REGENCY_BEGUN",
+        "REGENT_USURPATION",
+        "SUCCESSION_DISPUTE",
+        "INHERITANCE_CLAIMED",
+        "COURT_ASSASSINATION",
+        "HOUSE_RIVALRY",
     },
     "RELICS": {
         "ARTIFACT_FORGED",
@@ -779,4 +786,37 @@ def format_guilds_report(db_path: str | Path, limit: int = 12) -> str:
         )
         for rec in g["historical_records"][-5:]:
             lines.append(f"     Y{int(rec['year']):>5} [{rec['event']:<13}] {rec['detail']}")
+    return "\n".join(lines)
+
+
+def format_houses_report(db_path: str | Path, limit: int = 15) -> str:
+    """Format dossiers of the highest-prestige Noble Houses, Marriage Alliances, Rivalries & Intrigue."""
+    from simworld.storage import load_noble_houses
+
+    meta = load_run_meta(db_path)
+    houses = load_noble_houses(db_path)
+    if not houses:
+        return "No Noble Houses recorded in this simulation."
+    shown = houses if limit == 0 else houses[:limit]
+    lines: list[str] = [
+        f"=== NOBLE HOUSES & COURT INTRIGUE ({len(shown)}/{len(houses)} · Seed {meta.get('seed')}) ===",
+        (
+            f"Marriages: {meta.get('marriages_forged', 0)} | "
+            f"Regencies/Usurpations: {meta.get('regencies_begun', 0)}/{meta.get('regent_usurpations', 0)} | "
+            f"Disputes/Unions: {meta.get('succession_disputes', 0)}/{meta.get('inheritances_claimed', 0)} | "
+            f"Court Assassinations: {meta.get('court_assassinations', 0)} | "
+            f"Rivalries: {meta.get('house_rivalries', 0)}"
+        ),
+        f"{'House':<16} | {'Race':<11} | {'Span':<13} | {'Prest':>5} | {'Marr':>4} | {'Clm':>3} | {'Plot':>4} | {'Allies / Rivals'}",
+        "-" * 108,
+    ]
+    for h in shown:
+        span = f"Y{h['founded_year']}-" + (f"Y{h['extinct_year']}" if h["extinct_year"] is not None else "alive")
+        allies = ", ".join(h["married_houses"][:3]) or "-"
+        rivals = ", ".join(h["rival_houses"][:3]) or "-"
+        lines.append(
+            f"{h['name']:<16} | {h['race']:<11} | {span:<13} | {h['prestige']:5.0f} | "
+            f"{h['marriages_count']:4d} | {h['claims_pressed']:3d} | {h['assassinations_plotted']:4d} | "
+            f"M:[{allies}] R:[{rivals}]"
+        )
     return "\n".join(lines)

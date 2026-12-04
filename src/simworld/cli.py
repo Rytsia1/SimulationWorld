@@ -12,6 +12,7 @@ from simworld.extractor import (
     format_ages_report,
     format_chronicle,
     format_guilds_report,
+    format_houses_report,
     format_magic_report,
     format_pantheon_chronicle,
     list_notable_houses,
@@ -116,6 +117,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_gld = sub.add_parser("guilds", help="Inspect independent Guilds, Orders, Institutions & Historical Records.")
     p_gld.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_gld.add_argument("--limit", type=int, default=12, help="Max guilds to print (default: 12; 0=all)")
+
+    # 11. houses
+    p_hs = sub.add_parser("houses", help="Inspect Noble Houses, Marriage Alliances, Rivalries & Court Intrigue.")
+    p_hs.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_hs.add_argument("--limit", type=int, default=15, help="Max noble houses to print (default: 15; 0=all)")
 
     return parser
 
@@ -231,6 +237,12 @@ def main(argv: list[str] | None = None) -> int:
             f"  Urban -> Cities/Towns/Villages/Hamlets: "
             f"{st.get('cities_count', 0)}/{st.get('towns_count', 0)}/{st.get('villages_count', 0)}/{st.get('hamlets_count', 0)} | "
             f"Tier Upgrades: {st.get('settlement_upgrades', 0)} | Buildings Built: {st.get('buildings_constructed', 0)}"
+        )
+        print(
+            f"  Court -> Marriages: {st.get('marriages_forged', 0)} | "
+            f"Regencies/Usurpations: {st.get('regencies_begun', 0)}/{st.get('regent_usurpations', 0)} | "
+            f"Disputes/Unions: {st.get('succession_disputes', 0)}/{st.get('inheritances_claimed', 0)} | "
+            f"Court Assassinations: {st.get('court_assassinations', 0)} | Rivalries: {st.get('house_rivalries', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
@@ -357,6 +369,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "guilds":
         print(format_guilds_report(args.db, limit=args.limit))
+        return 0
+
+    if args.command == "houses":
+        print(format_houses_report(args.db, limit=args.limit))
         return 0
 
     return 1

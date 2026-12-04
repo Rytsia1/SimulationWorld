@@ -458,6 +458,11 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
         from simworld.trade import get_faction_pair_trade_diplomacy_map
 
         trade_diplo_map = get_faction_pair_trade_diplomacy_map(world)
+    house_diplo_fn = None
+    if world.noble_houses:
+        from simworld.nobility import get_house_diplomacy_offset
+
+        house_diplo_fn = get_house_diplomacy_offset
 
     for i in range(len(factions)):
         fa = factions[i]
@@ -554,6 +559,11 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                 drift -= 0.70
 
             faith_offset = get_faction_faith_diplomacy_offset(fac_faiths[fa_id], fac_faiths[fb_id])
+            house_offset = (
+                house_diplo_fn(world, fa.ruling_house, fb.ruling_house)
+                if house_diplo_fn is not None
+                else 0.0
+            )
             drift += (
                 1.35 * (avg_emp - 0.45)
                 - 1.45 * (max_amb - 0.50)
@@ -561,6 +571,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                 + 0.5 * (fac_art_diplo[fa_id] + fac_art_diplo[fb_id])
                 + trade_diplo_map.get(key, 0.0)
                 + faith_offset * 0.04
+                + house_offset * 0.04
             )
 
             # 3. Grudge Decay (+2.0/yr for Human/Half-Orc; +0.2/yr for Elf/Dwarf)
@@ -591,7 +602,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             # Fast exact baseline lookup reusing precomputed traits & dist
             grp_b = fac_groups[fb_id]
             sub_b = fb.subrace_id
-            baseline = clamp(base_row_a.get(grp_b, 0.0) + faith_offset, -100.0, 100.0)
+            baseline = clamp(base_row_a.get(grp_b, 0.0) + faith_offset + house_offset, -100.0, 100.0)
             if (grp_a == "Tiefling" and fa.stigma_cleared and grp_b != "Tiefling") or (
                 grp_b == "Tiefling" and fb.stigma_cleared and grp_a != "Tiefling"
             ):

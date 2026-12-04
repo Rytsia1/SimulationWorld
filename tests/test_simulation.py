@@ -1737,6 +1737,151 @@ class SimulationTests(unittest.TestCase):
             self.assertIn(row[0], ("Hamlet", "Village", "Town", "City"))
             self.assertGreaterEqual(len(json.loads(row[1])), 3)
 
+    def test_noble_houses_marriages_claims_regency_usurpation_disputes_and_court_assassination(self) -> None:
+        import random
+        import tempfile
+        from pathlib import Path
+        from simworld.diplomacy import get_or_create_relation
+        from simworld.extractor import format_houses_report
+        from simworld.nobility import (
+            _step_active_regencies,
+            _step_court_assassinations,
+            begin_regency_if_minor,
+            check_foreign_inheritance_claim_on_extinction,
+            ensure_noble_house,
+            forge_marriage_alliance,
+            get_house_diplomacy_offset,
+            grant_inheritance_claim,
+            handle_succession_dispute_among_heirs,
+            register_house_rivalry,
+        )
+        from simworld.storage import load_noble_houses, save_simulation
+        from simworld.warfare import declare_war
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 120
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        factions = sorted(w.living_factions(), key=lambda f: f.id)
+        self.assertGreaterEqual(len(factions), 3)
+        fa, fb, fc = factions[0], factions[1], factions[2]
+
+        # 1. Royal Marriage Alliance (+22 diplo, +18 house offset, reciprocal Inheritance Claims)
+        rel_ab = get_or_create_relation(w, fa.id, fb.id)
+        rel_ab.score = 20.0
+        ok = forge_marriage_alliance(w, fa, fb, emit)
+        self.assertTrue(ok)
+        self.assertGreaterEqual(rel_ab.score, 40.0)
+        self.assertEqual(get_house_diplomacy_offset(w, fa.ruling_house, fb.ruling_house), 18.0)
+        cap_b = w.settlements[fb.capital_settlement_id]
+        claims_on_b = [c for c in w.inheritance_claims.values() if c.active and c.target_settlement_id == cap_b.id]
+        self.assertEqual(len(claims_on_b), 1)
+        self.assertIn("MARRIAGE_ALLIANCE", {t for t, _, _ in ev_out})
+
+        # 2. Foreign Inheritance Claim on extinction -> Personal Union (peaceful inheritance)
+        union_fac = None
+        for try_seed in range(25):
+            claims_on_b[0].active = True
+            claims_on_b[0].pressed = False
+            cap_b.faction_id = fb.id
+            union_fac = check_foreign_inheritance_claim_on_extinction(
+                w, cap_b, fb.ruling_house, random.Random(try_seed), emit, declare_war
+            )
+            if union_fac is not None:
+                break
+        self.assertIsNotNone(union_fac)
+        self.assertEqual(cap_b.faction_id, fa.id)
+        self.assertIn("INHERITANCE_CLAIMED", {t for t, _, _ in ev_out})
+
+        # 3. Regency on underage heir & Regent Usurpation -> House Rivalry (-20 diplo offset)
+        cap_c = w.settlements[fc.capital_settlement_id]
+        minor_heir = eng._spawn_and_register_char(
+            w,
+            house=fc.ruling_house,
+            subrace_id=cap_c.subrace_id,
+            age=6,
+            parent_id=fc.ruler_id,
+            settlement_id=cap_c.id,
+            role="RULER",
+            rng=random.Random(1),
+        )
+        cap_c.ruler_id = minor_heir.id
+        reg_started = begin_regency_if_minor(w, cap_c, minor_heir, random.Random(2), emit)
+        self.assertTrue(reg_started)
+        self.assertIsNotNone(cap_c.regent_name)
+        self.assertIn("REGENCY_BEGUN", {t for t, _, _ in ev_out})
+
+        cap_c.regent_ambition = 0.95
+        cap_c.regent_house = "Ironhand"
+        usurped = False
+        for try_seed in range(60):
+            if not minor_heir.alive:
+                usurped = True
+                break
+            _step_active_regencies(
+                w, random.Random(try_seed), emit, eng._kill_character, eng._spawn_and_register_char
+            )
+        self.assertTrue(usurped or not minor_heir.alive)
+        self.assertIn("REGENT_USURPATION", {t for t, _, _ in ev_out})
+        self.assertEqual(get_house_diplomacy_offset(w, fc.ruling_house, "Ironhand"), -20.0)
+
+        # 4. Succession Dispute among rival heirs
+        cap_a = w.settlements[fa.capital_settlement_id]
+        ruler_a = w.characters[cap_a.ruler_id]
+        ambitious_sib = eng._spawn_and_register_char(
+            w,
+            house=ruler_a.house,
+            subrace_id=cap_a.subrace_id,
+            age=24,
+            parent_id=ruler_a.parent_id,
+            settlement_id=cap_a.id,
+            role="HEIR",
+            rng=random.Random(5),
+        )
+        ambitious_sib.traits["ambition"] = 0.92
+        dispute_fired = False
+        for try_seed in range(40):
+            ambitious_sib.house = ruler_a.house
+            handle_succession_dispute_among_heirs(
+                w, cap_a, ruler_a, [ambitious_sib], random.Random(try_seed), emit
+            )
+            if ambitious_sib.house != ruler_a.house:
+                dispute_fired = True
+                break
+        self.assertTrue(dispute_fired)
+        self.assertIn("SUCCESSION_DISPUTE", {t for t, _, _ in ev_out})
+
+        # 5. Court Assassination plot between rival houses
+        ruler_a.traits["cunning"] = 0.92
+        fc_ruler = w.characters[cap_c.ruler_id]
+        fc.ruler_id = fc_ruler.id
+        fc.ruling_house = fc_ruler.house
+        fc_ruler.traits["cunning"] = 0.25
+        register_house_rivalry(w, fa.ruling_house, fc.ruling_house, "border betrayal", emit, cap_c.id)
+        plot_fired = False
+        for try_seed in range(60):
+            before = len(ev_out)
+            _step_court_assassinations(w, random.Random(try_seed), emit, eng._kill_character)
+            if len(ev_out) > before:
+                plot_fired = True
+                break
+        self.assertTrue(plot_fired)
+        self.assertTrue(bool({"COURT_ASSASSINATION", "ASSASSINATION_FOILED"} & {t for t, _, _ in ev_out}))
+
+        # 6. SQLite persistence + CLI report roundtrip
+        grant_inheritance_claim(w, fa.ruling_house, cap_c, "dynastic claim")
+        ensure_noble_house(w, fa.ruling_house)
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "houses_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_noble_houses(db_path)
+            self.assertGreaterEqual(len(loaded), 3)
+            report = format_houses_report(db_path, limit=10)
+            self.assertIn("NOBLE HOUSES & COURT INTRIGUE", report)
+
 
 if __name__ == "__main__":
     unittest.main()
