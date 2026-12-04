@@ -49,6 +49,12 @@ from simworld.ecology import (
     update_ecology,
 )
 from simworld.fiends import ensure_fiendish_factions, step_fiends_year
+from simworld.festivals import (
+    FESTIVAL_EVENT_TYPES,
+    celebrate_royal_coronation,
+    register_memorial_tradition,
+    update_festivals_5y,
+)
 from simworld.guilds import (
     get_settlement_guild_food_bonus,
     initialize_guilds,
@@ -423,6 +429,13 @@ class SimulationEngine:
             "languages_deciphered": sum(1 for c in self.world.ancient_civilizations.values() if c.language_deciphered),
             "ancient_secrets_unlocked": sum(1 for c in self.world.ancient_civilizations.values() if c.secret_unlocked),
             "ancient_backfires": sum(c.backfires_count for c in self.world.ancient_civilizations.values()),
+            "festivals_total": sum(1 for e in self.events if e.event_type in FESTIVAL_EVENT_TYPES),
+            "harvest_festivals": sum(1 for e in self.events if e.event_type == "HARVEST_FESTIVAL"),
+            "religious_festivals": sum(1 for e in self.events if e.event_type == "RELIGIOUS_FESTIVAL"),
+            "royal_weddings": sum(1 for e in self.events if e.event_type == "ROYAL_WEDDING"),
+            "royal_coronations": sum(1 for e in self.events if e.event_type == "ROYAL_CORONATION"),
+            "memorial_days": sum(1 for e in self.events if e.event_type == "MEMORIAL_DAY"),
+            "civic_traditions_count": sum(len(s.civic_traditions) for s in living),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -537,6 +550,12 @@ class SimulationEngine:
                     refugee_strain_years=s.refugee_strain_years if s.alive else 0,
                     ancient_secrets=sorted(s.ancient_secrets) if s.alive else [],
                     deciphered_languages=sorted(s.deciphered_languages) if s.alive else [],
+                    civic_traditions=list(s.civic_traditions) if s.alive else [],
+                    last_festival=(
+                        f"{s.last_festival_name} (Y{s.last_festival_year})"
+                        if (s.alive and s.last_festival_name)
+                        else None
+                    ),
                 )
             )
 
@@ -668,6 +687,9 @@ class SimulationEngine:
 
         # Phase 2.10g: Ancient Civilizations Scholarship (Forgotten Language Decipherment & Magical Secrets, 5-year tick)
         update_ancient_scholarship_5y(self.world, self.rng, self._emit)
+
+        # Phase 2.10h: Seasonal Events, Festivals & Civic Traditions (Low-Impact Slice-of-Life, 5-year tick)
+        update_festivals_5y(self.world, self.rng, self._emit)
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
@@ -1093,6 +1115,7 @@ class SimulationEngine:
                         self.world, s, burn_fraction, cause_label, self.rng, self._emit
                     )
                 if burn_fraction >= 0.30 and s.alive:
+                    register_memorial_tradition(self.world, s, cause_label)
                     trigger_crisis_refugees(
                         self.world, s, "DISASTER", cause_label, 0.18, self.rng, self._emit
                     )
@@ -1197,6 +1220,7 @@ class SimulationEngine:
                     ),
                 )
                 if dead >= 100 and s.alive:
+                    register_memorial_tradition(self.world, s, "the Great Blizzard")
                     trigger_crisis_refugees(
                         self.world, s, "DISASTER", "a killing tundra blizzard", 0.16, self.rng, self._emit
                     )
@@ -1219,6 +1243,7 @@ class SimulationEngine:
                             ),
                         )
                         if dead >= 100 and s.alive:
+                            register_memorial_tradition(self.world, s, "the Port Plague")
                             trigger_crisis_refugees(
                                 self.world, s, "DISASTER", "a deadly port plague", 0.16, self.rng, self._emit
                             )
@@ -1828,7 +1853,9 @@ class SimulationEngine:
                     + (" and its Dragonbond." if is_bonded else ".")
                 ),
             )
-            begin_regency_if_minor(self.world, s, heir, self.rng, self._emit)
+            in_regency = begin_regency_if_minor(self.world, s, heir, self.rng, self._emit)
+            if not in_regency and self.rng.random() < 0.35:
+                celebrate_royal_coronation(self.world, s, heir, self._emit)
             other_heirs = [c for c in candidates if c.id != heir.id]
             handle_succession_dispute_among_heirs(self.world, s, heir, other_heirs, self.rng, self._emit)
             for oh in other_heirs:

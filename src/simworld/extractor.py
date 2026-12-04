@@ -906,3 +906,58 @@ def format_ancients_report(db_path: str | Path) -> str:
             f"   Magical Secret  : {c['secret_name']} [{sec_status}] — {c['secret_effect']} (Backfires: {c['backfires_count']})"
         )
     return "\n".join(lines)
+
+
+def format_festivals_report(db_path: str | Path, limit: int = 20) -> str:
+    """Format a readable CLI report of Seasonal Events, Festivals & Living Civic Traditions."""
+    meta = load_run_meta(db_path)
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        ev_rows = conn.execute(
+            """
+            SELECT year, event_type, impact_score, summary
+            FROM events
+            WHERE event_type IN ('HARVEST_FESTIVAL', 'RELIGIOUS_FESTIVAL', 'ROYAL_WEDDING', 'ROYAL_CORONATION', 'MEMORIAL_DAY')
+            ORDER BY year DESC
+            """
+            + (f" LIMIT {int(limit)}" if limit > 0 else "")
+        ).fetchall()
+        trad_rows = conn.execute(
+            """
+            SELECT name, urban_tier, civic_traditions_json
+            FROM settlements
+            WHERE alive = 1 AND civic_traditions_json != '[]'
+            ORDER BY population DESC
+            LIMIT 8
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+
+    lines: list[str] = [
+        f"=== SEASONAL EVENTS, FESTIVALS & CIVIC TRADITIONS (Seed {meta.get('seed')}) ===",
+        (
+            f"Total Festivals: {meta.get('festivals_total', 0)} | "
+            f"Harvest: {meta.get('harvest_festivals', 0)} | "
+            f"Religious: {meta.get('religious_festivals', 0)} | "
+            f"Royal Weddings: {meta.get('royal_weddings', 0)} | "
+            f"Coronations: {meta.get('royal_coronations', 0)} | "
+            f"Memorial Days: {meta.get('memorial_days', 0)}"
+        ),
+    ]
+    if trad_rows:
+        lines.append("\nLiving Civic Traditions:")
+        for r in trad_rows:
+            trads = json.loads(r["civic_traditions_json"])
+            if trads:
+                lines.append(f"  - {r['name']} ({r['urban_tier']}): " + " · ".join(trads))
+    if ev_rows:
+        lines.append(f"\nRecent Celebrations & Observances (showing {len(ev_rows)}):")
+        for e in reversed(ev_rows):
+            lines.append(
+                f"  [Year {int(e['year']):5d}] (Impact {int(e['impact_score'])} | {e['event_type']:<18}) {e['summary']}"
+            )
+    else:
+        lines.append("\nNo seasonal festivals recorded.")
+    return "\n".join(lines)

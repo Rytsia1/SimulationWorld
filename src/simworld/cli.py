@@ -12,6 +12,7 @@ from simworld.extractor import (
     format_ages_report,
     format_ancients_report,
     format_chronicle,
+    format_festivals_report,
     format_guilds_report,
     format_houses_report,
     format_magic_report,
@@ -133,6 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
     # 13. ancients
     p_anc = sub.add_parser("ancients", help="Inspect Pre-Timeline Ancient Civilizations, Forgotten Languages & Magical Secrets.")
     p_anc.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+
+    # 14. festivals
+    p_fest = sub.add_parser("festivals", help="Inspect Seasonal Events, Festivals, Weddings, Coronations & Memorial Days.")
+    p_fest.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_fest.add_argument("--limit", type=int, default=20, help="Max festivals to print (default: 20; 0=all)")
 
     return parser
 
@@ -266,6 +272,12 @@ def main(argv: list[str] | None = None) -> int:
             f"Languages Deciphered: {st.get('languages_deciphered', 0)}/{st.get('ancient_civs_total', 0)} | "
             f"Secrets Unlocked: {st.get('ancient_secrets_unlocked', 0)}/{st.get('ancient_civs_total', 0)} | "
             f"Curse Backfires: {st.get('ancient_backfires', 0)}"
+        )
+        print(
+            f"  Festivals -> Total: {st.get('festivals_total', 0)} | "
+            f"Harvest: {st.get('harvest_festivals', 0)} | Religious: {st.get('religious_festivals', 0)} | "
+            f"Weddings/Coronations: {st.get('royal_weddings', 0)}/{st.get('royal_coronations', 0)} | "
+            f"Memorials: {st.get('memorial_days', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
@@ -404,6 +416,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "ancients":
         print(format_ancients_report(args.db))
+        return 0
+
+    if args.command == "festivals":
+        print(format_festivals_report(args.db, limit=args.limit))
         return 0
 
     return 1

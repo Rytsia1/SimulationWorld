@@ -137,6 +137,8 @@ interface RawJsonBundle {
       refugeeStrainYears?: number;
       ancientSecrets?: string[];
       decipheredLanguages?: string[];
+      civicTraditions?: string[];
+      lastFestival?: string | null;
     }>;
   }>;
   events?: Array<{
@@ -362,6 +364,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       refugeeStrainYears: s.refugeeStrainYears ?? 0,
       ancientSecrets: Array.isArray(s.ancientSecrets) ? s.ancientSecrets : [],
       decipheredLanguages: Array.isArray(s.decipheredLanguages) ? s.decipheredLanguages : [],
+      civicTraditions: Array.isArray(s.civicTraditions) ? s.civicTraditions : [],
+      lastFestival: s.lastFestival ?? null,
     })),
   }));
 

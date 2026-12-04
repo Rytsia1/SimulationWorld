@@ -120,6 +120,8 @@ export function getInterpolatedSnapshot(
         refugeeStrainYears: t >= 0.5 ? sb.refugeeStrainYears : sa.refugeeStrainYears,
         ancientSecrets: t >= 0.5 ? sb.ancientSecrets : sa.ancientSecrets,
         decipheredLanguages: t >= 0.5 ? sb.decipheredLanguages : sa.decipheredLanguages,
+        civicTraditions: t >= 0.5 ? sb.civicTraditions : sa.civicTraditions,
+        lastFestival: t >= 0.5 ? sb.lastFestival : sa.lastFestival,
       });
     } else {
       merged.push(sa);

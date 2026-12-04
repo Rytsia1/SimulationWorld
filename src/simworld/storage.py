@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS settlements (
     urban_tier TEXT NOT NULL DEFAULT 'Hamlet',
     buildings_json TEXT NOT NULL DEFAULT '[]',
     diaspora_json TEXT NOT NULL DEFAULT '{}',
-    cultural_diversity REAL NOT NULL DEFAULT 0.0
+    cultural_diversity REAL NOT NULL DEFAULT 0.0,
+    civic_traditions_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS factions (
@@ -471,8 +472,8 @@ def save_simulation(
                     has_archive, archive_level, known_techs_json, relics,
                     dominant_faith_id, faith_sect, is_apocalyptic_cult, apocalyptic_cult_name,
                     arcane_level, ley_flux, academy_name, has_mythal, urban_tier, buildings_json,
-                    diaspora_json, cultural_diversity
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    diaspora_json, cultural_diversity, civic_traditions_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -511,6 +512,7 @@ def save_simulation(
                         json.dumps(sorted(s.buildings)),
                         json.dumps(s.diaspora),
                         round(s.cultural_diversity, 3),
+                        json.dumps(s.civic_traditions),
                     )
                     for s in world.settlements.values()
                 ],
@@ -1445,6 +1447,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "refugeeStrainYears": ss.refugee_strain_years,
                 "ancientSecrets": ss.ancient_secrets,
                 "decipheredLanguages": ss.deciphered_languages,
+                "civicTraditions": ss.civic_traditions,
+                "lastFestival": ss.last_festival,
             }
         )
 

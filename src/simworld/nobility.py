@@ -161,6 +161,9 @@ def forge_marriage_alliance(
         [cid for cid in (fa.ruler_id, fb.ruler_id) if cid],
         fa.capital_settlement_id,
     )
+    from simworld.festivals import celebrate_royal_wedding
+
+    celebrate_royal_wedding(world, fa, fb, emit)
     return True
 
 
@@ -342,6 +345,9 @@ def _step_active_regencies(
                 [ruler.id],
                 s.id,
             )
+            from simworld.festivals import celebrate_royal_coronation
+
+            celebrate_royal_coronation(world, s, ruler, emit, from_regency=True)
             continue
 
         # Ambitious Regent Usurpation check!

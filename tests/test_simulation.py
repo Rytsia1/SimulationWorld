@@ -2105,6 +2105,90 @@ class SimulationTests(unittest.TestCase):
             report = format_ancients_report(db_path)
             self.assertIn("PRE-TIMELINE ANCIENT CIVILIZATIONS", report)
 
+    def test_seasonal_festivals_weddings_coronations_memorial_days_and_traditions(self) -> None:
+        import json
+        import random
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from simworld.extractor import format_festivals_report
+        from simworld.festivals import (
+            celebrate_royal_coronation,
+            celebrate_royal_wedding,
+            register_memorial_tradition,
+            update_festivals_5y,
+        )
+        from simworld.storage import save_simulation
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 150
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        factions = sorted(w.living_factions(), key=lambda f: f.id)
+        fa, fb = factions[0], factions[1]
+        cap_a = w.settlements[fa.capital_settlement_id]
+        cap_b = w.settlements[fb.capital_settlement_id]
+        cap_a.urban_tier = "City"
+        cap_a.food = cap_a.population * 2.5
+        cap_a.buildings.add("temple")
+        cap_a.dominant_faith_id = "LIGHT"
+        cap_a.trade_unrest = 25.0
+
+        # 1. Royal Wedding (impact <= 4, calms unrest & boosts house prestige)
+        celebrate_royal_wedding(w, fa, fb, emit)
+        self.assertLess(cap_a.trade_unrest, 25.0)
+        self.assertIn("ROYAL_WEDDING", {t for t, _, _ in ev_out})
+
+        # 2. Royal Coronation (impact <= 4)
+        w.year = 165
+        ruler_a = w.characters[cap_a.ruler_id]
+        celebrate_royal_coronation(w, cap_a, ruler_a, emit)
+        self.assertIn("ROYAL_CORONATION", {t for t, _, _ in ev_out})
+
+        # 3. Memorial Day tradition registered from real local tragedy
+        mem_label = register_memorial_tradition(w, cap_a, "the Great Dragon Migration")
+        self.assertIsNotNone(mem_label)
+        assert mem_label is not None
+        self.assertIn(mem_label, cap_a.civic_traditions)
+
+        # 4. Periodic 5-year Harvest, Religious & Memorial Day festivals (all low-impact <= 4!)
+        w.year = 200
+        seen: set[str] = set()
+        for try_seed in range(120):
+            for st in w.living_settlements():
+                st.last_festival_year = 0
+                st.food = st.population * 2.5
+                st.dominant_faith_id = "LIGHT"
+                st.buildings.add("temple")
+                st.is_apocalyptic_cult = False
+                register_memorial_tradition(w, st, "the Great Siege")
+            update_festivals_5y(w, random.Random(try_seed), emit)
+            seen = {t for t, _, _ in ev_out}
+            if {"HARVEST_FESTIVAL", "RELIGIOUS_FESTIVAL", "MEMORIAL_DAY"} <= seen:
+                break
+        self.assertTrue({"HARVEST_FESTIVAL", "RELIGIOUS_FESTIVAL", "MEMORIAL_DAY"} <= seen)
+        # Every seasonal festival stays strictly low-impact (<= 4) so major chronicles remain clean!
+        for _et, imp, _sm in ev_out:
+            self.assertLessEqual(imp, 4)
+
+        # 5. SQLite persistence + CLI report roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "festivals_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            conn = sqlite3.connect(db_path)
+            row = conn.execute(
+                "SELECT civic_traditions_json FROM settlements WHERE id = ?", (cap_a.id,)
+            ).fetchone()
+            conn.close()
+            self.assertIsNotNone(row)
+            assert row is not None
+            self.assertGreaterEqual(len(json.loads(row[0])), 1)
+            report = format_festivals_report(db_path, limit=10)
+            self.assertIn("SEASONAL EVENTS, FESTIVALS & CIVIC TRADITIONS", report)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -371,6 +371,8 @@ export interface SettlementFrame {
   refugeeStrainYears?: number;
   ancientSecrets?: string[];
   decipheredLanguages?: string[];
+  civicTraditions?: string[];
+  lastFestival?: string | null;
 }
 
 export interface SnapshotFrame {
@@ -570,7 +572,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'MARRIAGE_ALLIANCE' ||
     upper === 'REGENCY_BEGUN' ||
     upper === 'REGENCY_ENDED' ||
-    upper === 'INHERITANCE_CLAIMED'
+    upper === 'INHERITANCE_CLAIMED' ||
+    upper === 'ROYAL_WEDDING' ||
+    upper === 'ROYAL_CORONATION'
   ) {
     return 'SUCCESSION';
   }

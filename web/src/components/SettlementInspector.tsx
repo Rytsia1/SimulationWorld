@@ -366,6 +366,43 @@ export function SettlementInspector({
               )}
             </div>
           )}
+          {((settlement.civicTraditions && settlement.civicTraditions.length > 0) ||
+            settlement.lastFestival) && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Civic Traditions &amp; Festivals
+              </div>
+              {settlement.lastFestival && (
+                <div className="mt-1 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                  Recent Observance:{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>{settlement.lastFestival}</strong>
+                </div>
+              )}
+              {settlement.civicTraditions && settlement.civicTraditions.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {settlement.civicTraditions.map((tr) => (
+                    <span
+                      key={tr}
+                      className="rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                      style={{
+                        borderColor: tr.startsWith('Memorial ')
+                          ? (theme === 'dark' ? 'rgba(148, 163, 184, 0.42)' : 'rgba(100, 116, 139, 0.40)')
+                          : (theme === 'dark' ? 'rgba(251, 191, 36, 0.40)' : 'rgba(180, 83, 9, 0.35)'),
+                        backgroundColor: tr.startsWith('Memorial ')
+                          ? (theme === 'dark' ? 'rgba(148, 163, 184, 0.12)' : 'rgba(148, 163, 184, 0.10)')
+                          : (theme === 'dark' ? 'rgba(251, 191, 36, 0.10)' : 'rgba(251, 191, 36, 0.08)'),
+                        color: tr.startsWith('Memorial ')
+                          ? (theme === 'dark' ? '#cbd5e1' : '#334155')
+                          : (theme === 'dark' ? '#fde68a' : '#78350f'),
+                      }}
+                    >
+                      {tr}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {((settlement.leyFlux ?? 0) >= 0.15 ||
             settlement.academyName ||
             settlement.arcaneOrderName ||

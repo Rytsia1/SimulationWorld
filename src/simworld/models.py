@@ -634,6 +634,9 @@ class Settlement:
     ancient_secrets: set[str] = field(default_factory=set)
     deciphered_languages: set[str] = field(default_factory=set)
     ancient_defense_bonus: float = 0.0
+    civic_traditions: list[str] = field(default_factory=list)
+    last_festival_name: str | None = None
+    last_festival_year: int = -100
     arcane_golden_age_until: int = 0
     weave_defense_delta: float = 0.0
     undead_ratio: float = 0.0
@@ -734,6 +737,8 @@ class SettlementSnapshot:
     refugee_strain_years: int = 0
     ancient_secrets: list[str] = field(default_factory=list)
     deciphered_languages: list[str] = field(default_factory=list)
+    civic_traditions: list[str] = field(default_factory=list)
+    last_festival: str | None = None
 
 
 @dataclass
