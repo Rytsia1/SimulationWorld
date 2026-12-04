@@ -10,6 +10,7 @@ import {
   type BiomeGridData,
   type DeadMagicZoneSite,
   type HistoryEvent,
+  type LivingDungeonFrame,
   type RegionSite,
   type RiftSite,
   type SettlementFrame,
@@ -62,6 +63,7 @@ interface RawJsonBundle {
     activeParties?: ActivePartyFrame[];
     activeQuests?: ActiveQuestFrame[];
     activeTradeRoutes?: ActiveTradeRouteFrame[];
+    livingDungeons?: LivingDungeonFrame[];
     settlements?: Array<{
       id: number;
       name: string;
@@ -261,6 +263,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
     activeParties: Array.isArray(sn.activeParties) ? sn.activeParties : [],
     activeQuests: Array.isArray(sn.activeQuests) ? sn.activeQuests : [],
     activeTradeRoutes: Array.isArray(sn.activeTradeRoutes) ? sn.activeTradeRoutes : [],
+    livingDungeons: Array.isArray(sn.livingDungeons) ? sn.livingDungeons : [],
     settlements: (sn.settlements ?? []).map((s) => ({
       id: s.id,
       name: s.name,

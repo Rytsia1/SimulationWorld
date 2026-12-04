@@ -4,6 +4,7 @@ import {
   getCategoryColor,
   getHouseColor,
   type EventCategory,
+  type LivingDungeonFrame,
   type SettlementFrame,
   type SimulationDataset,
   type ThemeMode,
@@ -33,6 +34,12 @@ interface PulseRing {
 
 interface HoverInfo {
   settlement: SettlementFrame;
+  screenX: number;
+  screenY: number;
+}
+
+interface HoverDungeonInfo {
+  dungeon: LivingDungeonFrame;
   screenX: number;
   screenY: number;
 }
@@ -113,6 +120,7 @@ export function WorldMapCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const [hoverDungeon, setHoverDungeon] = useState<HoverDungeonInfo | null>(null);
   const [zoomPct, setZoomPct] = useState(100);
 
   // Mutable animation & camera refs to keep rendering locked at 60 FPS with zero React re-renders
@@ -516,6 +524,46 @@ export function WorldMapCanvas({
           ctx.lineTo(cx - 3.5, cy + 3.5);
           ctx.stroke();
         }
+        ctx.restore();
+      }
+
+      // 5.9 Render permanent Living Dungeon / Ruin Layer nodes (never vanish from the map)
+      for (const d of frame.livingDungeons ?? []) {
+        const dx = wx(d.x);
+        const dy = wy(d.y);
+        const isDepleted = d.status === 'DEPLETED';
+        const hasSeal = Boolean(d.sealedThreat && !d.sealedThreatAwakened);
+        const r = isDepleted ? 4.4 : 5.4;
+
+        ctx.save();
+        if (hasSeal) {
+          const pulse = reducedMotion ? 1.0 : 0.85 + 0.25 * Math.sin(now * 0.005 + d.id);
+          ctx.beginPath();
+          ctx.arc(dx, dy, (r + 3.8) * pulse, 0, Math.PI * 2);
+          ctx.strokeStyle = isDark ? 'rgba(232, 121, 249, 0.72)' : 'rgba(134, 25, 143, 0.68)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        // Ancient ruin stone arch / octagonal vault marker
+        ctx.beginPath();
+        ctx.moveTo(dx - r, dy + r * 0.85);
+        ctx.lineTo(dx - r, dy - r * 0.25);
+        ctx.arc(dx, dy - r * 0.25, r, Math.PI, 0, false);
+        ctx.lineTo(dx + r, dy + r * 0.85);
+        ctx.closePath();
+        ctx.fillStyle = isDepleted
+          ? (isDark ? 'rgba(71, 85, 105, 0.70)' : 'rgba(120, 113, 108, 0.65)')
+          : hasSeal
+            ? (isDark ? 'rgba(88, 28, 135, 0.88)' : 'rgba(107, 33, 168, 0.85)')
+            : (isDark ? 'rgba(120, 82, 34, 0.85)' : 'rgba(146, 104, 46, 0.85)');
+        ctx.fill();
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = isDepleted
+          ? (isDark ? '#94a3b8' : '#57534e')
+          : hasSeal
+            ? (isDark ? '#f0abfc' : '#581c87')
+            : (isDark ? '#fcd34d' : '#78350f');
+        ctx.stroke();
         ctx.restore();
       }
 
@@ -942,6 +990,27 @@ export function WorldMapCanvas({
     return best ? { s: best.s, sx: best.sx, sy: best.sy } : null;
   };
 
+  const findDungeonAt = (clientX: number, clientY: number): { d: LivingDungeonFrame; sx: number; sy: number } | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const { scale, ox, oy } = getTransform(rect.width, rect.height);
+    const frame = getInterpolatedSnapshot(dataset.snapshots, currentYear);
+
+    let best: { d: LivingDungeonFrame; sx: number; sy: number; dist: number } | null = null;
+    for (const d of frame.livingDungeons ?? []) {
+      const sx = ox + d.x * scale;
+      const sy = oy + d.y * scale;
+      const dist = Math.hypot(px - sx, py - sy);
+      if (dist <= 10 && (!best || dist < best.dist)) {
+        best = { d, sx, sy, dist };
+      }
+    }
+    return best ? { d: best.d, sx: best.sx, sy: best.sy } : null;
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
@@ -964,6 +1033,7 @@ export function WorldMapCanvas({
       cameraRef.current.panX = dragRef.current.origPanX + dx;
       cameraRef.current.panY = dragRef.current.origPanY + dy;
       setHoverInfo(null);
+      setHoverDungeon(null);
       return;
     }
 
@@ -971,8 +1041,11 @@ export function WorldMapCanvas({
     hoveredIdRef.current = hit ? hit.s.id : null;
     if (hit) {
       setHoverInfo({ settlement: hit.s, screenX: hit.sx, screenY: hit.sy });
+      setHoverDungeon(null);
     } else {
       setHoverInfo(null);
+      const dhit = findDungeonAt(e.clientX, e.clientY);
+      setHoverDungeon(dhit ? { dungeon: dhit.d, screenX: dhit.sx, screenY: dhit.sy } : null);
     }
   };
 
@@ -1107,6 +1180,49 @@ export function WorldMapCanvas({
               {hoverInfo.settlement.biome}
               {hoverInfo.settlement.shielded ? ' · Dragonbond Shield' : hoverInfo.settlement.danger ? ' · Danger Zone' : ''}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Living Dungeon Hover Tooltip */}
+      {hoverDungeon && !hoverInfo && !cinemaMode && (
+        <div
+          className="pointer-events-none absolute z-20 w-56 rounded border px-3 py-2 text-xs shadow-lg"
+          style={{
+            left: Math.min(
+              (containerRef.current?.clientWidth ?? 600) - 236,
+              Math.max(12, hoverDungeon.screenX + 14),
+            ),
+            top: Math.max(12, hoverDungeon.screenY - 68),
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-semibold">{hoverDungeon.dungeon.name}</span>
+            <span className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+              {hoverDungeon.dungeon.status}
+            </span>
+          </div>
+          <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            <div>
+              Origin: <strong style={{ color: 'var(--text-primary)' }}>{hoverDungeon.dungeon.originRace}</strong> · Fallen Yr {hoverDungeon.dungeon.createdYear.toLocaleString()}
+            </div>
+            <div>
+              Layers: <strong style={{ color: 'var(--text-primary)' }}>{hoverDungeon.dungeon.layersExplored}/{hoverDungeon.dungeon.maxLayers}</strong>
+              {' · '}Tier {hoverDungeon.dungeon.dangerTier} · Tech Vaults: {hoverDungeon.dungeon.buriedTechsCount}
+            </div>
+            {hoverDungeon.dungeon.sealedThreat && !hoverDungeon.dungeon.sealedThreatAwakened && (
+              <div className="font-semibold" style={{ color: theme === 'dark' ? '#f0abfc' : '#7e22ce' }}>
+                Ancient Seal: {hoverDungeon.dungeon.sealedThreat.replace(/_/g, ' ')}
+              </div>
+            )}
+            {hoverDungeon.dungeon.sealedThreatAwakened && (
+              <div className="font-semibold" style={{ color: theme === 'dark' ? '#fca5a5' : '#b91c1c' }}>
+                Seal Breached! Threat Awakened
+              </div>
+            )}
           </div>
         </div>
       )}

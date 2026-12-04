@@ -148,6 +148,24 @@ export interface ActiveTradeRouteFrame {
   smuggled?: boolean;
 }
 
+export interface LivingDungeonFrame {
+  id: number;
+  name: string;
+  originRace: string;
+  biome: string;
+  x: number;
+  y: number;
+  createdYear: number;
+  fallCause: string;
+  layersExplored: number;
+  maxLayers: number;
+  status: 'INTACT' | 'PARTIAL' | 'DEPLETED' | string;
+  dangerTier: number;
+  buriedTechsCount: number;
+  sealedThreat: string | null;
+  sealedThreatAwakened: boolean;
+}
+
 export interface SettlementFrame {
   id: number;
   name: string;
@@ -191,6 +209,7 @@ export interface SnapshotFrame {
   activeParties?: ActivePartyFrame[];
   activeQuests?: ActiveQuestFrame[];
   activeTradeRoutes?: ActiveTradeRouteFrame[];
+  livingDungeons?: LivingDungeonFrame[];
   settlements: SettlementFrame[];
 }
 
@@ -268,7 +287,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'QUEST_EXPIRED' ||
     upper === 'ARTIFACT_BURIED' ||
     upper === 'TRADE_ROUTE_DISRUPTED' ||
-    upper === 'TRADE_SUPPLY_SHOCK'
+    upper === 'TRADE_SUPPLY_SHOCK' ||
+    upper === 'DUNGEON_THREAT_AWAKENED'
   ) {
     return 'CATASTROPHE';
   }
@@ -295,6 +315,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'ARTIFACT_REDISCOVERED' ||
     upper === 'TRADE_ROUTE_ESTABLISHED' ||
     upper === 'TRADE_ROUTE_RESTORED' ||
+    upper === 'DUNGEON_FORMED' ||
+    upper === 'DUNGEON_DELVED' ||
     upper.includes('BREAKTHROUGH') ||
     upper.includes('RELIC') ||
     upper.includes('FOUNDED') ||

@@ -130,6 +130,7 @@ export function getInterpolatedSnapshot(
     activeParties: mergedParties,
     activeQuests: t >= 0.5 ? (b.activeQuests ?? []) : (a.activeQuests ?? []),
     activeTradeRoutes: t >= 0.5 ? (b.activeTradeRoutes ?? []) : (a.activeTradeRoutes ?? []),
+    livingDungeons: t >= 0.5 ? (b.livingDungeons ?? []) : (a.livingDungeons ?? []),
     settlements: merged,
   };
 }

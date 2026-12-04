@@ -9,7 +9,7 @@ from pathlib import Path
 
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.extractor import format_chronicle, list_notable_houses, run_batch_test, trace_lineage
-from simworld.storage import export_web_json, load_artifacts, save_simulation
+from simworld.storage import export_web_json, load_artifacts, load_dungeons, save_simulation
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -84,6 +84,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_art = sub.add_parser("artifacts", help="Inspect Legendary Artifacts and their chronological Object Biographies.")
     p_art.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_art.add_argument("--limit", type=int, default=20, help="Max artifacts to print (default: 20; 0=all)")
+
+    # 6. dungeons
+    p_dng = sub.add_parser("dungeons", help="Inspect permanent Living Dungeons, buried techs, seals & excavations.")
+    p_dng.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_dng.add_argument("--limit", type=int, default=20, help="Max dungeons to print (default: 20; 0=all)")
 
     return parser
 
@@ -174,6 +179,10 @@ def main(argv: list[str] | None = None) -> int:
             f"Disruptions: {st.get('trade_disruptions', 0)} | Supply Shocks: {st.get('trade_supply_shocks', 0)} | "
             f"Trade Wars: {st.get('trade_wars', 0)} | Zhentarim Smuggling: {st.get('trade_smuggling', 0)}"
         )
+        print(
+            f"  Dungeons -> Created: {st.get('dungeons_created', 0)} | Delves: {st.get('dungeons_delved', 0)} | "
+            f"Depleted: {st.get('dungeons_depleted', 0)} | Ancient Threats Awakened: {st.get('dungeon_threats_awakened', 0)}"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:
@@ -261,6 +270,28 @@ def main(argv: list[str] | None = None) -> int:
             )
             for entry in a["history"]:
                 print(f"     Y{int(entry['year']):>5} [{entry['event']:<12}] {entry['detail']}")
+        return 0
+
+    if args.command == "dungeons":
+        dungeons = load_dungeons(args.db)
+        if not dungeons:
+            print("No Living Dungeons recorded in this simulation.")
+            return 0
+        shown = dungeons if args.limit == 0 else dungeons[: args.limit]
+        print(f"=== LIVING DUNGEONS ({len(shown)}/{len(dungeons)}) ===")
+        for d in shown:
+            seal = "None"
+            if d["sealed_threat"]:
+                state = "AWAKENED!" if d["sealed_threat_awakened"] else "SEALED"
+                seal = f"{d['sealed_threat']} ({state})"
+            techs = ", ".join(d["buried_techs"]) if d["buried_techs"] else "none remaining"
+            print(
+                f"\n#{d['id']} {d['name']} ({d['origin_race']} · {d['biome']}) — Fallen Year {d['created_year']:,} ({d['fall_cause']})\n"
+                f"   Status: {d['status']} | Layers: {d['layers_explored']}/{d['max_layers']} | Tier {d['danger_tier']} | "
+                f"Seal: {seal} | Buried Techs: {techs}"
+            )
+            for disc in d["discoveries"]:
+                print(f"     - {disc}")
         return 0
 
     return 1

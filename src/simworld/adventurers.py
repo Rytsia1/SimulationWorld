@@ -10,6 +10,7 @@ from simworld.artifacts import forge_legendary_artifact, try_rediscover_buried_a
 from simworld.celestials import liberate_infernal_vassal, purify_tiles_around
 from simworld.diplomacy import get_or_create_relation
 from simworld.dnd_classes import assign_dnd_class, get_class_spec
+from simworld.dungeons import delve_living_dungeon
 from simworld.knowledge import TECH_CATALOG, recompute_settlement_derived_stats
 from simworld.lichdom import destroy_lich_permanently
 from simworld.models import AdventuringParty, Character, Settlement, World
@@ -323,7 +324,40 @@ def _resolve_party_quest(
         impact = 7 if tier <= 2 else 8
 
         if qtype == "EXPLORE_ANCIENT_RUINS":
-            if home and home.alive:
+            if (
+                home
+                and home.alive
+                and isinstance(party.quest_target_id, str)
+                and party.quest_target_id.startswith("dungeon:")
+            ):
+                did = int(party.quest_target_id[8:])
+                dungeon = world.dungeons.get(did)
+                if dungeon and dungeon.status != "DEPLETED":
+                    res = delve_living_dungeon(
+                        world,
+                        dungeon=dungeon,
+                        delver_settlement=home,
+                        delver_label=f"adventuring party {party.name}",
+                        delver_race=members[0].race,
+                        rng=rng,
+                        emit=emit,
+                        actor_ids=actor_ids,
+                        skill_bonus=min(1.0, _party_avg_level(members) / 16.0),
+                    )
+                    if res.get("threat_awakened"):
+                        impact = 9
+                        reward_note = f"breaching Layer {res['layer']} of {dungeon.name} and awakening an ancient threat"
+                    elif res.get("artifact_recovered"):
+                        impact = 9
+                        reward_note = f"unearthing '{res['artifact_recovered']}' inside {dungeon.name}"
+                    elif res.get("tech_recovered"):
+                        impact = 8
+                        reward_note = f"recovering lost lore from Layer {res['layer']} of {dungeon.name}"
+                    else:
+                        reward_note = f"charting Layer {res['layer']}/{dungeon.max_layers} of {dungeon.name}"
+                else:
+                    reward_note = "scavenging depleted ancient vaults"
+            elif home and home.alive:
                 relic_gain = 2 + tier
                 home.relics += relic_gain
                 home.food = min(max(400.0, home.population * 3.0), home.food + 120.0 * tier)

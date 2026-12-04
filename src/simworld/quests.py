@@ -427,13 +427,47 @@ def generate_world_quests(
                 active_keys.add(("PROTECT_TRADE_ROUTE", sid))
                 posted += 1
 
-    # (8) Ancient Ruins ditemukan -> Explore Ancient Ruins (razed cities or rich unsettled regions)
+    # (8) Ancient Ruins ditemukan -> Explore Ancient Ruins (Living Dungeons first, else unsettled ruin regions)
+    ready_dungeons = [
+        d
+        for d in world.dungeons.values()
+        if d.status != "DEPLETED"
+        and (world.year - d.created_year) >= 120
+        and (world.year - d.last_delve_year) >= 150
+    ]
+    dungeon_posted = False
+    if ready_dungeons and rng.random() < 0.65:
+        d = rng.choice(ready_dungeons)
+        tid = f"dungeon:{d.id}"
+        if can_add("EXPLORE_ANCIENT_RUINS", tid):
+            sp_town = _nearest_living_settlement(world, d.x, d.y)
+            next_layer = d.layers_explored + 1
+            seal_hint = "sealed ancient sanctum" if (next_layer >= d.max_layers and d.sealed_threat) else "buried ruin vaults"
+            _post_quest(
+                world,
+                "EXPLORE_ANCIENT_RUINS",
+                f"Delve {d.name} (Layer {next_layer}/{d.max_layers})",
+                seal_hint,
+                d.x,
+                d.y,
+                tid,
+                sp_town.id if sp_town else None,
+                min_tier=min(3, d.danger_tier),
+                urgency=7 if (next_layer >= d.max_layers and d.sealed_threat) else 6,
+                duration=35,
+                emit=emit,
+                announce=False,
+            )
+            active_keys.add(("EXPLORE_ANCIENT_RUINS", tid))
+            posted += 1
+            dungeon_posted = True
+
     ruin_sites = [
         r
         for r in world.regions.values()
         if r.discovered and r.settled_by is None and (r.relic_richness >= 1.25 or r.buried_techs)
     ]
-    if ruin_sites:
+    if not dungeon_posted and ruin_sites:
         reg = rng.choice(ruin_sites)
         if can_add("EXPLORE_ANCIENT_RUINS", reg.id):
             sp_town = _nearest_living_settlement(world, reg.x, reg.y)

@@ -27,6 +27,11 @@ from simworld.diplomacy import (
     sync_factions_and_tiers,
 )
 from simworld.dnd_classes import get_class_spec
+from simworld.dungeons import (
+    create_living_dungeon_from_ruin,
+    serialize_living_dungeons,
+    step_dungeons_decadal,
+)
 from simworld.ecology import (
     deplete_zone_flora_from_disaster,
     get_eco_zone,
@@ -318,6 +323,10 @@ class SimulationEngine:
             "trade_supply_shocks": sum(1 for e in self.events if e.event_type == "TRADE_SUPPLY_SHOCK"),
             "trade_wars": sum(1 for e in self.events if e.event_type == "TRADE_WAR_DECLARED"),
             "trade_smuggling": sum(1 for e in self.events if e.event_type == "ZHENTARIM_SMUGGLING"),
+            "dungeons_created": len(self.world.dungeons),
+            "dungeons_delved": sum(d.delves_count for d in self.world.dungeons.values()),
+            "dungeons_depleted": sum(1 for d in self.world.dungeons.values() if d.status == "DEPLETED"),
+            "dungeon_threats_awakened": sum(1 for d in self.world.dungeons.values() if d.sealed_threat_awakened),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -355,6 +364,7 @@ class SimulationEngine:
                 active_parties=serialize_active_parties(self.world),
                 active_quests=serialize_active_quests(self.world),
                 active_trade_routes=serialize_active_trade_routes(self.world),
+                living_dungeons=serialize_living_dungeons(self.world),
             )
         )
         # Capture per-settlement states (active + recently razed within 80y so ruins fade naturally)
@@ -540,6 +550,7 @@ class SimulationEngine:
                 max_active_settlements=self.config.max_active_settlements,
             )
             step_artifacts_decadal(self.world, self.rng, self._emit)
+            step_dungeons_decadal(self.world, self.rng, self._emit)
 
         sync_factions_and_tiers(self.world, self._emit)
         self._check_continent_extinction()
@@ -1728,6 +1739,7 @@ class SimulationEngine:
             summary=f"{s.name} ({s.biome.value}) fell to {cause} and was reduced to ruins.",
         )
         bury_artifacts_on_city_razed(self.world, s, cause, self._emit)
+        create_living_dungeon_from_ruin(self.world, s, cause, self._emit)
         check_global_tech_extinction(self.world, remaining_techs, s, cause, self._emit)
 
     def _check_continent_extinction(self) -> bool:

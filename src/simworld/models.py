@@ -138,6 +138,35 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class LivingDungeon:
+    """Permanent Ruin/Dungeon node formed when a settlement is destroyed, preserving techs, artifacts & ancient seals."""
+
+    id: int
+    name: str
+    origin_settlement_id: int
+    origin_settlement_name: str
+    origin_race: str
+    biome: Biome
+    region_id: int
+    x: float
+    y: float
+    created_year: int
+    fall_cause: str
+    buried_techs: set[str] = field(default_factory=set)
+    relic_cache: int = 3
+    sealed_threat: str | None = None  # ABYSSAL_SEAL, DORMANT_LICH, ARCANE_ANOMALY, WYRM_LAIR
+    sealed_threat_label: str | None = None
+    sealed_threat_awakened: bool = False
+    danger_tier: int = 1
+    layers_explored: int = 0
+    max_layers: int = 3
+    status: str = "INTACT"  # INTACT, PARTIAL, DEPLETED
+    delves_count: int = 0
+    last_delve_year: int = 0
+    discoveries: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class TradeRoute:
     """Persistent inter-settlement trade route linking ecology.py biome outputs & dependencies."""
 
@@ -439,6 +468,7 @@ class YearlySnapshot:
     active_parties: list[dict[str, object]] = field(default_factory=list)
     active_quests: list[dict[str, object]] = field(default_factory=list)
     active_trade_routes: list[dict[str, object]] = field(default_factory=list)
+    living_dungeons: list[dict[str, object]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -509,6 +539,7 @@ class World:
     quests: dict[int, Quest] = field(default_factory=dict)
     artifacts: dict[int, LegendaryArtifact] = field(default_factory=dict)
     trade_routes: dict[int, TradeRoute] = field(default_factory=dict)
+    dungeons: dict[int, LivingDungeon] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -540,6 +571,7 @@ class World:
     next_quest_id: int = 1
     next_artifact_id: int = 1
     next_trade_route_id: int = 1
+    next_dungeon_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -629,3 +661,8 @@ class World:
         tid = self.next_trade_route_id
         self.next_trade_route_id += 1
         return tid
+
+    def allocate_dungeon_id(self) -> int:
+        did = self.next_dungeon_id
+        self.next_dungeon_id += 1
+        return did

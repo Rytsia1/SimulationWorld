@@ -1211,6 +1211,88 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(loaded_r["commodity"], "duskwood")
             self.assertEqual(loaded_r["disruptions_count"], 1)
 
+    def test_living_dungeons_persistent_ruins_layers_rediscovery_and_awakened_threats(self) -> None:
+        import random
+        import tempfile
+        from pathlib import Path
+        from simworld.artifacts import bury_artifacts_on_city_razed, forge_legendary_artifact
+        from simworld.dungeons import (
+            create_living_dungeon_from_ruin,
+            delve_living_dungeon,
+            serialize_living_dungeons,
+        )
+        from simworld.storage import load_dungeons, save_simulation
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 200
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        towns = w.living_settlements()
+        s_doomed = towns[0]
+        s_delver = next(s for s in towns if s.race != s_doomed.race and s.id != s_doomed.id)
+        ruler = w.characters[s_doomed.ruler_id]
+
+        # Give doomed city lost tech, an Infernal Pact, and a Legendary Artifact
+        s_doomed.known_techs.add("gunpowder")
+        s_doomed.has_infernal_pact = True
+        w.lost_techs.add("gunpowder")
+        s_delver.known_techs.discard("gunpowder")
+        art = forge_legendary_artifact(w, s_doomed, ruler, "Grimoire", "before the fall", random.Random(1), emit)
+        assert art is not None
+
+        # Destroy city -> becomes permanent Living Dungeon with ABYSSAL_SEAL + buried artifact + gunpowder!
+        bury_artifacts_on_city_razed(w, s_doomed, "an Abyssal Rift", emit)
+        dungeon = create_living_dungeon_from_ruin(w, s_doomed, "an Abyssal Rift", emit)
+        self.assertEqual(dungeon.status, "INTACT")
+        self.assertEqual(dungeon.sealed_threat, "ABYSSAL_SEAL")
+        self.assertIn("gunpowder", dungeon.buried_techs)
+        self.assertEqual(len(serialize_living_dungeons(w)), 1)
+
+        # Millennia later (Year 2400): different civilization delves Layer 1 -> Layer 2 -> Layer 3!
+        w.year = 2400
+        r1 = delve_living_dungeon(w, dungeon, s_delver, f"expedition of {s_delver.name}", s_delver.race, random.Random(2), emit)
+        self.assertEqual(r1["layer"], 1)
+        self.assertEqual(dungeon.status, "PARTIAL")
+
+        w.year = 2500
+        r2 = delve_living_dungeon(w, dungeon, s_delver, f"expedition of {s_delver.name}", s_delver.race, random.Random(3), emit)
+        self.assertEqual(r2["layer"], 2)
+        self.assertIn("gunpowder", s_delver.known_techs)
+        self.assertNotIn("gunpowder", w.lost_techs)
+
+        # Layer 3 Deep Sanctum -> breaches ABYSSAL_SEAL and tears open a new Abyssal Rift!
+        w.year = 2600
+        rifts_before = len(w.abyssal_rifts)
+        # Seed chosen deterministically so rng.random() < breach_prob triggers the seal breach
+        breached = False
+        for try_seed in range(20):
+            dungeon.layers_explored = 2
+            dungeon.status = "PARTIAL"
+            dungeon.sealed_threat_awakened = False
+            r3 = delve_living_dungeon(w, dungeon, s_delver, f"expedition of {s_delver.name}", s_delver.race, random.Random(try_seed), emit, skill_bonus=0.0)
+            if r3["threat_awakened"]:
+                breached = True
+                break
+        self.assertTrue(breached)
+        self.assertEqual(dungeon.status, "DEPLETED")
+        self.assertTrue(dungeon.sealed_threat_awakened)
+        self.assertGreater(len(w.abyssal_rifts), rifts_before)
+        self.assertIn("DUNGEON_THREAT_AWAKENED", {t for t, _, _ in ev_out})
+
+        # SQLite persistence roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "dungeon_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_dungeons(db_path)
+            self.assertGreaterEqual(len(loaded), 1)
+            ld = next(d for d in loaded if d["id"] == dungeon.id)
+            self.assertEqual(ld["sealed_threat"], "ABYSSAL_SEAL")
+            self.assertTrue(ld["sealed_threat_awakened"])
+            self.assertEqual(ld["layers_explored"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

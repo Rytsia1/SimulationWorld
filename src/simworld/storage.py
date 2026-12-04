@@ -154,6 +154,30 @@ CREATE TABLE IF NOT EXISTS trade_routes (
     smuggled INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS dungeons (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    origin_settlement_id INTEGER NOT NULL,
+    origin_settlement_name TEXT NOT NULL,
+    origin_race TEXT NOT NULL,
+    biome TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    created_year INTEGER NOT NULL,
+    fall_cause TEXT NOT NULL,
+    buried_techs_json TEXT NOT NULL,
+    relic_cache INTEGER NOT NULL,
+    sealed_threat TEXT,
+    sealed_threat_label TEXT,
+    sealed_threat_awakened INTEGER NOT NULL,
+    danger_tier INTEGER NOT NULL,
+    layers_explored INTEGER NOT NULL,
+    max_layers INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    delves_count INTEGER NOT NULL,
+    discoveries_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -502,6 +526,43 @@ def save_simulation(
 
             conn.executemany(
                 """
+                INSERT INTO dungeons (
+                    id, name, origin_settlement_id, origin_settlement_name, origin_race,
+                    biome, x, y, created_year, fall_cause, buried_techs_json, relic_cache,
+                    sealed_threat, sealed_threat_label, sealed_threat_awakened, danger_tier,
+                    layers_explored, max_layers, status, delves_count, discoveries_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        d.id,
+                        d.name,
+                        d.origin_settlement_id,
+                        d.origin_settlement_name,
+                        d.origin_race,
+                        d.biome.value,
+                        d.x,
+                        d.y,
+                        d.created_year,
+                        d.fall_cause,
+                        json.dumps(sorted(d.buried_techs)),
+                        d.relic_cache,
+                        d.sealed_threat,
+                        d.sealed_threat_label,
+                        int(d.sealed_threat_awakened),
+                        d.danger_tier,
+                        d.layers_explored,
+                        d.max_layers,
+                        d.status,
+                        d.delves_count,
+                        json.dumps(d.discoveries),
+                    )
+                    for d in sorted(world.dungeons.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
                 INSERT INTO characters (
                     id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
@@ -761,6 +822,26 @@ def load_trade_routes(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_dungeons(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load all persistent Living Dungeons and their excavation histories from a simulation DB."""
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            "SELECT * FROM dungeons ORDER BY created_year ASC, id ASC"
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["sealed_threat_awakened"] = bool(d["sealed_threat_awakened"])
+            d["buried_techs"] = json.loads(d.pop("buried_techs_json"))
+            d["discoveries"] = json.loads(d.pop("discoveries_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     out = Path(json_path)
@@ -880,6 +961,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "activeParties": sn.active_parties,
                 "activeQuests": sn.active_quests,
                 "activeTradeRoutes": sn.active_trade_routes,
+                "livingDungeons": sn.living_dungeons,
                 "settlements": by_year.get(sn.year, []),
             }
             for sn in result.snapshots
