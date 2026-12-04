@@ -645,6 +645,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "isLichRuled": ss.is_lich_ruled,
                 "undeadRatio": ss.undead_ratio,
                 "shadowCells": ss.shadow_cells,
+                "rulerClass": ss.ruler_class,
+                "rulerLevel": ss.ruler_level,
             }
         )
 
@@ -704,6 +706,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "weaveStability": sn.weave_stability,
                 "spellplagueActive": sn.spellplague_active,
                 "migrationYear": sn.migration_year,
+                "activeParties": sn.active_parties,
                 "settlements": by_year.get(sn.year, []),
             }
             for sn in result.snapshots

@@ -869,6 +869,74 @@ class SimulationTests(unittest.TestCase):
                 break
         self.assertTrue(purged)
 
+    def test_12_dnd_classes_and_cross_race_adventuring_parties(self) -> None:
+        import random
+        from simworld.adventurers import (
+            MAX_ACTIVE_PARTIES,
+            _pick_quest_for_party,
+            _resolve_party_quest,
+            _try_form_party,
+            serialize_active_parties,
+            update_adventuring_parties,
+        )
+        from simworld.dnd_classes import DND_CLASS_CATALOG
+        from simworld.fiends import _open_abyssal_rift
+
+        expected_classes = {
+            "Fighter", "Wizard", "Cleric", "Rogue", "Ranger", "Paladin",
+            "Bard", "Druid", "Warlock", "Barbarian", "Sorcerer", "Monk",
+        }
+        self.assertEqual(set(DND_CLASS_CATALOG.keys()), expected_classes)
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 40
+        # Every spawned ruler has one of the 12 D&D classes
+        for c in w.characters.values():
+            self.assertIn(c.dnd_class, expected_classes)
+
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        # Spawn multiple concurrent cross-race parties (3-5 members each)
+        parties = []
+        for idx in range(3):
+            p = _try_form_party(w, random.Random(10 + idx), emit)
+            self.assertIsNotNone(p)
+            assert p is not None
+            parties.append(p)
+            members = [w.characters[cid] for cid in p.member_ids]
+            self.assertGreaterEqual(len(members), 3)
+            self.assertLessEqual(len(members), 5)
+            self.assertGreaterEqual(len({m.race for m in members}), 2)
+            for m in members:
+                self.assertIn(m.dnd_class, expected_classes)
+
+        self.assertEqual(len(serialize_active_parties(w)), 3)
+        self.assertIn("PARTY_FORMED", [t for t, _, _ in ev_out])
+
+        # Verify Tier 3-4 party targets World-Threat quests (e.g. Abyssal Rift) & completes quests
+        rift = _open_abyssal_rift(w, random.Random(5), emit, "test tear")
+        assert rift is not None
+        elite_party = parties[0]
+        elite_members = [w.characters[cid] for cid in elite_party.member_ids]
+        for m in elite_members:
+            m.level = 15
+        world_quest_picked = False
+        for try_seed in range(25):
+            _pick_quest_for_party(w, elite_party, elite_members, random.Random(try_seed))
+            if elite_party.quest_type in ("RIFT_ASSAULT", "LICH_HUNT", "RUIN_EXCAVATION", "SHADOW_RAID"):
+                world_quest_picked = True
+                break
+        self.assertTrue(world_quest_picked)
+
+        # Advance travel & quest resolution across years
+        for yr in range(41, 65):
+            w.year = yr
+            update_adventuring_parties(w, random.Random(yr), emit, eng._kill_character)
+        ev_types = {t for t, _, _ in ev_out}
+        self.assertIn("QUEST_COMPLETED", ev_types)
+
 
 if __name__ == "__main__":
     unittest.main()

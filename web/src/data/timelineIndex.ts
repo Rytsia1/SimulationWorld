@@ -82,6 +82,8 @@ export function getInterpolatedSnapshot(
           ((sa.undeadRatio ?? 0) + ((sb.undeadRatio ?? 0) - (sa.undeadRatio ?? 0)) * t).toFixed(3),
         ),
         shadowCells: t >= 0.5 ? sb.shadowCells : sa.shadowCells,
+        rulerClass: t >= 0.5 ? sb.rulerClass : sa.rulerClass,
+        rulerLevel: t >= 0.5 ? sb.rulerLevel : sa.rulerLevel,
       });
     } else {
       merged.push(sa);
@@ -93,6 +95,18 @@ export function getInterpolatedSnapshot(
       merged.push(sb);
     }
   }
+
+  // Smoothly interpolate active Adventuring Parties moving across the 60x60 grid
+  const bParties = new Map((b.activeParties ?? []).map((p) => [p.id, p]));
+  const mergedParties = (a.activeParties ?? []).map((pa) => {
+    const pb = bParties.get(pa.id);
+    if (!pb) return pa;
+    return {
+      ...(t >= 0.5 ? pb : pa),
+      x: Number((pa.x + (pb.x - pa.x) * t).toFixed(2)),
+      y: Number((pa.y + (pb.y - pa.y) * t).toFixed(2)),
+    };
+  });
 
   return {
     year: Math.round(year),
@@ -106,6 +120,7 @@ export function getInterpolatedSnapshot(
     ),
     spellplagueActive: t >= 0.5 ? Boolean(b.spellplagueActive) : Boolean(a.spellplagueActive),
     migrationYear: a.migrationYear || b.migrationYear,
+    activeParties: mergedParties,
     settlements: merged,
   };
 }

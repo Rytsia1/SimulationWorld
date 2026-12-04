@@ -403,6 +403,57 @@ export function WorldMapCanvas({
         ctx.restore();
       }
 
+      // 7.5 Render active cross-race Adventuring Parties gliding across the 60x60 map
+      for (const party of frame.activeParties ?? []) {
+        const px = wx(party.x);
+        const py = wy(party.y);
+        const tx = wx(party.targetX);
+        const ty = wy(party.targetY);
+        const tierColor =
+          party.tier >= 3
+            ? (isDark ? '#facc15' : '#a16207')
+            : (isDark ? '#38bdf8' : '#0369a1');
+
+        ctx.save();
+        // Faint dashed quest travel vector
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isDark ? 'rgba(250, 204, 21, 0.35)' : 'rgba(161, 98, 7, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Diamond compass hero marker
+        const sz = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(px, py - sz);
+        ctx.lineTo(px + sz, py);
+        ctx.lineTo(px, py + sz);
+        ctx.lineTo(px - sz, py);
+        ctx.closePath();
+        ctx.fillStyle = tierColor;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
+        ctx.stroke();
+
+        // Compact label when zoomed or high-tier legends
+        if (cameraRef.current.zoom >= 1.1 || party.tier >= 3) {
+          const tag = `${party.name} · Lv ${Math.round(party.avgLevel)}`;
+          ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(tag).width;
+          ctx.fillStyle = isDark ? 'rgba(12, 17, 23, 0.78)' : 'rgba(250, 245, 234, 0.86)';
+          ctx.fillRect(px - tw / 2 - 3, py + 7, tw + 6, 11.5);
+          ctx.fillStyle = tierColor;
+          ctx.fillText(tag, px, py + 15.5);
+        }
+        ctx.restore();
+      }
+
+
       // 5.6 Render active Dead Magic Zones & global Spellplague blue-fire aura
       for (const dmz of ds.metadata.deadMagicZones ?? []) {
         if (yr < dmz.createdYear || yr >= dmz.expiresYear) continue;
@@ -433,6 +484,57 @@ export function WorldMapCanvas({
         ctx.fillText('DEAD MAGIC ZONE', dx, dy - rad * 0.45);
         ctx.restore();
       }
+
+      // 7.5 Render active cross-race Adventuring Parties gliding across the 60x60 map
+      for (const party of frame.activeParties ?? []) {
+        const px = wx(party.x);
+        const py = wy(party.y);
+        const tx = wx(party.targetX);
+        const ty = wy(party.targetY);
+        const tierColor =
+          party.tier >= 3
+            ? (isDark ? '#facc15' : '#a16207')
+            : (isDark ? '#38bdf8' : '#0369a1');
+
+        ctx.save();
+        // Faint dashed quest travel vector
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isDark ? 'rgba(250, 204, 21, 0.35)' : 'rgba(161, 98, 7, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Diamond compass hero marker
+        const sz = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(px, py - sz);
+        ctx.lineTo(px + sz, py);
+        ctx.lineTo(px, py + sz);
+        ctx.lineTo(px - sz, py);
+        ctx.closePath();
+        ctx.fillStyle = tierColor;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
+        ctx.stroke();
+
+        // Compact label when zoomed or high-tier legends
+        if (cameraRef.current.zoom >= 1.1 || party.tier >= 3) {
+          const tag = `${party.name} · Lv ${Math.round(party.avgLevel)}`;
+          ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(tag).width;
+          ctx.fillStyle = isDark ? 'rgba(12, 17, 23, 0.78)' : 'rgba(250, 245, 234, 0.86)';
+          ctx.fillRect(px - tw / 2 - 3, py + 7, tw + 6, 11.5);
+          ctx.fillStyle = tierColor;
+          ctx.fillText(tag, px, py + 15.5);
+        }
+        ctx.restore();
+      }
+
 
       const weaveStab = frame.weaveStability ?? 100;
       if (frame.spellplagueActive || weaveStab < 85) {
@@ -465,6 +567,57 @@ export function WorldMapCanvas({
         ctx.fillText(badgeText, bx + 8, by + 14.5);
         ctx.restore();
       }
+
+      // 7.5 Render active cross-race Adventuring Parties gliding across the 60x60 map
+      for (const party of frame.activeParties ?? []) {
+        const px = wx(party.x);
+        const py = wy(party.y);
+        const tx = wx(party.targetX);
+        const ty = wy(party.targetY);
+        const tierColor =
+          party.tier >= 3
+            ? (isDark ? '#facc15' : '#a16207')
+            : (isDark ? '#38bdf8' : '#0369a1');
+
+        ctx.save();
+        // Faint dashed quest travel vector
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isDark ? 'rgba(250, 204, 21, 0.35)' : 'rgba(161, 98, 7, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Diamond compass hero marker
+        const sz = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(px, py - sz);
+        ctx.lineTo(px + sz, py);
+        ctx.lineTo(px, py + sz);
+        ctx.lineTo(px - sz, py);
+        ctx.closePath();
+        ctx.fillStyle = tierColor;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
+        ctx.stroke();
+
+        // Compact label when zoomed or high-tier legends
+        if (cameraRef.current.zoom >= 1.1 || party.tier >= 3) {
+          const tag = `${party.name} · Lv ${Math.round(party.avgLevel)}`;
+          ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(tag).width;
+          ctx.fillStyle = isDark ? 'rgba(12, 17, 23, 0.78)' : 'rgba(250, 245, 234, 0.86)';
+          ctx.fillRect(px - tw / 2 - 3, py + 7, tw + 6, 11.5);
+          ctx.fillStyle = tierColor;
+          ctx.fillText(tag, px, py + 15.5);
+        }
+        ctx.restore();
+      }
+
 
       // 6. Dynastic Lineage connecting arcs when a House filter is active
       if (selHouse) {
@@ -514,6 +667,57 @@ export function WorldMapCanvas({
         ctx.stroke();
         ctx.restore();
       }
+
+      // 7.5 Render active cross-race Adventuring Parties gliding across the 60x60 map
+      for (const party of frame.activeParties ?? []) {
+        const px = wx(party.x);
+        const py = wy(party.y);
+        const tx = wx(party.targetX);
+        const ty = wy(party.targetY);
+        const tierColor =
+          party.tier >= 3
+            ? (isDark ? '#facc15' : '#a16207')
+            : (isDark ? '#38bdf8' : '#0369a1');
+
+        ctx.save();
+        // Faint dashed quest travel vector
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isDark ? 'rgba(250, 204, 21, 0.35)' : 'rgba(161, 98, 7, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Diamond compass hero marker
+        const sz = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(px, py - sz);
+        ctx.lineTo(px + sz, py);
+        ctx.lineTo(px, py + sz);
+        ctx.lineTo(px - sz, py);
+        ctx.closePath();
+        ctx.fillStyle = tierColor;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
+        ctx.stroke();
+
+        // Compact label when zoomed or high-tier legends
+        if (cameraRef.current.zoom >= 1.1 || party.tier >= 3) {
+          const tag = `${party.name} · Lv ${Math.round(party.avgLevel)}`;
+          ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(tag).width;
+          ctx.fillStyle = isDark ? 'rgba(12, 17, 23, 0.78)' : 'rgba(250, 245, 234, 0.86)';
+          ctx.fillRect(px - tw / 2 - 3, py + 7, tw + 6, 11.5);
+          ctx.fillStyle = tierColor;
+          ctx.fillText(tag, px, py + 15.5);
+        }
+        ctx.restore();
+      }
+
 
       for (const s of active) {
         const sx = wx(s.x);
@@ -603,6 +807,107 @@ export function WorldMapCanvas({
         ctx.restore();
       }
 
+      // 7.5 Render active cross-race Adventuring Parties gliding across the 60x60 map
+      for (const party of frame.activeParties ?? []) {
+        const px = wx(party.x);
+        const py = wy(party.y);
+        const tx = wx(party.targetX);
+        const ty = wy(party.targetY);
+        const tierColor =
+          party.tier >= 3
+            ? (isDark ? '#facc15' : '#a16207')
+            : (isDark ? '#38bdf8' : '#0369a1');
+
+        ctx.save();
+        // Faint dashed quest travel vector
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isDark ? 'rgba(250, 204, 21, 0.35)' : 'rgba(161, 98, 7, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Diamond compass hero marker
+        const sz = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(px, py - sz);
+        ctx.lineTo(px + sz, py);
+        ctx.lineTo(px, py + sz);
+        ctx.lineTo(px - sz, py);
+        ctx.closePath();
+        ctx.fillStyle = tierColor;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
+        ctx.stroke();
+
+        // Compact label when zoomed or high-tier legends
+        if (cameraRef.current.zoom >= 1.1 || party.tier >= 3) {
+          const tag = `${party.name} · Lv ${Math.round(party.avgLevel)}`;
+          ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(tag).width;
+          ctx.fillStyle = isDark ? 'rgba(12, 17, 23, 0.78)' : 'rgba(250, 245, 234, 0.86)';
+          ctx.fillRect(px - tw / 2 - 3, py + 7, tw + 6, 11.5);
+          ctx.fillStyle = tierColor;
+          ctx.fillText(tag, px, py + 15.5);
+        }
+        ctx.restore();
+      }
+
+      // 7.5 Render active cross-race Adventuring Parties gliding across the 60x60 map
+      for (const party of frame.activeParties ?? []) {
+        const px = wx(party.x);
+        const py = wy(party.y);
+        const tx = wx(party.targetX);
+        const ty = wy(party.targetY);
+        const tierColor =
+          party.tier >= 3
+            ? (isDark ? '#facc15' : '#a16207')
+            : (isDark ? '#38bdf8' : '#0369a1');
+
+        ctx.save();
+        // Faint dashed quest travel vector
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isDark ? 'rgba(250, 204, 21, 0.35)' : 'rgba(161, 98, 7, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Diamond compass hero marker
+        const sz = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(px, py - sz);
+        ctx.lineTo(px + sz, py);
+        ctx.lineTo(px, py + sz);
+        ctx.lineTo(px - sz, py);
+        ctx.closePath();
+        ctx.fillStyle = tierColor;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
+        ctx.stroke();
+
+        // Compact label when zoomed or high-tier legends
+        if (cameraRef.current.zoom >= 1.1 || party.tier >= 3) {
+          const tag = `${party.name} · Lv ${Math.round(party.avgLevel)}`;
+          ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(tag).width;
+          ctx.fillStyle = isDark ? 'rgba(12, 17, 23, 0.78)' : 'rgba(250, 245, 234, 0.86)';
+          ctx.fillRect(px - tw / 2 - 3, py + 7, tw + 6, 11.5);
+          ctx.fillStyle = tierColor;
+          ctx.fillText(tag, px, py + 15.5);
+        }
+        ctx.restore();
+      }
+
+
       // 8. Expanding event pulse rings
       const durationMs = 1200;
       const alivePulses: PulseRing[] = [];
@@ -633,6 +938,57 @@ export function WorldMapCanvas({
         }
         ctx.restore();
       }
+
+      // 7.5 Render active cross-race Adventuring Parties gliding across the 60x60 map
+      for (const party of frame.activeParties ?? []) {
+        const px = wx(party.x);
+        const py = wy(party.y);
+        const tx = wx(party.targetX);
+        const ty = wy(party.targetY);
+        const tierColor =
+          party.tier >= 3
+            ? (isDark ? '#facc15' : '#a16207')
+            : (isDark ? '#38bdf8' : '#0369a1');
+
+        ctx.save();
+        // Faint dashed quest travel vector
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isDark ? 'rgba(250, 204, 21, 0.35)' : 'rgba(161, 98, 7, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Diamond compass hero marker
+        const sz = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(px, py - sz);
+        ctx.lineTo(px + sz, py);
+        ctx.lineTo(px, py + sz);
+        ctx.lineTo(px - sz, py);
+        ctx.closePath();
+        ctx.fillStyle = tierColor;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
+        ctx.stroke();
+
+        // Compact label when zoomed or high-tier legends
+        if (cameraRef.current.zoom >= 1.1 || party.tier >= 3) {
+          const tag = `${party.name} · Lv ${Math.round(party.avgLevel)}`;
+          ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(tag).width;
+          ctx.fillStyle = isDark ? 'rgba(12, 17, 23, 0.78)' : 'rgba(250, 245, 234, 0.86)';
+          ctx.fillRect(px - tw / 2 - 3, py + 7, tw + 6, 11.5);
+          ctx.fillStyle = tierColor;
+          ctx.fillText(tag, px, py + 15.5);
+        }
+        ctx.restore();
+      }
+
       pulsesRef.current = alivePulses;
 
       // 9. Minimal cartographic compass rose in bottom-left corner

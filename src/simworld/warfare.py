@@ -8,6 +8,7 @@ from typing import Callable
 
 from simworld.celestials import liberate_infernal_vassal
 from simworld.diplomacy import get_or_create_relation, rel_key
+from simworld.dnd_classes import get_class_spec
 from simworld.ecology import (
     deplete_zone_flora_from_disaster,
     get_faction_domestication_military_bonus,
@@ -102,10 +103,14 @@ def _side_military_strength(
     if zhent_bonus > 0.0:
         total_strength *= 1.0 + zhent_bonus
 
-    # Commander traits modify tactical effectiveness
+    # Commander traits & D&D class martial/arcane bonus modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5
     cunning = commander.trait("cunning") if (commander and commander.alive) else 0.5
-    tactical_mult = (0.85 + 0.28 * courage + 0.24 * cunning) * rng.uniform(0.82, 1.18)
+    cls_mil = 0.0
+    if commander and commander.alive:
+        cspec = get_class_spec(commander.dnd_class)
+        cls_mil = cspec.military_bonus * (0.25 if (cspec.is_arcane and plague_now) else 1.0)
+    tactical_mult = (0.85 + 0.28 * courage + 0.24 * cunning + cls_mil) * rng.uniform(0.82, 1.18)
     return total_strength * tactical_mult, mobilized, commander, leader_towns
 
 

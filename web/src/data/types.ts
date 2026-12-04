@@ -63,6 +63,28 @@ export interface RegionSite {
   isDangerZone: boolean;
 }
 
+export interface PartyMemberInfo {
+  name: string;
+  race: string;
+  cls: string;
+  level: number;
+}
+
+export interface ActivePartyFrame {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  avgLevel: number;
+  tier: number;
+  questType: string;
+  questLabel: string;
+  questsCompleted: number;
+  members: PartyMemberInfo[];
+}
+
 export interface SettlementFrame {
   id: number;
   name: string;
@@ -84,6 +106,8 @@ export interface SettlementFrame {
   isLichRuled?: boolean;
   undeadRatio?: number;
   shadowCells?: string[];
+  rulerClass?: string;
+  rulerLevel?: number;
 }
 
 export interface SnapshotFrame {
@@ -96,6 +120,7 @@ export interface SnapshotFrame {
   weaveStability?: number;
   spellplagueActive?: boolean;
   migrationYear: boolean;
+  activeParties?: ActivePartyFrame[];
   settlements: SettlementFrame[];
 }
 
@@ -167,7 +192,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'SPELLPLAGUE_TRIGGERED' ||
     upper === 'DEAD_MAGIC_ZONE_FORMED' ||
     upper === 'NECROPOLIS_RISEN' ||
-    upper === 'CULT_WHISPER'
+    upper === 'CULT_WHISPER' ||
+    upper === 'PARTY_TPK'
   ) {
     return 'CATASTROPHE';
   }
@@ -208,7 +234,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'DEAD_MAGIC_ZONE_HEALED' ||
     upper === 'LICH_DESTROYED' ||
     upper === 'HARPER_RESCUE' ||
-    upper === 'ENCLAVE_INTERVENTION'
+    upper === 'ENCLAVE_INTERVENTION' ||
+    upper === 'PARTY_FORMED' ||
+    upper === 'QUEST_COMPLETED' ||
+    upper === 'HERO_RETIRED'
   ) {
     return 'DISCOVERY';
   }

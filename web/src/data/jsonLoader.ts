@@ -2,6 +2,7 @@ import { finalizeDataset } from './timelineIndex';
 import {
   extractHouseHint,
   mapRawEventTypeToCategory,
+  type ActivePartyFrame,
   type BiomeGridData,
   type DeadMagicZoneSite,
   type HistoryEvent,
@@ -53,6 +54,7 @@ interface RawJsonBundle {
     spellplague_active?: boolean;
     migrationYear?: boolean;
     migration_year?: boolean;
+    activeParties?: ActivePartyFrame[];
     settlements?: Array<{
       id: number;
       name: string;
@@ -74,6 +76,8 @@ interface RawJsonBundle {
       isLichRuled?: boolean;
       undeadRatio?: number;
       shadowCells?: string[];
+      rulerClass?: string;
+      rulerLevel?: number;
     }>;
   }>;
   events?: Array<{
@@ -242,6 +246,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
     weaveStability: sn.weaveStability ?? sn.weave_stability ?? 100,
     spellplagueActive: Boolean(sn.spellplagueActive ?? sn.spellplague_active ?? false),
     migrationYear: Boolean(sn.migrationYear ?? sn.migration_year ?? false),
+    activeParties: Array.isArray(sn.activeParties) ? sn.activeParties : [],
     settlements: (sn.settlements ?? []).map((s) => ({
       id: s.id,
       name: s.name,
@@ -263,6 +268,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       isLichRuled: Boolean(s.isLichRuled ?? false),
       undeadRatio: s.undeadRatio ?? 0,
       shadowCells: Array.isArray(s.shadowCells) ? s.shadowCells : [],
+      rulerClass: s.rulerClass,
+      rulerLevel: s.rulerLevel,
     })),
   }));
 

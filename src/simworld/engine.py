@@ -7,6 +7,7 @@ import random
 import time
 from dataclasses import dataclass, field
 
+from simworld.adventurers import serialize_active_parties, update_adventuring_parties
 from simworld.ai import choose_ruler_action
 from simworld.celestials import initialize_settlement_faith, update_divine_balance
 from simworld.diplomacy import (
@@ -17,6 +18,7 @@ from simworld.diplomacy import (
     step_internal_politics,
     sync_factions_and_tiers,
 )
+from simworld.dnd_classes import get_class_spec
 from simworld.ecology import (
     deplete_zone_flora_from_disaster,
     get_eco_zone,
@@ -273,6 +275,10 @@ class SimulationEngine:
             "zhentarim_contracts": sum(1 for e in self.events if e.event_type == "ZHENTARIM_MERCENARIES"),
             "enclave_interventions": sum(1 for e in self.events if e.event_type == "ENCLAVE_INTERVENTION"),
             "cult_whispers": sum(1 for e in self.events if e.event_type == "CULT_WHISPER"),
+            "parties_formed": len(self.world.adventuring_parties),
+            "quests_completed": sum(1 for e in self.events if e.event_type == "QUEST_COMPLETED"),
+            "party_tpks": sum(1 for e in self.events if e.event_type == "PARTY_TPK"),
+            "heroes_retired": sum(1 for e in self.events if e.event_type == "HERO_RETIRED"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -307,6 +313,7 @@ class SimulationEngine:
                 weave_stability=round(self.world.weave_stability, 1),
                 spellplague_active=is_spellplague_active(self.world),
                 migration_year=migration_year,
+                active_parties=serialize_active_parties(self.world),
             )
         )
         # Capture per-settlement states (active + recently razed within 80y so ruins fade naturally)
@@ -341,6 +348,8 @@ class SimulationEngine:
                     is_lich_ruled=bool(s.alive and ruler and ruler.alive and ruler.is_lich),
                     undead_ratio=round(s.undead_ratio, 3) if s.alive else 0.0,
                     shadow_cells=get_settlement_shadow_cells(self.world, s.id) if s.alive else [],
+                    ruler_class=ruler.dnd_class if ruler else "Fighter",
+                    ruler_level=ruler.level if ruler else 1,
                 )
             )
 
@@ -429,6 +438,14 @@ class SimulationEngine:
             rng=self.rng,
             emit=self._emit,
             recompute_stats_fn=recompute_settlement_derived_stats,
+        )
+
+        # Phase 2.11: Micro-Scale Cross-Race Adventuring Parties (3-5 D&D Heroes, Tiers 1-4)
+        update_adventuring_parties(
+            world=self.world,
+            rng=self.rng,
+            emit=self._emit,
+            kill_char_fn=self._kill_character,
         )
 
         # Phase 3: Faction Diplomacy Matrix, Alliances, Internal House Politics & Multi-Year Warfare
@@ -555,6 +572,7 @@ class SimulationEngine:
                     )
 
             empathy_bonus = 0.05 * ruler.trait("empathy") if (ruler and ruler.alive) else 0.0
+            class_food_bonus = get_class_spec(ruler.dnd_class).food_bonus if (ruler and ruler.alive) else 0.0
             ally_bonus = min(0.12, 0.03 * sum(1 for aid in s.allies if self.world.settlements[aid].alive))
 
             crop_bonus = 0.12 if "crop_rotation" in s.known_techs else 0.0
@@ -598,6 +616,7 @@ class SimulationEngine:
                 + trade_bonus
                 + coastal_trade
                 + eco_food_bonus
+                + class_food_bonus
                 + weave_food_mod
             ) * eff_harvest * self.rng.uniform(0.90, 1.10)
 
@@ -1382,6 +1401,13 @@ class SimulationEngine:
     # PHASE 4: Aging, Death, Succession & Dynasty Lifecycle
     # ------------------------------------------------------------------
     def _phase_aging_and_succession(self) -> None:
+        # Ensure any retired legendary adventurer who ascended to a throne is tracked in living_char_ids
+        for st in self.world.living_settlements():
+            if st.ruler_id is not None and st.ruler_id not in self._living_char_ids:
+                rc = self.world.characters.get(st.ruler_id)
+                if rc and rc.alive:
+                    self._register_character(rc)
+
         living_chars = [self.world.characters[cid] for cid in sorted(self._living_char_ids)]
 
         # 1. Age characters & evaluate race-specific lifespan mortality (Liches are immortal!)

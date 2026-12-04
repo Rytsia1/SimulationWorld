@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 
+from simworld.dnd_classes import assign_dnd_class
 from simworld.models import (
     Biome,
     Character,
@@ -135,6 +136,8 @@ def spawn_character(
         if parent_traits is not None
         else random_traits(rng, subrace_id)
     )
+    dnd_cls = assign_dnd_class(traits, subrace_id, rng)
+    start_level = rng.randint(1, 3) if role == "ADVENTURER" else (1 if role == "HEIR" else rng.randint(3, 6))
     char = Character(
         id=world.allocate_character_id(),
         name=generate_person_name(rng),
@@ -148,6 +151,8 @@ def spawn_character(
         subrace_id=spec.id,
         settlement_id=settlement_id,
         role=role,
+        dnd_class=dnd_cls,
+        level=start_level,
     )
     world.characters[char.id] = char
     return char

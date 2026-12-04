@@ -6,6 +6,7 @@ import random
 from dataclasses import dataclass
 from typing import Callable
 
+from simworld.dnd_classes import get_class_spec
 from simworld.ecology import get_firelichen_research_bonus
 from simworld.models import Biome, Character, DiplomacyStatus, Region, Settlement, World
 from simworld.races import get_race_spec
@@ -175,6 +176,7 @@ def research_settlement_knowledge(
     if region.relic_richness >= 1.8 and chosen_id in ("ironworking", "gunpowder", "siege_engineering", "runic_metallurgy"):
         race_research_mult += 0.45
     race_research_mult += get_firelichen_research_bonus(world, s, chosen_id)
+    race_research_mult += get_class_spec(ruler.dnd_class).research_bonus
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))

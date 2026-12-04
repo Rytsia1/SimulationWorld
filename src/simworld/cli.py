@@ -154,6 +154,10 @@ def main(argv: list[str] | None = None) -> int:
             f"Harper Rescues: {st.get('harper_rescues', 0)} | Zhentarim Mercs: {st.get('zhentarim_contracts', 0)} | "
             f"Enclave Saves: {st.get('enclave_interventions', 0)} | Cult Whispers: {st.get('cult_whispers', 0)}"
         )
+        print(
+            f"  Adventurers -> Parties: {st.get('parties_formed', 0)} | Quests Completed: {st.get('quests_completed', 0)} | "
+            f"TPKs: {st.get('party_tpks', 0)} | Legends Retired: {st.get('heroes_retired', 0)}"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:

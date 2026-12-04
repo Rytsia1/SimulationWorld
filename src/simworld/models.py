@@ -87,6 +87,8 @@ class Character:
     subrace_id: str = "human"
     settlement_id: int | None = None
     role: str = "RULER"
+    dnd_class: str = "Fighter"
+    level: int = 3
     death_year: int | None = None
     death_cause: str | None = None
     is_dragon_tamer: bool = False
@@ -133,6 +135,29 @@ class InfernalPact:
     soul_tax_active: bool = True
     active: bool = True
     broken_year: int | None = None
+
+
+@dataclass(slots=True)
+class AdventuringParty:
+    """Micro-scale cross-race party of 3-5 D&D adventurers taking local & world-threat quests."""
+
+    id: int
+    name: str
+    member_ids: list[int]
+    home_settlement_id: int
+    x: float
+    y: float
+    target_x: float
+    target_y: float
+    quest_type: str
+    quest_label: str
+    quest_target_id: int | str | None = None
+    quest_tier: int = 1
+    founded_year: int = 1
+    quests_completed: int = 0
+    active: bool = True
+    disbanded_year: int | None = None
+    outcome: str | None = None
 
 
 @dataclass(slots=True)
@@ -331,6 +356,7 @@ class YearlySnapshot:
     weave_stability: float = 100.0
     spellplague_active: bool = False
     migration_year: bool = False
+    active_parties: list[dict[str, object]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -358,6 +384,8 @@ class SettlementSnapshot:
     is_lich_ruled: bool = False
     undead_ratio: float = 0.0
     shadow_cells: list[str] = field(default_factory=list)
+    ruler_class: str = "Fighter"
+    ruler_level: int = 3
 
 
 @dataclass
@@ -390,6 +418,7 @@ class World:
     liches_destroyed: int = 0
     shadow_orders: dict[str, ShadowOrder] = field(default_factory=dict)
     zhentarim_mercenaries: dict[int, int] = field(default_factory=dict)
+    adventuring_parties: dict[int, AdventuringParty] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -417,6 +446,7 @@ class World:
     next_pact_id: int = 1
     next_host_id: int = 1
     next_dmz_id: int = 1
+    next_party_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -486,3 +516,8 @@ class World:
         did = self.next_dmz_id
         self.next_dmz_id += 1
         return did
+
+    def allocate_party_id(self) -> int:
+        pid = self.next_party_id
+        self.next_party_id += 1
+        return pid

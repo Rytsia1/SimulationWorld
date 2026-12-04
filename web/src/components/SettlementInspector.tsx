@@ -92,6 +92,11 @@ export function SettlementInspector({
               <div className="mt-0.5 text-xs font-semibold">
                 {settlement.ruler} of House {settlement.house}
               </div>
+              {settlement.rulerClass && (
+                <div className="mt-0.5 text-[11px] font-medium" style={{ color: 'var(--accent-gold)' }}>
+                  Lv {settlement.rulerLevel ?? 3} {settlement.rulerClass}
+                </div>
+              )}
             </div>
             {settlement.house && settlement.house !== 'Unclaimed' && (
               <button
