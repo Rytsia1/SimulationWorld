@@ -121,6 +121,8 @@ class DiplomacyRelation:
     status: DiplomacyStatus = DiplomacyStatus.NEUTRAL
     truce_until_year: int = 0
     grudge: float = 0.0
+    last_common_threat_year: int = -100
+    last_mediation_log_year: int = -100
 
 
 @dataclass(slots=True)

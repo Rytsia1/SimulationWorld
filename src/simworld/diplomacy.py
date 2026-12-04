@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import math
 import random
+from pathlib import Path
 from typing import Callable
 
 from simworld.models import (
+    Biome,
     Character,
     DiplomacyRelation,
     DiplomacyStatus,
@@ -17,6 +20,38 @@ from simworld.models import (
 )
 from simworld.races import get_race_spec
 from simworld.worldgen import clamp
+
+
+def _load_diplomacy_matrix() -> dict[str, dict[str, float]]:
+    path = Path(__file__).with_name("diplomacy_matrix.json")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        g1: {g2: float(val) for g2, val in row.items()}
+        for g1, row in raw["matrix"].items()
+    }
+
+
+BASE_DIPLOMACY_MATRIX: dict[str, dict[str, float]] = _load_diplomacy_matrix()
+
+
+def get_diplomacy_group(subrace_id: str) -> str:
+    """Map a subrace_id onto one of the 9 diplomacy matrix groups."""
+    spec = get_race_spec(subrace_id)
+    if spec.id == "dark_elf":
+        return "Dark_Elf"
+    if spec.race == "Elf":
+        return "Elf_HW"
+    if spec.race == "Dwarf":
+        return "Dwarf"
+    if spec.race == "Dragonborn":
+        return "Dragonborn_Metallic" if spec.alignment_group == "Metallic" else "Dragonborn_Chromatic"
+    if spec.race == "Halfling":
+        return "Halfling"
+    if spec.race == "Half-Elf":
+        return "Half_Elf"
+    if spec.race == "Half-Orc":
+        return "Half_Orc"
+    return "Human"
 
 IDEOLOGIES: tuple[str, ...] = (
     "Flamebound",
@@ -42,6 +77,58 @@ def rel_key(fa: int, fb: int) -> tuple[int, int]:
     return (fa, fb) if fa < fb else (fb, fa)
 
 
+def compute_initial_relation_score(world: World, fac_a: Faction, fac_b: Faction) -> float:
+    """Compute initial bilateral score from the 9x9 Base Matrix + Sub-race Special Offsets."""
+    grp_a = get_diplomacy_group(fac_a.subrace_id)
+    grp_b = get_diplomacy_group(fac_b.subrace_id)
+    score = BASE_DIPLOMACY_MATRIX.get(grp_a, {}).get(grp_b, 0.0)
+
+    towns_a = world.faction_settlements(fac_a.id)
+    towns_b = world.faction_settlements(fac_b.id)
+    avg_tech_a = sum(s.tech_level for s in towns_a) / len(towns_a) if towns_a else 1.0
+    avg_tech_b = sum(s.tech_level for s in towns_b) / len(towns_b) if towns_b else 1.0
+
+    # 1. High Elf: -15 vs short-lived races (Human, Half-Orc, Dragonborn), +10 vs high tech
+    if fac_a.subrace_id == "high_elf":
+        if grp_b in ("Human", "Half_Orc", "Dragonborn_Metallic", "Dragonborn_Chromatic"):
+            score -= 15.0
+        if avg_tech_b >= 4.0:
+            score += 10.0
+    if fac_b.subrace_id == "high_elf":
+        if grp_a in ("Human", "Half_Orc", "Dragonborn_Metallic", "Dragonborn_Chromatic"):
+            score -= 15.0
+        if avg_tech_a >= 4.0:
+            score += 10.0
+
+    # 2. Wood Elf: -10 vs any faction expanding into FOREST settlements near them
+    if fac_a.subrace_id == "wood_elf" and grp_b != "Elf_HW":
+        if any(s.biome == Biome.FOREST for s in towns_b) and _min_faction_distance(world, fac_a.id, fac_b.id) <= 28.0:
+            score -= 10.0
+    if fac_b.subrace_id == "wood_elf" and grp_a != "Elf_HW":
+        if any(s.biome == Biome.FOREST for s in towns_a) and _min_faction_distance(world, fac_a.id, fac_b.id) <= 28.0:
+            score -= 10.0
+
+    # 3. Mountain Dwarf: -15 vs all other races (isolationist), +10 extra vs fellow Dwarf
+    if fac_a.subrace_id == "mountain_dwarf":
+        score += 10.0 if grp_b == "Dwarf" else -15.0
+    if fac_b.subrace_id == "mountain_dwarf":
+        score += 10.0 if grp_a == "Dwarf" else -15.0
+
+    # 4. Hill Dwarf: +15 vs Human and Halfling (surface trade focus)
+    if fac_a.subrace_id == "hill_dwarf" and grp_b in ("Human", "Halfling"):
+        score += 15.0
+    if fac_b.subrace_id == "hill_dwarf" and grp_a in ("Human", "Halfling"):
+        score += 15.0
+
+    # 5. Lightfoot Halfling: +10 vs any COASTAL faction (nomadic sea trade)
+    if fac_a.subrace_id == "lightfoot_halfling" and any(s.biome == Biome.COASTAL for s in towns_b):
+        score += 10.0
+    if fac_b.subrace_id == "lightfoot_halfling" and any(s.biome == Biome.COASTAL for s in towns_a):
+        score += 10.0
+
+    return round(clamp(score, -100.0, 100.0), 2)
+
+
 def get_or_create_relation(world: World, fa: int, fb: int) -> DiplomacyRelation:
     key = rel_key(fa, fb)
     rel = world.diplomacy.get(key)
@@ -50,24 +137,11 @@ def get_or_create_relation(world: World, fa: int, fb: int) -> DiplomacyRelation:
         fac_a = world.factions.get(key[0])
         fac_b = world.factions.get(key[1])
         if fac_a and fac_b:
-            sp_a = get_race_spec(fac_a.subrace_id)
-            sp_b = get_race_spec(fac_b.subrace_id)
-            # High Elf initial distrust toward short-lived races
-            if sp_a.has_trait("short_lived_penalty") and sp_b.lifespan_max < 150:
-                init_score -= 22.0
-            if sp_b.has_trait("short_lived_penalty") and sp_a.lifespan_max < 150:
-                init_score -= 22.0
-            # Half-Elf & Metallic Dragonborn natural goodwill
-            if sp_a.has_trait("diplomacy_mastery") or sp_b.has_trait("diplomacy_mastery"):
-                init_score += 14.0
-            if sp_a.has_trait("metallic_diplomacy") or sp_b.has_trait("metallic_diplomacy"):
-                init_score += 8.0
-            if sp_a.has_trait("isolationist") or sp_b.has_trait("isolationist"):
-                init_score -= 10.0
+            init_score = compute_initial_relation_score(world, fac_a, fac_b)
         rel = DiplomacyRelation(
             faction_a=key[0],
             faction_b=key[1],
-            score=round(clamp(init_score, -100.0, 100.0), 2),
+            score=init_score,
             status=DiplomacyStatus.NEUTRAL,
         )
         world.diplomacy[key] = rel
@@ -188,8 +262,55 @@ def _min_faction_distance(world: World, fa_id: int, fb_id: int) -> float:
     return best
 
 
+def _grudge_decay_rate(subrace_id: str) -> float:
+    """Human & Half-Orc forget grudges rapidly (+2/yr); Elf & Dwarf remember for centuries (+0.2/yr)."""
+    spec = get_race_spec(subrace_id)
+    if spec.race in ("Human", "Half-Orc"):
+        return 2.0
+    if spec.race in ("Elf", "Dwarf"):
+        return 0.2
+    return 0.8
+
+
+def apply_common_threat_boost(
+    world: World,
+    affected_faction_ids: set[int],
+    threat_name: str,
+    emit: EmitFn,
+) -> None:
+    """
+    Common Threat mechanic: when a global disaster (Dragon Migration, Plague, Ash Winter) strikes
+    multiple factions simultaneously, grant a +20 relation boost (max 1x per 30-year cycle per pair).
+    """
+    fids = sorted(fid for fid in affected_faction_ids if fid in world.factions and world.factions[fid].alive)
+    if len(fids) < 2:
+        return
+
+    for i in range(len(fids)):
+        for j in range(i + 1, len(fids)):
+            rel = get_or_create_relation(world, fids[i], fids[j])
+            if rel.status == DiplomacyStatus.AT_WAR:
+                continue
+            if world.year - rel.last_common_threat_year < 30:
+                continue
+            rel.last_common_threat_year = world.year
+            prev_score = rel.score
+            rel.score = round(clamp(rel.score + 20.0, -100.0, 100.0), 2)
+            # Log notable diplomatic thaws caused by shared crisis
+            if prev_score < 0.0 <= rel.score:
+                fa = world.factions[fids[i]]
+                fb = world.factions[fids[j]]
+                emit(
+                    "COMMON_THREAT_THAW",
+                    6,
+                    f"Shared survival against {threat_name} thawed relations between {fa.name} and {fb.name} (+20).",
+                    [cid for cid in (fa.ruler_id, fb.ruler_id) if cid is not None],
+                    fa.capital_settlement_id,
+                )
+
+
 def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None:
-    """Update bilateral diplomacy scores (-100..+100), expire truces, and form/break alliances."""
+    """Update bilateral diplomacy scores (-100..+100), mediate via Half-Elves, and form/break alliances."""
     factions = sorted(world.living_factions(), key=lambda f: f.id)
     if len(factions) < 2:
         return
@@ -199,6 +320,26 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
     hegemon_id = max(powers, key=lambda fid: powers[fid])
     danger_factions = {
         f.id for f in factions if any(s.is_danger_zone for s in world.faction_settlements(f.id))
+    }
+
+    # Precompute Half-Elf mediation pairs: any (A, B) both ALLIED with the same Half-Elf faction
+    mediated_pairs: dict[tuple[int, int], Faction] = {}
+    for he_fac in factions:
+        if he_fac.race != "Half-Elf":
+            continue
+        allied_ids = [
+            other.id
+            for other in factions
+            if other.id != he_fac.id
+            and get_or_create_relation(world, he_fac.id, other.id).status == DiplomacyStatus.ALLIED
+        ]
+        for x in range(len(allied_ids)):
+            for y in range(x + 1, len(allied_ids)):
+                mediated_pairs.setdefault(rel_key(allied_ids[x], allied_ids[y]), he_fac)
+
+    # Precompute biome sets per faction for border-sharing friction
+    faction_biomes: dict[int, set[Biome]] = {
+        f.id: {s.biome for s in world.faction_settlements(f.id)} for f in factions
     }
 
     for i in range(len(factions)):
@@ -219,50 +360,79 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
 
             # 2. Compute annual relation drift
             dist = _min_faction_distance(world, fa.id, fb.id)
+            amb_a = ra.trait("ambition") if ra else 0.5
+            amb_b = rb.trait("ambition") if rb else 0.5
             avg_emp = 0.5 * ((ra.trait("empathy") if ra else 0.5) + (rb.trait("empathy") if rb else 0.5))
             avg_cun = 0.5 * ((ra.trait("cunning") if ra else 0.5) + (rb.trait("cunning") if rb else 0.5))
-            max_amb = max((ra.trait("ambition") if ra else 0.5), (rb.trait("ambition") if rb else 0.5))
+            max_amb = max(amb_a, amb_b)
 
             drift = 0.0
-            # Geographic border friction (scaled to map_width, e.g. 22 tiles on 60x60)
+            # Border Friction (-1 to -3 per year when sharing a biome border / close frontier, amplified by high ambition)
             friction_dist = world.map_width * 0.36
-            if dist < friction_dist:
-                drift -= (1.5 - avg_emp * 0.9) * ((friction_dist - dist) / friction_dist)
-            # Maritime COASTAL trade synergy fosters diplomatic goodwill
-            if any(s.biome.value == "COASTAL" for s in world.faction_settlements(fa.id)) and any(
-                s.biome.value == "COASTAL" for s in world.faction_settlements(fb.id)
-            ):
+            shared_biome = bool(faction_biomes[fa.id] & faction_biomes[fb.id])
+            if dist < friction_dist or (shared_biome and dist < friction_dist * 1.25):
+                amb_factor = clamp(0.5 * (amb_a + amb_b), 0.2, 1.0)
+                friction_mag = 1.0 + 2.0 * amb_factor * (0.6 if shared_biome else 0.4)
+                drift -= clamp(friction_mag - avg_emp * 0.6, 0.8, 3.0)
+
+            # Maritime COASTAL trade synergy
+            if Biome.COASTAL in faction_biomes[fa.id] and Biome.COASTAL in faction_biomes[fb.id]:
                 drift += 0.55
+
             # Ideology alignment / clash
             if fa.ideology == fb.ideology:
-                drift += 0.9
+                drift += 0.85
             elif (fa.ideology, fb.ideology) in CLASHING_IDEOLOGIES:
-                drift -= 1.25
+                drift -= 1.20
+
             # Shared global dragon threat solidarity
             if fa.id in danger_factions and fb.id in danger_factions:
-                drift += 1.15
+                drift += 0.90
+
             # Balance-of-power solidarity against a dominant hegemon
             if fa.id != hegemon_id and fb.id != hegemon_id and max_power > 2.2 * max(powers[fa.id], powers[fb.id], 1.0):
-                drift += 1.1 * (0.5 + avg_cun)
+                drift += 1.05 * (0.5 + avg_cun)
 
-            # Ruler traits, racial diplomacy biases & long-memory grudge decay
+            # Racial & ruler trait modifiers
             sp_a = get_race_spec(fa.subrace_id)
             sp_b = get_race_spec(fb.subrace_id)
             if sp_a.has_trait("diplomacy_mastery") or sp_b.has_trait("diplomacy_mastery"):
                 drift += 1.25
             if sp_a.has_trait("metallic_diplomacy") or sp_b.has_trait("metallic_diplomacy"):
-                drift += 0.75
+                drift += 0.70
             if sp_a.has_trait("isolationist") or sp_b.has_trait("isolationist"):
                 drift -= 0.70
 
-            drift += 1.45 * (avg_emp - 0.45) - 1.55 * (max_amb - 0.50)
-            if rel.grudge > 0.0:
-                long_mem = sp_a.has_trait("long_memory") or sp_b.has_trait("long_memory")
-                drift -= min(1.8 if long_mem else 1.5, rel.grudge * 0.06)
-                rel.grudge = max(0.0, rel.grudge - (0.035 if long_mem else 0.15))
+            drift += 1.35 * (avg_emp - 0.45) - 1.45 * (max_amb - 0.50)
 
-            # Mean reversion gentle pull + deterministic noise
-            drift += -0.012 * rel.score + rng.uniform(-1.3, 1.3)
+            # 3. Grudge Decay (+2.0/yr for Human/Half-Orc; +0.2/yr for Elf/Dwarf)
+            mediator = mediated_pairs.get(rel_key(fa.id, fb.id))
+            if rel.grudge > 0.0:
+                decay_rate = min(_grudge_decay_rate(fa.subrace_id), _grudge_decay_rate(fb.subrace_id))
+                if mediator is not None:
+                    decay_rate *= 2.0
+                recovered = min(rel.grudge, decay_rate)
+                rel.grudge = round(max(0.0, rel.grudge - recovered), 2)
+                drift += recovered
+
+            # 4. Half-Elf Diplomatic Mediation (+4/yr when allied to two mutually hostile factions)
+            if mediator is not None and (rel.score < 0.0 or rel.grudge > 0.0):
+                prev_s = rel.score
+                drift += 4.0
+                if prev_s < -5.0 and (world.year - rel.last_mediation_log_year >= 40):
+                    rel.last_mediation_log_year = world.year
+                    emit(
+                        "DIPLOMATIC_MEDIATION",
+                        6,
+                        f"{mediator.name} (Half-Elf) mediated between hostile {fa.name} and {fb.name}, "
+                        f"accelerating reconciliation.",
+                        [cid for cid in (mediator.ruler_id, fa.ruler_id, fb.ruler_id) if cid is not None],
+                        mediator.capital_settlement_id,
+                    )
+
+            # Gentle mean reversion toward race baseline + deterministic noise
+            baseline = compute_initial_relation_score(world, fa, fb)
+            drift += (baseline - rel.score) * 0.015 + rng.uniform(-1.2, 1.2)
             rel.score = round(clamp(rel.score + drift, -100.0, 100.0), 2)
 
             # 3. Alliance formation (empathy/cunning, shared threat, or Half-Elf/Metallic bonus)

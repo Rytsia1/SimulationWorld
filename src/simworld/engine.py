@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from simworld.ai import choose_ruler_action
 from simworld.diplomacy import (
+    apply_common_threat_boost,
     create_faction_for_settlement,
     get_or_create_relation,
     step_diplomacy_phase,
@@ -379,6 +380,7 @@ class SimulationEngine:
 
         # Periodic Continental Plague every 135 years striking dense cities (resisted by Stout Halfling / Hill Dwarf)
         plague_active = (year >= 135) and (year % 135 == 0)
+        plague_hit_factions: set[int] = set()
         if plague_active and self.world.living_settlements():
             self._emit(
                 event_type="CONTINENTAL_PLAGUE",
@@ -395,6 +397,7 @@ class SimulationEngine:
 
             # Plague impact on dense settlements (heavily mitigated by plague_resistance)
             if plague_active and s.population >= 380:
+                plague_hit_factions.add(s.faction_id)
                 p_res = spec.resistance("plague")
                 plague_frac = clamp((0.26 - 0.22 * p_res) * self.rng.uniform(0.8, 1.2), 0.02, 0.34)
                 plague_dead = max(5, int(s.population * plague_frac))
@@ -499,6 +502,14 @@ class SimulationEngine:
             s.fortification = max(0.0, round(s.fortification - 0.011, 4))
             recompute_settlement_derived_stats(s)
 
+        if plague_hit_factions:
+            apply_common_threat_boost(self.world, plague_hit_factions, "the Continental Plague", self._emit)
+        if year >= 210 and blight_phase == 0:
+            surface_factions = {
+                s.faction_id for s in self.world.living_settlements() if s.biome != Biome.UNDERGROUND
+            }
+            apply_common_threat_boost(self.world, surface_factions, "the Ash Winter Blight", self._emit)
+
     # ------------------------------------------------------------------
     # PHASE 2: Global Rules & Periodic Threats
     # ------------------------------------------------------------------
@@ -562,7 +573,9 @@ class SimulationEngine:
         warded = 0
         scorched = 0
         razed = 0
+        migration_hit_factions: set[int] = set()
         for s in targets:
+            migration_hit_factions.add(s.faction_id)
             ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
             if self.world.settlement_is_dragon_shielded(s) and ruler:
                 warded += 1
@@ -643,6 +656,13 @@ class SimulationEngine:
                 f"{scorched} burned, {razed} razed to ashes."
             ),
         )
+        if migration_hit_factions:
+            apply_common_threat_boost(
+                self.world,
+                migration_hit_factions,
+                "the Elder Wyrm Surge" if elder_surge else "the Great Dragon Migration",
+                self._emit,
+            )
         return True
 
     def _phase_biome_disasters(self) -> None:

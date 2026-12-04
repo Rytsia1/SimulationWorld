@@ -167,6 +167,59 @@ class SimulationTests(unittest.TestCase):
         self.assertGreater(wm1.compute_habitat_fitness("dragonborn_white", tundra_tile), wm1.compute_habitat_fitness("human", tundra_tile))
         self.assertGreater(wm1.compute_habitat_fitness("dark_elf", under_tile), wm1.compute_habitat_fitness("human", under_tile))
 
+    def test_9x9_diplomacy_matrix_offsets_grudge_decay_and_mediation(self) -> None:
+        import random
+        from simworld.diplomacy import (
+            BASE_DIPLOMACY_MATRIX,
+            apply_common_threat_boost,
+            compute_initial_relation_score,
+            get_or_create_relation,
+            step_diplomacy_phase,
+        )
+        from simworld.models import DiplomacyStatus, Faction, FactionTier
+
+        # 1. Verify exact 9x9 matrix values
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Halfling"]["Halfling"], 40)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Dragonborn_Metallic"]["Dragonborn_Chromatic"], -60)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Dragonborn_Chromatic"]["Dragonborn_Chromatic"], -10)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Elf_HW"]["Dark_Elf"], -70)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Half_Elf"]["Human"], 30)
+
+        # 2. Verify Sub-race Offsets & Grudge Decay + Half-Elf Mediation
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        # Create test factions: High Elf, Human, Dwarf, Half-Elf
+        f_he = Faction(101, "High Elf", "H1", 1, None, "Archivist", 1, "Elf", "high_elf", FactionTier.CITY_STATE, True)
+        f_hu = Faction(102, "Human", "H2", 1, None, "Expansionist", 1, "Human", "human", FactionTier.CITY_STATE, True)
+        f_dw = Faction(103, "Mountain Dwarf", "H3", 1, None, "Traditionalist", 1, "Dwarf", "mountain_dwarf", FactionTier.CITY_STATE, True)
+        f_helf = Faction(104, "Half-Elf", "H4", 1, None, "Mercantile", 1, "Half-Elf", "half_elf", FactionTier.CITY_STATE, True)
+        for fac in (f_he, f_hu, f_dw, f_helf):
+            w.factions[fac.id] = fac
+
+        # High Elf vs Human: base +10, offset -15 => -5
+        self.assertEqual(compute_initial_relation_score(w, f_he, f_hu), -5.0)
+        # Mountain Dwarf vs Human: base +10, offset -15 => -5
+        self.assertEqual(compute_initial_relation_score(w, f_dw, f_hu), -5.0)
+
+        # Common Threat +20 boost
+        events_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: events_out.append((et, imp, sm))
+        rel_dw_he = get_or_create_relation(w, f_dw.id, f_he.id)
+        before = rel_dw_he.score
+        apply_common_threat_boost(w, {f_dw.id, f_he.id}, "Dragon Migration", emit)
+        self.assertEqual(rel_dw_he.score, before + 20.0)
+
+        # Half-Elf Mediation accelerates grudge decay and heals hostile pair
+        rel_hu_dw = get_or_create_relation(w, f_hu.id, f_dw.id)
+        rel_hu_dw.score = -45.0
+        rel_hu_dw.grudge = 20.0
+        get_or_create_relation(w, f_helf.id, f_hu.id).status = DiplomacyStatus.ALLIED
+        get_or_create_relation(w, f_helf.id, f_dw.id).status = DiplomacyStatus.ALLIED
+
+        step_diplomacy_phase(w, random.Random(1), emit)
+        self.assertGreater(rel_hu_dw.score, -45.0)
+        self.assertLess(rel_hu_dw.grudge, 20.0)
+
 
 if __name__ == "__main__":
     unittest.main()
