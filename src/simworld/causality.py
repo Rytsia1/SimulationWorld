@@ -139,8 +139,8 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
     ),
     # --- Quests, Adventurers & Artifacts ---
     "QUEST_POSTED": (
-        ("TRADE_ROUTE_DISRUPTED", "POSTED_FOR", 6, True),
         ("TRADE_SUPPLY_SHOCK", "POSTED_FOR", 6, True),
+        ("TRADE_ROUTE_DISRUPTED", "POSTED_FOR", 6, True),
         ("ABYSSAL_RIFT_OPENED", "POSTED_FOR", 8, False),
         ("DUNGEON_FORMED", "POSTED_FOR", 12, False),
         ("APEX_RAMPAGE", "POSTED_FOR", 8, False),
