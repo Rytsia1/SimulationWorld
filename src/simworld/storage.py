@@ -137,6 +137,23 @@ CREATE TABLE IF NOT EXISTS artifacts (
     history_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS trade_routes (
+    id INTEGER PRIMARY KEY,
+    exporter_settlement_id INTEGER NOT NULL,
+    importer_settlement_id INTEGER NOT NULL,
+    commodity TEXT NOT NULL,
+    commodity_label TEXT NOT NULL,
+    route_mode TEXT NOT NULL,
+    established_year INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    active_years INTEGER NOT NULL,
+    dependency REAL NOT NULL,
+    disrupted_year INTEGER,
+    disruption_cause TEXT,
+    disruptions_count INTEGER NOT NULL,
+    smuggled INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -456,6 +473,35 @@ def save_simulation(
 
             conn.executemany(
                 """
+                INSERT INTO trade_routes (
+                    id, exporter_settlement_id, importer_settlement_id, commodity, commodity_label,
+                    route_mode, established_year, status, active_years, dependency,
+                    disrupted_year, disruption_cause, disruptions_count, smuggled
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        r.id,
+                        r.exporter_settlement_id,
+                        r.importer_settlement_id,
+                        r.commodity,
+                        r.commodity_label,
+                        r.route_mode,
+                        r.established_year,
+                        r.status,
+                        r.active_years,
+                        round(r.dependency, 3),
+                        r.disrupted_year,
+                        r.disruption_cause,
+                        r.disruptions_count,
+                        int(r.smuggled),
+                    )
+                    for r in sorted(world.trade_routes.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
                 INSERT INTO characters (
                     id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
@@ -691,6 +737,30 @@ def load_artifacts(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_trade_routes(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load all Trade Routes with exporter/importer settlement names from a simulation DB."""
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT tr.*, e.name AS exporter_name, i.name AS importer_name
+            FROM trade_routes tr
+            LEFT JOIN settlements e ON e.id = tr.exporter_settlement_id
+            LEFT JOIN settlements i ON i.id = tr.importer_settlement_id
+            ORDER BY tr.established_year ASC, tr.id ASC
+            """
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["smuggled"] = bool(d["smuggled"])
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     out = Path(json_path)
@@ -724,6 +794,10 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "rulerClass": ss.ruler_class,
                 "rulerLevel": ss.ruler_level,
                 "artifacts": ss.artifacts,
+                "tradeImports": ss.trade_imports,
+                "tradeExports": ss.trade_exports,
+                "tradeShockYears": ss.trade_shock_years,
+                "tradeUnrest": ss.trade_unrest,
             }
         )
 
@@ -805,6 +879,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "migrationYear": sn.migration_year,
                 "activeParties": sn.active_parties,
                 "activeQuests": sn.active_quests,
+                "activeTradeRoutes": sn.active_trade_routes,
                 "settlements": by_year.get(sn.year, []),
             }
             for sn in result.snapshots

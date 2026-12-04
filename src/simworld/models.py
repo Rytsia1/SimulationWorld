@@ -138,6 +138,27 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class TradeRoute:
+    """Persistent inter-settlement trade route linking ecology.py biome outputs & dependencies."""
+
+    id: int
+    exporter_settlement_id: int
+    importer_settlement_id: int
+    commodity: str
+    commodity_label: str
+    route_mode: str  # "LAND" or "SEA"
+    established_year: int
+    status: str = "ACTIVE"  # ACTIVE, DISRUPTED, COLLAPSED
+    active_years: int = 0
+    dependency: float = 0.0  # 0.0..1.0 (>= 0.45 triggers Supply Shock when severed)
+    disrupted_year: int | None = None
+    disrupted_until: int = 0
+    disruption_cause: str | None = None
+    disruptions_count: int = 0
+    smuggled: bool = False
+
+
+@dataclass(slots=True)
 class LegendaryArtifact:
     """One-of-a-kind mythic artifact with a full multi-millennium Object Biography."""
 
@@ -369,6 +390,9 @@ class Settlement:
     archive_level: int = 0  # 0=None, 1=Scribal Hall, 2=Great Library, 3=Grand Citadel Archive
     eco_defense_bonus: float = 0.0
     artifact_defense_bonus: float = 0.0
+    trade_defense_bonus: float = 0.0
+    trade_shock_years: int = 0
+    trade_unrest: float = 0.0
     last_spore_outbreak_year: int = -100
     faith_level: float = 40.0
     zealotry: float = 0.0
@@ -414,6 +438,7 @@ class YearlySnapshot:
     migration_year: bool = False
     active_parties: list[dict[str, object]] = field(default_factory=list)
     active_quests: list[dict[str, object]] = field(default_factory=list)
+    active_trade_routes: list[dict[str, object]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -444,6 +469,10 @@ class SettlementSnapshot:
     ruler_class: str = "Fighter"
     ruler_level: int = 3
     artifacts: list[dict[str, object]] = field(default_factory=list)
+    trade_imports: list[str] = field(default_factory=list)
+    trade_exports: list[str] = field(default_factory=list)
+    trade_shock_years: int = 0
+    trade_unrest: float = 0.0
 
 
 @dataclass
@@ -479,6 +508,7 @@ class World:
     adventuring_parties: dict[int, AdventuringParty] = field(default_factory=dict)
     quests: dict[int, Quest] = field(default_factory=dict)
     artifacts: dict[int, LegendaryArtifact] = field(default_factory=dict)
+    trade_routes: dict[int, TradeRoute] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -509,6 +539,7 @@ class World:
     next_party_id: int = 1
     next_quest_id: int = 1
     next_artifact_id: int = 1
+    next_trade_route_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -593,3 +624,8 @@ class World:
         aid = self.next_artifact_id
         self.next_artifact_id += 1
         return aid
+
+    def allocate_trade_route_id(self) -> int:
+        tid = self.next_trade_route_id
+        self.next_trade_route_id += 1
+        return tid

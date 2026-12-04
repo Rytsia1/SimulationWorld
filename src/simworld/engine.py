@@ -70,6 +70,13 @@ from simworld.shadow_orders import (
     initialize_shadow_orders,
     update_shadow_orders,
 )
+from simworld.trade import (
+    get_settlement_trade_food_modifier,
+    has_bluecap_import_protection,
+    serialize_active_trade_routes,
+    serialize_settlement_trade_io,
+    update_trade_routes,
+)
 from simworld.warfare import declare_war, step_war_declarations, step_war_resolution
 from simworld.weave import (
     get_weave_settlement_modifiers,
@@ -305,6 +312,12 @@ class SimulationEngine:
                 ),
                 default=0,
             ),
+            "trade_routes_total": len(self.world.trade_routes),
+            "trade_routes_active": sum(1 for r in self.world.trade_routes.values() if r.status == "ACTIVE"),
+            "trade_disruptions": sum(r.disruptions_count for r in self.world.trade_routes.values()),
+            "trade_supply_shocks": sum(1 for e in self.events if e.event_type == "TRADE_SUPPLY_SHOCK"),
+            "trade_wars": sum(1 for e in self.events if e.event_type == "TRADE_WAR_DECLARED"),
+            "trade_smuggling": sum(1 for e in self.events if e.event_type == "ZHENTARIM_SMUGGLING"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -341,6 +354,7 @@ class SimulationEngine:
                 migration_year=migration_year,
                 active_parties=serialize_active_parties(self.world),
                 active_quests=serialize_active_quests(self.world),
+                active_trade_routes=serialize_active_trade_routes(self.world),
             )
         )
         # Capture per-settlement states (active + recently razed within 80y so ruins fade naturally)
@@ -352,6 +366,7 @@ class SimulationEngine:
             house = ruler.house if ruler else "Unclaimed"
             ruler_name = ruler.name if ruler else "None"
             fac = self.world.factions.get(s.faction_id)
+            t_imps, t_exps = serialize_settlement_trade_io(self.world, s.id) if s.alive else ([], [])
             self.settlement_snapshots.append(
                 SettlementSnapshot(
                     year=yr,
@@ -378,6 +393,10 @@ class SimulationEngine:
                     ruler_class=ruler.dnd_class if ruler else "Fighter",
                     ruler_level=ruler.level if ruler else 1,
                     artifacts=serialize_settlement_artifacts(self.world, s.id) if s.alive else [],
+                    trade_imports=t_imps,
+                    trade_exports=t_exps,
+                    trade_shock_years=s.trade_shock_years if s.alive else 0,
+                    trade_unrest=round(s.trade_unrest, 1) if s.alive else 0.0,
                 )
             )
 
@@ -466,6 +485,14 @@ class SimulationEngine:
             rng=self.rng,
             emit=self._emit,
             recompute_stats_fn=recompute_settlement_derived_stats,
+        )
+
+        # Phase 2.10b: Inter-Settlement Trade Routes, Biome Dependencies & Supply Shock Dominoes
+        update_trade_routes(
+            world=self.world,
+            rng=self.rng,
+            emit=self._emit,
+            declare_war_fn=declare_war,
         )
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
@@ -623,16 +650,26 @@ class SimulationEngine:
             )
             base_food = tile.base_food_yield if tile is not None else region.fertility
 
-            # Blight resistance & Underground Bluecap sporebread allow ignoring surface volcanic/Ash Winters
+            # Blight resistance & Underground Bluecap sporebread (native or imported!) resist Ash Winters
             bluecap_immune = (
                 s.biome == Biome.UNDERGROUND and eco_zone is not None and eco_zone.resource_abundance >= 20.0
             )
-            blight_res = 1.0 if bluecap_immune else max(spec.resistance("blight"), 0.85 if s.biome == Biome.UNDERGROUND else 0.0)
+            bluecap_import = has_bluecap_import_protection(self.world, s)
+            blight_res = (
+                1.0
+                if bluecap_immune
+                else max(
+                    spec.resistance("blight"),
+                    0.85 if s.biome == Biome.UNDERGROUND else 0.0,
+                    0.65 if bluecap_import else 0.0,
+                )
+            )
             eff_harvest = (
                 1.0 - (1.0 - harvest_mod) * (1.0 - blight_res)
                 if blight_active
                 else 1.0
             )
+            trade_food_mod = get_settlement_trade_food_modifier(self.world, s)
 
             # Food production & consumption driven by tile base_food_yield, Habitat Fitness & Ecology flora/livestock
             yield_per_capita = (
@@ -642,6 +679,7 @@ class SimulationEngine:
                 + crop_bonus
                 + empathy_bonus
                 + ally_bonus
+                + trade_food_mod
                 + ship_bonus
                 + trade_bonus
                 + coastal_trade

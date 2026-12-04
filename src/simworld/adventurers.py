@@ -19,6 +19,7 @@ from simworld.quests import (
     reopen_escalated_quest_after_tpk,
 )
 from simworld.races import get_race_spec
+from simworld.trade import reopen_trade_route_by_heroes
 from simworld.weave import is_in_dead_magic_zone, is_spellplague_active
 from simworld.worldgen import clamp, generate_house_name, spawn_character
 
@@ -353,7 +354,14 @@ def _resolve_party_quest(
                 reward_note = f"clearing {sp} hunting grounds"
 
         elif qtype == "PROTECT_TRADE_ROUTE":
-            if isinstance(party.quest_target_id, str) and party.quest_target_id.startswith("zone:"):
+            if isinstance(party.quest_target_id, str) and party.quest_target_id.startswith("route:"):
+                rid = int(party.quest_target_id[6:])
+                if reopen_trade_route_by_heroes(world, rid, f"adventuring party {party.name}", emit):
+                    impact = 8
+                    reward_note = "breaking the blockade and reopening a vital trade lifeline"
+                else:
+                    reward_note = "escorting merchant caravans"
+            elif isinstance(party.quest_target_id, str) and party.quest_target_id.startswith("zone:"):
                 zid = party.quest_target_id[5:]
                 zone = world.eco_zones.get(zid)
                 if zone:

@@ -130,6 +130,24 @@ export interface ActiveQuestFrame {
   failedAttempts: number;
 }
 
+export interface ActiveTradeRouteFrame {
+  id: number;
+  exporterId: number;
+  exporterName: string;
+  importerId: number;
+  importerName: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  commodity: string;
+  mode: 'LAND' | 'SEA' | string;
+  status: 'ACTIVE' | 'DISRUPTED' | string;
+  dependency: number;
+  cause: string | null;
+  smuggled?: boolean;
+}
+
 export interface SettlementFrame {
   id: number;
   name: string;
@@ -154,6 +172,10 @@ export interface SettlementFrame {
   rulerClass?: string;
   rulerLevel?: number;
   artifacts?: ArtifactBadge[];
+  tradeImports?: string[];
+  tradeExports?: string[];
+  tradeShockYears?: number;
+  tradeUnrest?: number;
 }
 
 export interface SnapshotFrame {
@@ -168,6 +190,7 @@ export interface SnapshotFrame {
   migrationYear: boolean;
   activeParties?: ActivePartyFrame[];
   activeQuests?: ActiveQuestFrame[];
+  activeTradeRoutes?: ActiveTradeRouteFrame[];
   settlements: SettlementFrame[];
 }
 
@@ -243,7 +266,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'PARTY_TPK' ||
     upper === 'QUEST_ESCALATED' ||
     upper === 'QUEST_EXPIRED' ||
-    upper === 'ARTIFACT_BURIED'
+    upper === 'ARTIFACT_BURIED' ||
+    upper === 'TRADE_ROUTE_DISRUPTED' ||
+    upper === 'TRADE_SUPPLY_SHOCK'
   ) {
     return 'CATASTROPHE';
   }
@@ -259,7 +284,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'ANTI_LICH_CRUSADE' ||
     upper === 'ZHENTARIM_MERCENARIES' ||
     upper === 'ZHENTARIM_SABOTAGE' ||
-    upper === 'ARTIFACT_LOOTED'
+    upper === 'ARTIFACT_LOOTED' ||
+    upper === 'TRADE_WAR_DECLARED'
   ) {
     return 'WAR';
   }
@@ -267,6 +293,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'DRAGONBOND_FORGED' ||
     upper === 'ARTIFACT_FORGED' ||
     upper === 'ARTIFACT_REDISCOVERED' ||
+    upper === 'TRADE_ROUTE_ESTABLISHED' ||
+    upper === 'TRADE_ROUTE_RESTORED' ||
     upper.includes('BREAKTHROUGH') ||
     upper.includes('RELIC') ||
     upper.includes('FOUNDED') ||

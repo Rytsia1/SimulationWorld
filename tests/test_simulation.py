@@ -1121,6 +1121,96 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(loaded_blade["longest_burial_years"], 3000)
             self.assertEqual(len(loaded_blade["history"]), 5)
 
+    def test_trade_routes_dependencies_kraken_blockade_domino_and_reopen(self) -> None:
+        import random
+        import tempfile
+        from pathlib import Path
+        from simworld.ecology import get_eco_zone
+        from simworld.models import Biome
+        from simworld.quests import generate_world_quests
+        from simworld.storage import load_trade_routes, save_simulation
+        from simworld.trade import (
+            establish_trade_route,
+            get_settlement_trade_food_modifier,
+            reopen_trade_route_by_heroes,
+            serialize_active_trade_routes,
+            serialize_settlement_trade_io,
+            update_trade_routes,
+        )
+        from simworld.warfare import declare_war
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 100
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        towns = w.living_settlements()
+        forest_city = next((s for s in towns if s.biome == Biome.FOREST), towns[0])
+        coastal_city = next((s for s in towns if s.biome == Biome.COASTAL and s.id != forest_city.id), None)
+        if coastal_city is None:
+            coastal_city = next(s for s in towns if s.id != forest_city.id)
+            coastal_city.biome = Biome.COASTAL
+        forest_city.biome = Biome.FOREST
+
+        # 1. Establish Duskwood sea lane from Forest -> Coastal
+        base_def = coastal_city.defense_level
+        route = establish_trade_route(w, forest_city, coastal_city, emit)
+        self.assertIsNotNone(route)
+        assert route is not None
+        self.assertEqual(route.commodity, "duskwood")
+        self.assertEqual(route.route_mode, "SEA")
+        self.assertGreater(coastal_city.trade_defense_bonus, 1.0)
+        self.assertGreaterEqual(coastal_city.defense_level, base_def)
+        self.assertEqual(len(serialize_active_trade_routes(w)), 1)
+
+        # 2. Grow dependency over decades of active trade
+        route.dependency = 0.85
+        route.active_years = 30
+        imps, exps = serialize_settlement_trade_io(w, coastal_city.id)
+        self.assertTrue(any("[DEPENDENT]" in s for s in imps))
+
+        # 3. Trigger a Kraken maritime blockade on the Coastal EcoZone -> Domino Supply Shock!
+        ez = get_eco_zone(w, coastal_city.x, coastal_city.y, coastal_city.biome)
+        self.assertIsNotNone(ez)
+        assert ez is not None
+        ez.trade_blocked_until = w.year + 15
+
+        w.year = 102
+        update_trade_routes(w, random.Random(7), emit, declare_war)
+        self.assertEqual(route.status, "DISRUPTED")
+        self.assertIn("Kraken", route.disruption_cause or "")
+        self.assertGreater(coastal_city.trade_shock_years, 0)
+        self.assertGreater(coastal_city.trade_unrest, 20.0)
+        self.assertLess(coastal_city.trade_defense_bonus, 0.0)
+        self.assertLess(get_settlement_trade_food_modifier(w, coastal_city), 0.0)
+        ev_types = {t for t, _, _ in ev_out}
+        self.assertIn("TRADE_ROUTE_DISRUPTED", ev_types)
+        self.assertIn("TRADE_SUPPLY_SHOCK", ev_types)
+
+        # 4. World-driven Quest Board automatically posts PROTECT_TRADE_ROUTE for the severed route
+        generate_world_quests(w, random.Random(9), emit, force=True)
+        route_quests = [q for q in w.quests.values() if q.quest_type == "PROTECT_TRADE_ROUTE" and q.target_id == f"route:{route.id}"]
+        self.assertEqual(len(route_quests), 1)
+
+        # 5. Adventuring Party reopens the route -> Shock cleared & defense restored!
+        ok = reopen_trade_route_by_heroes(w, route.id, "The Silver Wolves", emit)
+        self.assertTrue(ok)
+        self.assertEqual(route.status, "ACTIVE")
+        self.assertEqual(coastal_city.trade_shock_years, 0)
+        self.assertGreater(coastal_city.trade_defense_bonus, 1.0)
+
+        # 6. SQLite persistence roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "trade_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_trade_routes(db_path)
+            self.assertGreaterEqual(len(loaded), 1)
+            loaded_r = next(r for r in loaded if r["id"] == route.id)
+            self.assertEqual(loaded_r["commodity"], "duskwood")
+            self.assertEqual(loaded_r["disruptions_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

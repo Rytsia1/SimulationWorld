@@ -85,6 +85,12 @@ export function getInterpolatedSnapshot(
         rulerClass: t >= 0.5 ? sb.rulerClass : sa.rulerClass,
         rulerLevel: t >= 0.5 ? sb.rulerLevel : sa.rulerLevel,
         artifacts: t >= 0.5 ? sb.artifacts : sa.artifacts,
+        tradeImports: t >= 0.5 ? sb.tradeImports : sa.tradeImports,
+        tradeExports: t >= 0.5 ? sb.tradeExports : sa.tradeExports,
+        tradeShockYears: t >= 0.5 ? sb.tradeShockYears : sa.tradeShockYears,
+        tradeUnrest: Number(
+          ((sa.tradeUnrest ?? 0) + ((sb.tradeUnrest ?? 0) - (sa.tradeUnrest ?? 0)) * t).toFixed(1),
+        ),
       });
     } else {
       merged.push(sa);
@@ -123,6 +129,7 @@ export function getInterpolatedSnapshot(
     migrationYear: a.migrationYear || b.migrationYear,
     activeParties: mergedParties,
     activeQuests: t >= 0.5 ? (b.activeQuests ?? []) : (a.activeQuests ?? []),
+    activeTradeRoutes: t >= 0.5 ? (b.activeTradeRoutes ?? []) : (a.activeTradeRoutes ?? []),
     settlements: merged,
   };
 }

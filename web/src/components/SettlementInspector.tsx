@@ -187,6 +187,58 @@ export function SettlementInspector({
               </div>
             </div>
           )}
+          {((settlement.tradeImports && settlement.tradeImports.length > 0) ||
+            (settlement.tradeExports && settlement.tradeExports.length > 0) ||
+            (settlement.tradeShockYears ?? 0) > 0) && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex items-center justify-between text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                <span>Trade Network</span>
+                {(settlement.tradeShockYears ?? 0) > 0 && (
+                  <span className="font-bold" style={{ color: theme === 'dark' ? '#fca5a5' : '#b91c1c' }}>
+                    Supply Shock ({settlement.tradeShockYears}y · Unrest {Math.round(settlement.tradeUnrest ?? 0)}%)
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 space-y-1 text-[10px]">
+                {(settlement.tradeImports ?? []).map((imp) => {
+                  const isSevered = imp.includes('[SEVERED]');
+                  const isSmuggled = imp.includes('[SMUGGLED]');
+                  return (
+                    <div
+                      key={`imp-${imp}`}
+                      className="rounded px-1.5 py-0.5 font-medium"
+                      style={{
+                        backgroundColor: isSevered
+                          ? (theme === 'dark' ? 'rgba(220, 38, 38, 0.16)' : 'rgba(220, 38, 38, 0.10)')
+                          : isSmuggled
+                            ? (theme === 'dark' ? 'rgba(139, 92, 246, 0.16)' : 'rgba(139, 92, 246, 0.10)')
+                            : (theme === 'dark' ? 'rgba(14, 165, 233, 0.12)' : 'rgba(14, 165, 233, 0.08)'),
+                        color: isSevered
+                          ? (theme === 'dark' ? '#fca5a5' : '#991b1b')
+                          : isSmuggled
+                            ? (theme === 'dark' ? '#ddd6fe' : '#5b21b6')
+                            : (theme === 'dark' ? '#bae6fd' : '#075985'),
+                      }}
+                    >
+                      IN: {imp}
+                    </div>
+                  );
+                })}
+                {(settlement.tradeExports ?? []).map((exp) => (
+                  <div
+                    key={`exp-${exp}`}
+                    className="rounded px-1.5 py-0.5 font-medium"
+                    style={{
+                      backgroundColor: theme === 'dark' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.08)',
+                      color: theme === 'dark' ? '#fde68a' : '#92400e',
+                    }}
+                  >
+                    OUT: {exp}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {settlement.artifacts && settlement.artifacts.length > 0 && (
             <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
               <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>

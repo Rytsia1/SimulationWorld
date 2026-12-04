@@ -169,6 +169,11 @@ def main(argv: list[str] | None = None) -> int:
             f"Buried/Rediscovered: {st.get('artifacts_buried', 0)}/{st.get('artifacts_rediscovered', 0)} | "
             f"Longest Burial: {st.get('longest_artifact_burial', 0):,}y"
         )
+        print(
+            f"  Trade -> Active/Total Routes: {st.get('trade_routes_active', 0)}/{st.get('trade_routes_total', 0)} | "
+            f"Disruptions: {st.get('trade_disruptions', 0)} | Supply Shocks: {st.get('trade_supply_shocks', 0)} | "
+            f"Trade Wars: {st.get('trade_wars', 0)} | Zhentarim Smuggling: {st.get('trade_smuggling', 0)}"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:

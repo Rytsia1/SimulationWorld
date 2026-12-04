@@ -342,7 +342,45 @@ def generate_world_quests(
                 posted += 1
 
     # (7) Caravan / Trade Route diserang -> Protect the Trade Route
-    # Triggered by Coastal Kraken trade blockade OR Black Network smuggling cell in a prosperous city
+    # Priority A: Severed inter-settlement TradeRoutes (Kraken, Rift, Apex, Banditry)
+    disrupted_routes = sorted(
+        (
+            r
+            for r in world.trade_routes.values()
+            if r.status == "DISRUPTED" and r.disruption_cause and "embargo" not in r.disruption_cause
+        ),
+        key=lambda r: (r.dependency, -r.id),
+        reverse=True,
+    )
+    for tr in disrupted_routes[:2]:
+        exp = world.settlements.get(tr.exporter_settlement_id)
+        imp = world.settlements.get(tr.importer_settlement_id)
+        if not exp or not imp or not exp.alive or not imp.alive:
+            continue
+        tid = f"route:{tr.id}"
+        if can_add("PROTECT_TRADE_ROUTE", tid):
+            mx = 0.5 * (exp.x + imp.x)
+            my = 0.5 * (exp.y + imp.y)
+            urg = 8 if tr.dependency >= 0.45 else 7
+            _post_quest(
+                world,
+                "PROTECT_TRADE_ROUTE",
+                f"Reopen {tr.commodity_label} Route ({exp.name} -> {imp.name})",
+                tr.disruption_cause or "trade route blockade",
+                mx,
+                my,
+                tid,
+                imp.id,
+                min_tier=2 if tr.dependency >= 0.45 else 1,
+                urgency=urg,
+                duration=22,
+                emit=emit,
+                announce=(tr.dependency >= 0.45 and rng.random() < 0.35),
+            )
+            active_keys.add(("PROTECT_TRADE_ROUTE", tid))
+            posted += 1
+
+    # Priority B: Coastal Kraken trade blockade OR Black Network smuggling cell in a prosperous city
     blocked_zones = [z for z in world.eco_zones.values() if z.biome == Biome.COASTAL and world.year <= z.trade_blocked_until]
     for z in blocked_zones[:1]:
         tid = f"zone:{z.id}"

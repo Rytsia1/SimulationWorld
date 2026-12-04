@@ -403,36 +403,6 @@ export function WorldMapCanvas({
         ctx.restore();
       }
 
-      // 7.4 Render live World-Driven Quest Board markers ('!' badges for OPEN & CLAIMED quests)
-      for (const q of frame.activeQuests ?? []) {
-        const qx = wx(q.x);
-        const qy = wy(q.y);
-        const isEscalated = q.failedAttempts > 0;
-        const isOpen = q.status === 'OPEN';
-        ctx.save();
-        ctx.globalAlpha = isOpen ? 0.92 : 0.62;
-        ctx.beginPath();
-        ctx.arc(qx, qy - 12, 6.2, 0, Math.PI * 2);
-        ctx.fillStyle = isEscalated
-          ? (isDark ? 'rgba(220, 38, 38, 0.92)' : 'rgba(185, 28, 28, 0.92)')
-          : isOpen
-            ? (isDark ? 'rgba(245, 158, 11, 0.92)' : 'rgba(180, 83, 9, 0.92)')
-            : (isDark ? 'rgba(100, 116, 139, 0.85)' : 'rgba(120, 113, 108, 0.85)');
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
-        ctx.stroke();
-
-        ctx.font = '800 9.5px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText('!', qx, qy - 8.5);
-        ctx.restore();
-      }
-
-
-
-
       // 5.6 Render active Dead Magic Zones & global Spellplague blue-fire aura
       for (const dmz of ds.metadata.deadMagicZones ?? []) {
         if (yr < dmz.createdYear || yr >= dmz.expiresYear) continue;
@@ -463,36 +433,6 @@ export function WorldMapCanvas({
         ctx.fillText('DEAD MAGIC ZONE', dx, dy - rad * 0.45);
         ctx.restore();
       }
-
-      // 7.4 Render live World-Driven Quest Board markers ('!' badges for OPEN & CLAIMED quests)
-      for (const q of frame.activeQuests ?? []) {
-        const qx = wx(q.x);
-        const qy = wy(q.y);
-        const isEscalated = q.failedAttempts > 0;
-        const isOpen = q.status === 'OPEN';
-        ctx.save();
-        ctx.globalAlpha = isOpen ? 0.92 : 0.62;
-        ctx.beginPath();
-        ctx.arc(qx, qy - 12, 6.2, 0, Math.PI * 2);
-        ctx.fillStyle = isEscalated
-          ? (isDark ? 'rgba(220, 38, 38, 0.92)' : 'rgba(185, 28, 28, 0.92)')
-          : isOpen
-            ? (isDark ? 'rgba(245, 158, 11, 0.92)' : 'rgba(180, 83, 9, 0.92)')
-            : (isDark ? 'rgba(100, 116, 139, 0.85)' : 'rgba(120, 113, 108, 0.85)');
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
-        ctx.stroke();
-
-        ctx.font = '800 9.5px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText('!', qx, qy - 8.5);
-        ctx.restore();
-      }
-
-
-
 
       const weaveStab = frame.weaveStability ?? 100;
       if (frame.spellplagueActive || weaveStab < 85) {
@@ -526,35 +466,58 @@ export function WorldMapCanvas({
         ctx.restore();
       }
 
-      // 7.4 Render live World-Driven Quest Board markers ('!' badges for OPEN & CLAIMED quests)
-      for (const q of frame.activeQuests ?? []) {
-        const qx = wx(q.x);
-        const qy = wy(q.y);
-        const isEscalated = q.failedAttempts > 0;
-        const isOpen = q.status === 'OPEN';
+      // 5.8 Render live Inter-Settlement Trade Routes (Land=amber, Sea=cyan, Disrupted=dashed crimson)
+      for (const tr of frame.activeTradeRoutes ?? []) {
+        const x1 = wx(tr.x1);
+        const y1 = wy(tr.y1);
+        const x2 = wx(tr.x2);
+        const y2 = wy(tr.y2);
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2 - (tr.mode === 'SEA' ? 16 : 9);
+        const isDisrupted = tr.status === 'DISRUPTED';
+        const isFocused = selId !== null && (tr.exporterId === selId || tr.importerId === selId);
+
         ctx.save();
-        ctx.globalAlpha = isOpen ? 0.92 : 0.62;
+        if (isDisrupted) {
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = tr.smuggled
+            ? (isDark ? 'rgba(192, 132, 252, 0.72)' : 'rgba(126, 34, 206, 0.72)')
+            : (isDark ? 'rgba(248, 113, 113, 0.85)' : 'rgba(185, 28, 28, 0.80)');
+          ctx.lineWidth = isFocused ? 2.4 : 1.5;
+        } else if (tr.mode === 'SEA') {
+          ctx.setLineDash([6, 3]);
+          ctx.strokeStyle = isFocused
+            ? (isDark ? 'rgba(56, 189, 248, 0.90)' : 'rgba(2, 132, 199, 0.90)')
+            : (isDark ? 'rgba(56, 189, 248, 0.42)' : 'rgba(3, 105, 161, 0.42)');
+          ctx.lineWidth = isFocused ? 2.2 : 1.25;
+        } else {
+          ctx.strokeStyle = isFocused
+            ? (isDark ? 'rgba(251, 191, 36, 0.90)' : 'rgba(180, 83, 9, 0.90)')
+            : (isDark ? 'rgba(245, 158, 11, 0.38)' : 'rgba(146, 64, 14, 0.36)');
+          ctx.lineWidth = isFocused ? 2.1 : 1.15;
+        }
+
         ctx.beginPath();
-        ctx.arc(qx, qy - 12, 6.2, 0, Math.PI * 2);
-        ctx.fillStyle = isEscalated
-          ? (isDark ? 'rgba(220, 38, 38, 0.92)' : 'rgba(185, 28, 28, 0.92)')
-          : isOpen
-            ? (isDark ? 'rgba(245, 158, 11, 0.92)' : 'rgba(180, 83, 9, 0.92)')
-            : (isDark ? 'rgba(100, 116, 139, 0.85)' : 'rgba(120, 113, 108, 0.85)');
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = isDark ? '#0b1017' : '#fffdf8';
+        ctx.moveTo(x1, y1);
+        ctx.quadraticCurveTo(mx, my, x2, y2);
         ctx.stroke();
 
-        ctx.font = '800 9.5px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText('!', qx, qy - 8.5);
+        // Midpoint broken X icon for disrupted routes, or subtle commodity tag when selected
+        if (isDisrupted) {
+          const cx = 0.25 * x1 + 0.5 * mx + 0.25 * x2;
+          const cy = 0.25 * y1 + 0.5 * my + 0.25 * y2;
+          ctx.setLineDash([]);
+          ctx.strokeStyle = isDark ? '#fca5a5' : '#b91c1c';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(cx - 3.5, cy - 3.5);
+          ctx.lineTo(cx + 3.5, cy + 3.5);
+          ctx.moveTo(cx + 3.5, cy - 3.5);
+          ctx.lineTo(cx - 3.5, cy + 3.5);
+          ctx.stroke();
+        }
         ctx.restore();
       }
-
-
-
 
       // 6. Dynastic Lineage connecting arcs when a House filter is active
       if (selHouse) {

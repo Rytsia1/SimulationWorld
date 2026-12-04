@@ -450,6 +450,11 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
     friction_dist_shared = friction_dist * 1.25
     cur_year = world.year
     diplomacy_map = world.diplomacy
+    trade_diplo_map: dict[tuple[int, int], float] = {}
+    if world.trade_routes:
+        from simworld.trade import get_faction_pair_trade_diplomacy_map
+
+        trade_diplo_map = get_faction_pair_trade_diplomacy_map(world)
 
     for i in range(len(factions)):
         fa = factions[i]
@@ -550,6 +555,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                 - 1.45 * (max_amb - 0.50)
                 + 0.5 * (fac_cls_diplo[fa_id] + fac_cls_diplo[fb_id])
                 + 0.5 * (fac_art_diplo[fa_id] + fac_art_diplo[fb_id])
+                + trade_diplo_map.get(key, 0.0)
             )
 
             # 3. Grudge Decay (+2.0/yr for Human/Half-Orc; +0.2/yr for Elf/Dwarf)
@@ -695,14 +701,17 @@ def step_internal_politics(
                 continue
 
             is_rival_house = gov.house != faction.ruling_house
-            if not is_rival_house and len(towns) < 4:
+            severe_trade_crisis = s.trade_unrest >= 35.0
+            if not is_rival_house and not severe_trade_crisis and len(towns) < 4:
                 continue
 
+            trade_pressure = (s.trade_unrest / 100.0) * 0.45
             ambition_pressure = (
                 gov.trait("ambition") * 0.55
                 + gov.trait("cunning") * 0.35
                 - gov.trait("empathy") * 0.35
                 + (0.20 if is_rival_house else 0.0)
+                + trade_pressure
                 - (0.18 if is_bonded_crown else 0.0)
             )
             if ambition_pressure < 0.42:

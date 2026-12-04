@@ -34,6 +34,7 @@ from simworld.models import (
 )
 from simworld.races import get_race_spec
 from simworld.shadow_orders import get_zhentarim_mercenary_bonus
+from simworld.trade import get_faction_trade_military_bonus
 from simworld.weave import is_in_dead_magic_zone, is_spellplague_active
 from simworld.worldgen import clamp, spawn_character
 
@@ -107,10 +108,13 @@ def _side_military_strength(
     if zhent_bonus > 0.0:
         total_strength *= 1.0 + zhent_bonus
 
-    # Held Legendary Artifacts military bonus
+    # Held Legendary Artifacts & Strategic Trade Route military bonuses (Deep Steel / Firelichen)
     art_mil = get_faction_artifact_military_bonus(world, leader_id, vs_fiend_or_undead=False)
     if art_mil > 0.0:
         total_strength *= 1.0 + art_mil
+    trade_mil = get_faction_trade_military_bonus(world, leader_id)
+    if trade_mil > 0.0:
+        total_strength *= 1.0 + trade_mil
 
     # Commander traits & D&D class martial/arcane bonus modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5

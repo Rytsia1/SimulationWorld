@@ -4,6 +4,7 @@ import {
   mapRawEventTypeToCategory,
   type ActivePartyFrame,
   type ActiveQuestFrame,
+  type ActiveTradeRouteFrame,
   type ArtifactBadge,
   type ArtifactBiography,
   type BiomeGridData,
@@ -60,6 +61,7 @@ interface RawJsonBundle {
     migration_year?: boolean;
     activeParties?: ActivePartyFrame[];
     activeQuests?: ActiveQuestFrame[];
+    activeTradeRoutes?: ActiveTradeRouteFrame[];
     settlements?: Array<{
       id: number;
       name: string;
@@ -84,6 +86,10 @@ interface RawJsonBundle {
       rulerClass?: string;
       rulerLevel?: number;
       artifacts?: ArtifactBadge[];
+      tradeImports?: string[];
+      tradeExports?: string[];
+      tradeShockYears?: number;
+      tradeUnrest?: number;
     }>;
   }>;
   events?: Array<{
@@ -254,6 +260,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
     migrationYear: Boolean(sn.migrationYear ?? sn.migration_year ?? false),
     activeParties: Array.isArray(sn.activeParties) ? sn.activeParties : [],
     activeQuests: Array.isArray(sn.activeQuests) ? sn.activeQuests : [],
+    activeTradeRoutes: Array.isArray(sn.activeTradeRoutes) ? sn.activeTradeRoutes : [],
     settlements: (sn.settlements ?? []).map((s) => ({
       id: s.id,
       name: s.name,
@@ -278,6 +285,10 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       rulerClass: s.rulerClass,
       rulerLevel: s.rulerLevel,
       artifacts: Array.isArray(s.artifacts) ? s.artifacts : [],
+      tradeImports: Array.isArray(s.tradeImports) ? s.tradeImports : [],
+      tradeExports: Array.isArray(s.tradeExports) ? s.tradeExports : [],
+      tradeShockYears: s.tradeShockYears ?? 0,
+      tradeUnrest: s.tradeUnrest ?? 0,
     })),
   }));
 

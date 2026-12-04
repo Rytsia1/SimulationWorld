@@ -95,6 +95,7 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
         + s.eco_defense_bonus
         + s.weave_defense_delta
         + s.artifact_defense_bonus
+        + s.trade_defense_bonus
     )
     s.defense_level = round(max(0.5, min(10.0, raw_def)), 2)
 
@@ -187,6 +188,10 @@ def research_settlement_knowledge(
     race_research_mult += get_firelichen_research_bonus(world, s, chosen_id)
     race_research_mult += get_class_spec(ruler.dnd_class).research_bonus
     race_research_mult += get_settlement_artifact_research_bonus(world, s.id)
+    if world.trade_routes:
+        from simworld.trade import get_settlement_trade_research_bonus
+
+        race_research_mult += get_settlement_trade_research_bonus(world, s.id)
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))
