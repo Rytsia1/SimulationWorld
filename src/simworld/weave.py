@@ -44,6 +44,12 @@ def compute_magic_dependency(s: Settlement) -> float:
         dep += 0.06
     if s.subrace_id in ("high_elf", "aasimar"):
         dep += 0.08
+    if s.arcane_level >= 2.0:
+        dep += min(0.35, (s.arcane_level - 1.5) * 0.045)
+    if s.has_academy:
+        dep += 0.10
+    if s.has_mythal:
+        dep += 0.14
     val = round(clamp(dep, 0.0, 1.0), 3)
     s.magic_dependency = val
     return val
@@ -221,6 +227,9 @@ def trigger_spellplague(
     if stripped_any:
         check_global_tech_extinction(world, sorted(stripped_any), epicenter, "the Spellplague", emit)
 
+    from simworld.magic import shatter_mythals_on_spellplague
+
+    shatter_mythals_on_spellplague(world, rng, emit)
     return dmz
 
 

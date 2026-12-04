@@ -138,6 +138,46 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class LeyLine:
+    """Deterministic continent-spanning conduit of raw arcane energy across the 60x60 map."""
+
+    id: int
+    name: str
+    points: list[tuple[float, float]]
+    power: float = 1.0
+
+
+@dataclass(slots=True)
+class ArcaneOrder:
+    """Cross-settlement organization of mages affiliated with Magical Academies."""
+
+    id: str
+    name: str
+    school: str
+    headquarters_settlement_id: int
+    founded_year: int
+    member_settlement_ids: set[int] = field(default_factory=set)
+    power: float = 40.0
+    experiments_run: int = 0
+    active: bool = True
+
+
+@dataclass(slots=True)
+class WildMagicZone:
+    """Chaotic arcane anomaly scarred onto the map after a Magical Catastrophe (magic works but surges wildly)."""
+
+    id: int
+    x: float
+    y: float
+    radius: float
+    created_year: int
+    expires_year: int
+    origin_name: str
+    surges_count: int = 0
+    active: bool = True
+
+
+@dataclass(slots=True)
 class DeityState:
     """Dynamic runtime state for one of the 10 Forgotten Realms-inspired Pantheon domains."""
 
@@ -450,6 +490,12 @@ class Settlement:
     faith_devotion: float = 0.65
     is_apocalyptic_cult: bool = False
     apocalyptic_cult_name: str | None = None
+    arcane_level: float = 0.0
+    ley_flux: float = 0.0
+    academy_name: str | None = None
+    arcane_order_name: str | None = None
+    has_mythal: bool = False
+    mythal_name: str | None = None
     last_spore_outbreak_year: int = -100
     faith_level: float = 40.0
     zealotry: float = 0.0
@@ -458,11 +504,25 @@ class Settlement:
     faith_devotion: float = 0.65  # 0.0..1.0
     is_apocalyptic_cult: bool = False
     apocalyptic_cult_name: str | None = None
+    arcane_level: float = 0.0
+    ley_flux: float = 0.0
+    academy_name: str | None = None
+    arcane_order_name: str | None = None
+    has_mythal: bool = False
+    mythal_name: str | None = None
     cult_born_year: int | None = None
     faith_defense_bonus: float = 0.0
     celestial_saved_year: int | None = None
     chosen_bloodline_gens: int = 0
     magic_dependency: float = 0.0
+    arcane_level: float = 0.0  # 0.0..10.0 separate from mundane tech_level
+    ley_flux: float = 0.0  # 0.0..1.0 proximity to Ley Lines & Nexuses
+    has_academy: bool = False
+    academy_name: str | None = None
+    arcane_order_id: str | None = None
+    has_mythal: bool = False
+    mythal_name: str | None = None
+    mythal_defense_bonus: float = 0.0
     arcane_golden_age_until: int = 0
     weave_defense_delta: float = 0.0
     undead_ratio: float = 0.0
@@ -543,6 +603,12 @@ class SettlementSnapshot:
     faith_devotion: float = 0.65
     is_apocalyptic_cult: bool = False
     apocalyptic_cult_name: str | None = None
+    arcane_level: float = 0.0
+    ley_flux: float = 0.0
+    academy_name: str | None = None
+    arcane_order_name: str | None = None
+    has_mythal: bool = False
+    mythal_name: str | None = None
 
 
 @dataclass
@@ -582,6 +648,10 @@ class World:
     dungeons: dict[int, LivingDungeon] = field(default_factory=dict)
     pantheon: dict[str, DeityState] = field(default_factory=dict)
     death_devotion_surge_until: int = 0
+    ley_lines: list[LeyLine] = field(default_factory=list)
+    ley_nexuses: list[tuple[float, float, str]] = field(default_factory=list)
+    arcane_orders: dict[str, ArcaneOrder] = field(default_factory=dict)
+    wild_magic_zones: dict[int, WildMagicZone] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -614,6 +684,7 @@ class World:
     next_artifact_id: int = 1
     next_trade_route_id: int = 1
     next_dungeon_id: int = 1
+    next_wmz_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -708,3 +779,8 @@ class World:
         did = self.next_dungeon_id
         self.next_dungeon_id += 1
         return did
+
+    def allocate_wmz_id(self) -> int:
+        wid = self.next_wmz_id
+        self.next_wmz_id += 1
+        return wid

@@ -53,6 +53,12 @@ from simworld.knowledge import (
     research_settlement_knowledge,
 )
 from simworld.lichdom import try_lichdom_ritual, update_lichdom_year
+from simworld.magic import (
+    has_active_mythal,
+    initialize_magic_ecosystem,
+    sync_settlement_ley_and_mythal,
+    update_magic_ecosystem_5y,
+)
 from simworld.pantheon import (
     assign_initial_faith_for_settlement,
     get_settlement_domain_modifier,
@@ -143,6 +149,7 @@ class SimulationEngine:
             sync_settlement_eco_defense(self.world, s)
             recompute_settlement_derived_stats(s)
         initialize_pantheon(self.world, self.rng)
+        initialize_magic_ecosystem(self.world, self.rng)
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
         self.settlement_snapshots: list[SettlementSnapshot] = []
@@ -341,6 +348,14 @@ class SimulationEngine:
             "apocalyptic_cults_born": sum(1 for e in self.events if e.event_type == "APOCALYPTIC_CULT_BORN"),
             "faith_conversions": sum(1 for e in self.events if e.event_type == "FAITH_CONVERTED"),
             "greater_deities": sum(1 for d in self.world.pantheon.values() if d.divine_rank == "GREATER"),
+            "academies_founded": sum(1 for e in self.events if e.event_type == "MAGICAL_ACADEMY_FOUNDED"),
+            "arcane_orders_founded": len(self.world.arcane_orders),
+            "mythals_woven": sum(1 for e in self.events if e.event_type == "MYTHAL_WOVEN"),
+            "mythals_shattered": sum(1 for e in self.events if e.event_type == "MYTHAL_SHATTERED"),
+            "wild_magic_zones": len(self.world.wild_magic_zones),
+            "wild_surges": sum(z.surges_count for z in self.world.wild_magic_zones.values()),
+            "mage_migrations": sum(1 for e in self.events if e.event_type == "MAGE_MIGRATION"),
+            "avg_arcane_level": round(sum(s.arcane_level for s in living) / len(living), 2) if living else 0.0,
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -426,6 +441,16 @@ class SimulationEngine:
                     faith_devotion=round(s.faith_devotion, 2) if s.alive else 0.0,
                     is_apocalyptic_cult=s.is_apocalyptic_cult if s.alive else False,
                     apocalyptic_cult_name=s.apocalyptic_cult_name if s.alive else None,
+                    arcane_level=round(s.arcane_level, 2) if s.alive else 0.0,
+                    ley_flux=round(s.ley_flux, 2) if s.alive else 0.0,
+                    academy_name=s.academy_name if (s.alive and s.has_academy) else None,
+                    arcane_order_name=(
+                        self.world.arcane_orders[s.arcane_order_id].name
+                        if (s.alive and s.arcane_order_id and s.arcane_order_id in self.world.arcane_orders)
+                        else None
+                    ),
+                    has_mythal=bool(s.alive and s.has_mythal),
+                    mythal_name=s.mythal_name if (s.alive and s.has_mythal) else None,
                 )
             )
 
@@ -499,6 +524,9 @@ class SimulationEngine:
         )
         if self._check_continent_extinction():
             return migration_year
+
+        # Phase 2.85: Arcane Magic Ecosystem (Ley Lines, Mage Migrations, Academies, Arcane Orders, Mythals & Wild Magic)
+        update_magic_ecosystem_5y(self.world, self.rng, self._emit)
 
         # Phase 2.9: Lichdom, Gradual Necropolis Transformation & Anti-Lich Hunts
         update_lichdom_year(
@@ -887,11 +915,12 @@ class SimulationEngine:
             dragon_eco_scale = clamp(self.world.dragon_population / 52.0, 0.55, 1.15)
             base_intensity = (0.78 if in_corridor else 0.46) * dragon_eco_scale
             vault_bonus = 0.12 if "stone_vaults" in s.known_techs else 0.0
+            mythal_bonus = 0.36 if has_active_mythal(self.world, s) else 0.0
             fire_res = get_race_spec(s.subrace_id).resistance("dragonfire")
             protection = clamp(
-                s.fortification * 0.56 + vault_bonus + fire_res * 0.45 + min(s.tech_level, 8.0) * 0.022,
+                s.fortification * 0.56 + vault_bonus + mythal_bonus + fire_res * 0.45 + min(s.tech_level, 8.0) * 0.022,
                 0.0,
-                0.86,
+                0.92,
             )
             burn_fraction = clamp((base_intensity - 0.55 * protection) * self.rng.uniform(0.85, 1.25), 0.14, 0.95)
             casualties = max(12, int(s.population * burn_fraction))
@@ -1347,6 +1376,7 @@ class SimulationEngine:
             self.world.settlements[colony.id] = colony
             target.settled_by = colony.id
             assign_initial_faith_for_settlement(self.world, colony, self.rng)
+            sync_settlement_ley_and_mythal(self.world, colony)
 
             impact = 8 if target.biome == Biome.VOLCANIC else (7 if target.is_danger_zone else 6)
             self._emit(

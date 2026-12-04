@@ -12,6 +12,7 @@ from simworld.diplomacy import (
     get_or_create_relation,
 )
 from simworld.knowledge import burn_archive_and_check_loss, recompute_settlement_derived_stats
+from simworld.magic import has_active_mythal
 from simworld.models import (
     AbyssalRift,
     Biome,
@@ -614,7 +615,8 @@ def step_fiends_year(
             if rng.random() > 0.30:
                 continue
             death_res = get_settlement_domain_modifier(world, s, "demon_rift_resistance")
-            loss_frac = rng.uniform(0.08, 0.22) * max(0.55, 1.0 - death_res)
+            mythal_mult = 0.45 if has_active_mythal(world, s) else 1.0
+            loss_frac = rng.uniform(0.08, 0.22) * max(0.55, 1.0 - death_res) * mythal_mult
             loss = max(12, int(s.population * loss_frac))
             s.population = max(0, s.population - loss)
             rift.casualties += loss

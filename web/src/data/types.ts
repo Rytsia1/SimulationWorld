@@ -100,6 +100,38 @@ export interface HistoricalAge {
   summary: string;
 }
 
+export interface LeyLineData {
+  id: number;
+  name: string;
+  points: Array<[number, number]>;
+  power: number;
+}
+
+export interface LeyNexusData {
+  x: number;
+  y: number;
+  name: string;
+}
+
+export interface WildMagicZoneSite {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  createdYear: number;
+  expiresYear: number;
+  originName: string;
+  surgesCount?: number;
+}
+
+export interface ArcaneOrderSummary {
+  id: string;
+  name: string;
+  school: string;
+  foundedYear: number;
+  active: boolean;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -114,6 +146,10 @@ export interface WorldMetadata {
   deadMagicZones?: DeadMagicZoneSite[];
   artifacts?: ArtifactBiography[];
   pantheon?: DeitySummary[];
+  leyLines?: LeyLineData[];
+  leyNexuses?: LeyNexusData[];
+  wildMagicZones?: WildMagicZoneSite[];
+  arcaneOrders?: ArcaneOrderSummary[];
   ages?: HistoricalAge[];
 }
 
@@ -228,6 +264,12 @@ export interface SettlementFrame {
   faithDevotion?: number;
   isApocalypticCult?: boolean;
   apocalypticCultName?: string | null;
+  arcaneLevel?: number;
+  leyFlux?: number;
+  academyName?: string | null;
+  arcaneOrderName?: string | null;
+  hasMythal?: boolean;
+  mythalName?: string | null;
 }
 
 export interface SnapshotFrame {
@@ -325,7 +367,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'TRADE_SUPPLY_SHOCK' ||
     upper === 'DUNGEON_THREAT_AWAKENED' ||
     upper === 'DEITY_FALLEN' ||
-    upper === 'APOCALYPTIC_CULT_BORN'
+    upper === 'APOCALYPTIC_CULT_BORN' ||
+    upper === 'MAGICAL_CATASTROPHE' ||
+    upper === 'WILD_MAGIC_ZONE_FORMED' ||
+    upper === 'MYTHAL_SHATTERED'
   ) {
     return 'CATASTROPHE';
   }
@@ -357,6 +402,11 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'DUNGEON_DELVED' ||
     upper === 'MORTAL_ASCENSION' ||
     upper === 'FAITH_CONVERTED' ||
+    upper === 'MAGE_MIGRATION' ||
+    upper === 'MAGICAL_ACADEMY_FOUNDED' ||
+    upper === 'ARCANE_ORDER_FOUNDED' ||
+    upper === 'MYTHAL_WOVEN' ||
+    upper === 'WILD_MAGIC_ZONE_CALMED' ||
     upper.includes('BREAKTHROUGH') ||
     upper.includes('RELIC') ||
     upper.includes('FOUNDED') ||

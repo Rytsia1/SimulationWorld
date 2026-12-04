@@ -11,6 +11,7 @@ from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.extractor import (
     format_ages_report,
     format_chronicle,
+    format_magic_report,
     format_pantheon_chronicle,
     list_notable_houses,
     run_batch_test,
@@ -105,6 +106,10 @@ def build_parser() -> argparse.ArgumentParser:
     # 8. ages
     p_age = sub.add_parser("ages", help="Segment the simulation timeline into automatically named Dynamic Ages.")
     p_age.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+
+    # 9. magic
+    p_mag = sub.add_parser("magic", help="Inspect Ley Lines, Arcane Orders, Mythals & Wild Magic Zones.")
+    p_mag.add_argument("db", type=str, help="Path to simulation SQLite .db file")
 
     return parser
 
@@ -203,6 +208,12 @@ def main(argv: list[str] | None = None) -> int:
             f"  Pantheon -> Greater Deities: {st.get('greater_deities', 0)} | Fallen: {st.get('deities_fallen', 0)} | "
             f"Ascensions: {st.get('mortal_ascensions', 0)} | Schisms: {st.get('faith_schisms', 0)} | "
             f"Apocalyptic Cults: {st.get('apocalyptic_cults_born', 0)} | Conversions: {st.get('faith_conversions', 0)}"
+        )
+        print(
+            f"  Magic -> Avg Arcane: {st.get('avg_arcane_level', 0.0)} | Academies: {st.get('academies_founded', 0)} | "
+            f"Orders: {st.get('arcane_orders_founded', 0)} | Mythals Woven/Shattered: "
+            f"{st.get('mythals_woven', 0)}/{st.get('mythals_shattered', 0)} | "
+            f"Wild Magic Zones/Surges: {st.get('wild_magic_zones', 0)}/{st.get('wild_surges', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
@@ -321,6 +332,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "ages":
         print(format_ages_report(args.db))
+        return 0
+
+    if args.command == "magic":
+        print(format_magic_report(args.db))
         return 0
 
     return 1

@@ -5,6 +5,7 @@ import {
   type ActivePartyFrame,
   type ActiveQuestFrame,
   type ActiveTradeRouteFrame,
+  type ArcaneOrderSummary,
   type ArtifactBadge,
   type ArtifactBiography,
   type BiomeGridData,
@@ -12,12 +13,15 @@ import {
   type DeitySummary,
   type HistoricalAge,
   type HistoryEvent,
+  type LeyLineData,
+  type LeyNexusData,
   type LivingDungeonFrame,
   type RegionSite,
   type RiftSite,
   type SettlementFrame,
   type SimulationDataset,
   type SnapshotFrame,
+  type WildMagicZoneSite,
 } from './types';
 
 interface RawJsonBundle {
@@ -35,6 +39,10 @@ interface RawJsonBundle {
     deadMagicZones?: DeadMagicZoneSite[];
     artifacts?: ArtifactBiography[];
     pantheon?: DeitySummary[];
+    leyLines?: LeyLineData[];
+    leyNexuses?: LeyNexusData[];
+    wildMagicZones?: WildMagicZoneSite[];
+    arcaneOrders?: ArcaneOrderSummary[];
     ages?: HistoricalAge[];
   };
   regions?: Array<{
@@ -101,6 +109,12 @@ interface RawJsonBundle {
       faithDevotion?: number;
       isApocalypticCult?: boolean;
       apocalypticCultName?: string | null;
+      arcaneLevel?: number;
+      leyFlux?: number;
+      academyName?: string | null;
+      arcaneOrderName?: string | null;
+      hasMythal?: boolean;
+      mythalName?: string | null;
     }>;
   }>;
   events?: Array<{
@@ -306,6 +320,12 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       faithDevotion: s.faithDevotion ?? 0.65,
       isApocalypticCult: Boolean(s.isApocalypticCult ?? false),
       apocalypticCultName: s.apocalypticCultName ?? null,
+      arcaneLevel: s.arcaneLevel ?? 0,
+      leyFlux: s.leyFlux ?? 0,
+      academyName: s.academyName ?? null,
+      arcaneOrderName: s.arcaneOrderName ?? null,
+      hasMythal: Boolean(s.hasMythal ?? false),
+      mythalName: s.mythalName ?? null,
     })),
   }));
 
@@ -347,6 +367,10 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       deadMagicZones: meta.deadMagicZones ?? [],
       artifacts: meta.artifacts ?? [],
       pantheon: meta.pantheon ?? [],
+      leyLines: meta.leyLines ?? [],
+      leyNexuses: meta.leyNexuses ?? [],
+      wildMagicZones: meta.wildMagicZones ?? [],
+      arcaneOrders: meta.arcaneOrders ?? [],
       ages: meta.ages ?? [],
     },
     regions,

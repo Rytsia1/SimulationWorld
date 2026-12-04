@@ -102,10 +102,10 @@ export function SettlementInspector({
         </div>
         <div className="rounded p-2" style={{ backgroundColor: 'var(--bg-elevated)' }}>
           <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
-            Arcane Tech
+            Tech · Arcane
           </div>
           <div className="mt-0.5 text-sm font-bold tabular-nums">
-            Tier {settlement.tech.toFixed(2)}
+            T{settlement.tech.toFixed(1)} · <span style={{ color: theme === 'dark' ? '#a5b4fc' : '#4338ca' }}>A{(settlement.arcaneLevel ?? 0).toFixed(1)}</span>
           </div>
         </div>
         <div className="col-span-2 rounded p-2" style={{ backgroundColor: 'var(--bg-elevated)' }}>
@@ -173,6 +173,36 @@ export function SettlementInspector({
               </span>
             )}
           </div>
+          {((settlement.leyFlux ?? 0) >= 0.15 ||
+            settlement.academyName ||
+            settlement.arcaneOrderName ||
+            settlement.hasMythal) && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex items-center justify-between text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                <span>Magic Ecosystem</span>
+                <span className="tabular-nums" style={{ color: theme === 'dark' ? '#a5b4fc' : '#4338ca' }}>
+                  Ley Flux {Math.round((settlement.leyFlux ?? 0) * 100)}%
+                </span>
+              </div>
+              <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                {settlement.academyName && (
+                  <div>
+                    Academy: <strong style={{ color: 'var(--text-primary)' }}>{settlement.academyName}</strong>
+                  </div>
+                )}
+                {settlement.arcaneOrderName && (
+                  <div>
+                    Order: <strong style={{ color: theme === 'dark' ? '#c4b5fd' : '#6d28d9' }}>{settlement.arcaneOrderName}</strong>
+                  </div>
+                )}
+                {settlement.hasMythal && (
+                  <div className="font-semibold" style={{ color: theme === 'dark' ? '#7dd3fc' : '#0369a1' }}>
+                    Mythal Active: {settlement.mythalName ?? 'Protective Arcane Dome'} (+3.0 Def)
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           {(settlement.isApocalypticCult || settlement.dominantFaithId) && (
             <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
               <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>

@@ -387,6 +387,9 @@ _AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
         "FORBIDDEN_RITUAL_SUCCEEDED",
         "TECH_LOST",
         "ARCHIVE_BURNED",
+        "MAGICAL_CATASTROPHE",
+        "WILD_MAGIC_ZONE_FORMED",
+        "MYTHAL_SHATTERED",
     },
     "UNDEAD": {
         "LICH_ASCENDED",
@@ -435,6 +438,10 @@ _AGE_THEME_EVENT_MAP: dict[str, set[str]] = {
         "HERO_RETIRED",
         "COLONY_FOUNDED",
         "EMERGENT_RACE_BORN",
+        "MAGICAL_ACADEMY_FOUNDED",
+        "ARCANE_ORDER_FOUNDED",
+        "MYTHAL_WOVEN",
+        "MAGE_MIGRATION",
     },
 }
 
@@ -694,4 +701,45 @@ def format_ages_report(db_path: str | Path) -> str:
         lines.append(
             f"{a['roman']:<4} | {span:<13} | {a['theme']:<11} | {a['name']:<28} | {a['summary']}"
         )
+    return "\n".join(lines)
+
+
+def format_magic_report(db_path: str | Path) -> str:
+    """Format a readable CLI report of Ley Lines, Arcane Orders, Mythals & Wild Magic Zones."""
+    from simworld.storage import load_magic_ecosystem
+
+    meta = load_run_meta(db_path)
+    data = load_magic_ecosystem(db_path)
+    lines: list[str] = [
+        f"=== ARCANE MAGIC ECOSYSTEM (Seed {meta.get('seed')}, {meta.get('years_simulated', 0):,}y) ===",
+        (
+            f"Ley Lines: {len(data['ley_lines'])} | Arcane Orders: {len(data['arcane_orders'])} | "
+            f"Wild Magic Zones: {len(data['wild_magic_zones'])} | "
+            f"Academies Founded: {meta.get('academies_founded', 0)} | "
+            f"Mythals Woven/Shattered: {meta.get('mythals_woven', 0)}/{meta.get('mythals_shattered', 0)} | "
+            f"Avg Arcane: {meta.get('avg_arcane_level', 0.0)}"
+        ),
+        "\nLey Lines:",
+    ]
+    for ll in data["ley_lines"]:
+        pts_str = " -> ".join(f"({p[0]:.0f},{p[1]:.0f})" for p in ll["points"])
+        lines.append(f"  #{ll['id']} {ll['name']} (Power {ll['power']}): {pts_str}")
+
+    if data["arcane_orders"]:
+        lines.append("\nArcane Orders:")
+        for o in data["arcane_orders"]:
+            status = "ACTIVE" if o["active"] else "DORMANT"
+            lines.append(
+                f"  - {o['name']} [{o['school']}] | Founded Y{o['founded_year']} | {status} | "
+                f"Chapters: {len(o['member_settlement_ids'])} | Experiments: {o['experiments_run']}"
+            )
+
+    if data["wild_magic_zones"]:
+        lines.append("\nWild Magic Zones:")
+        for wmz in data["wild_magic_zones"]:
+            state = "ACTIVE" if wmz["active"] else "CALMED"
+            lines.append(
+                f"  - #{wmz['id']} around {wmz['origin_name']} ({wmz['x']:.0f},{wmz['y']:.0f}, r={wmz['radius']}) "
+                f"| Y{wmz['created_year']}-{wmz['expires_year']} [{state}] | Wild Surges: {wmz['surges_count']}"
+            )
     return "\n".join(lines)

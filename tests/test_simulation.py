@@ -1466,6 +1466,91 @@ class SimulationTests(unittest.TestCase):
             report = format_ages_report(db_path)
             self.assertIn("DYNAMIC AGES OF THE CONTINENT", report)
 
+    def test_magic_ecosystem_ley_lines_academies_orders_mythals_and_wild_magic(self) -> None:
+        import random
+        import tempfile
+        from pathlib import Path
+        from simworld.extractor import format_magic_report
+        from simworld.magic import (
+            compute_ley_flux,
+            has_active_mythal,
+            is_in_wild_magic_zone,
+            shatter_mythals_on_spellplague,
+            sync_settlement_ley_and_mythal,
+            trigger_magical_catastrophe,
+            update_magic_ecosystem_5y,
+        )
+        from simworld.storage import load_magic_ecosystem, save_simulation
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 50
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        # 1. Deterministic Ley Lines & Ley Nexuses exist on the 60x60 map
+        self.assertEqual(len(w.ley_lines), 4)
+        self.assertGreaterEqual(len(w.ley_nexuses), 2)
+        nx, ny, _ = w.ley_nexuses[0]
+
+        # 2. Place a city directly on a Ley Nexus -> high ley_flux, separate arcane_level grows,
+        #    attracting Mage Migration, Magical Academy, Arcane Order, and Mythal!
+        s = w.living_settlements()[0]
+        s.x = nx
+        s.y = ny
+        s.population = 500
+        s.arcane_level = 2.0
+        sync_settlement_ley_and_mythal(w, s)
+        self.assertGreater(s.ley_flux, 0.85)
+        self.assertEqual(compute_ley_flux(w, nx, ny), s.ley_flux)
+
+        for yr in range(55, 650, 5):
+            w.year = yr
+            update_magic_ecosystem_5y(w, random.Random(yr), emit)
+            if s.has_academy and s.arcane_order_id and s.has_mythal:
+                break
+
+        self.assertTrue(s.has_academy)
+        self.assertIsNotNone(s.arcane_order_id)
+        self.assertTrue(s.has_mythal)
+        self.assertTrue(has_active_mythal(w, s))
+        self.assertEqual(s.mythal_defense_bonus, 3.0)
+        ev_types = {t for t, _, _ in ev_out}
+        self.assertIn("MAGICAL_ACADEMY_FOUNDED", ev_types)
+        self.assertIn("ARCANE_ORDER_FOUNDED", ev_types)
+        self.assertIn("MYTHAL_WOVEN", ev_types)
+
+        # 3. Failed Academy experiment -> Magical Catastrophe -> Wild Magic Zone & Wild Surges
+        wmz = trigger_magical_catastrophe(w, s, "Failed Ley ritual", random.Random(5), emit)
+        self.assertTrue(wmz.active)
+        self.assertIsNotNone(is_in_wild_magic_zone(w, s.x, s.y))
+        self.assertIn("MAGICAL_CATASTROPHE", {t for t, _, _ in ev_out})
+        self.assertIn("WILD_MAGIC_ZONE_FORMED", {t for t, _, _ in ev_out})
+
+        # 4. Spellplague can shatter Mythals
+        s.has_mythal = True
+        s.mythal_name = "Test Mythal"
+        shattered = 0
+        for try_seed in range(20):
+            s.has_mythal = True
+            shattered = shatter_mythals_on_spellplague(w, random.Random(try_seed), emit)
+            if shattered > 0:
+                break
+        self.assertGreater(shattered, 0)
+        self.assertIn("MYTHAL_SHATTERED", {t for t, _, _ in ev_out})
+
+        # 5. SQLite persistence + CLI magic report roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "magic_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_magic_ecosystem(db_path)
+            self.assertEqual(len(loaded["ley_lines"]), 4)
+            self.assertGreaterEqual(len(loaded["arcane_orders"]), 1)
+            self.assertGreaterEqual(len(loaded["wild_magic_zones"]), 1)
+            rep = format_magic_report(db_path)
+            self.assertIn("ARCANE MAGIC ECOSYSTEM", rep)
+
 
 if __name__ == "__main__":
     unittest.main()

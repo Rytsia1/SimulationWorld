@@ -411,6 +411,32 @@ export function WorldMapCanvas({
         ctx.restore();
       }
 
+      // 5.55 Render continent-spanning Ley Lines & Ley Nexuses
+      for (const ll of ds.metadata.leyLines ?? []) {
+        if (!ll.points || ll.points.length < 2) continue;
+        ctx.save();
+        ctx.strokeStyle = isDark ? 'rgba(129, 140, 248, 0.26)' : 'rgba(79, 70, 229, 0.22)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(wx(ll.points[0][0]), wy(ll.points[0][1]));
+        for (let i = 1; i < ll.points.length; i++) {
+          ctx.lineTo(wx(ll.points[i][0]), wy(ll.points[i][1]));
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      for (const nx of ds.metadata.leyNexuses ?? []) {
+        const x = wx(nx.x);
+        const y = wy(nx.y);
+        const glow = reducedMotion ? 1.0 : 0.85 + 0.20 * Math.sin(now * 0.003 + nx.x);
+        ctx.save();
+        ctx.fillStyle = isDark ? 'rgba(165, 180, 252, 0.72)' : 'rgba(67, 56, 202, 0.65)';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.8 * glow, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       // 5.6 Render active Dead Magic Zones & global Spellplague blue-fire aura
       for (const dmz of ds.metadata.deadMagicZones ?? []) {
         if (yr < dmz.createdYear || yr >= dmz.expiresYear) continue;
@@ -439,6 +465,37 @@ export function WorldMapCanvas({
         ctx.textAlign = 'center';
         ctx.fillStyle = isDark ? '#bae6fd' : '#155e75';
         ctx.fillText('DEAD MAGIC ZONE', dx, dy - rad * 0.45);
+        ctx.restore();
+      }
+
+      // 5.65 Render active Wild Magic Zones (chaotic magenta-amber ley storms)
+      for (const wmz of ds.metadata.wildMagicZones ?? []) {
+        if (yr < wmz.createdYear || yr >= wmz.expiresYear) continue;
+        const wxp = wx(wmz.x);
+        const wyp = wy(wmz.y);
+        const rad = wmz.radius * scale;
+        const pulse = reducedMotion ? 1.0 : 0.92 + 0.08 * Math.sin(now * 0.0055 + wmz.id * 1.7);
+        ctx.save();
+        const grad = ctx.createRadialGradient(wxp, wyp, 2, wxp, wyp, rad * pulse);
+        grad.addColorStop(0, isDark ? 'rgba(217, 70, 239, 0.26)' : 'rgba(162, 28, 175, 0.20)');
+        grad.addColorStop(0.6, isDark ? 'rgba(245, 158, 11, 0.14)' : 'rgba(217, 119, 6, 0.12)');
+        grad.addColorStop(1, 'rgba(217, 70, 239, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(wxp, wyp, rad * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.setLineDash([3, 3, 7, 3]);
+        ctx.strokeStyle = isDark ? 'rgba(232, 121, 249, 0.80)' : 'rgba(147, 51, 234, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(wxp, wyp, rad, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.font = '700 8.5px "Cinzel", Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = isDark ? '#f5d0fe' : '#6b21a8';
+        ctx.fillText('WILD MAGIC ZONE', wxp, wyp - rad * 0.42);
         ctx.restore();
       }
 
@@ -688,6 +745,15 @@ export function WorldMapCanvas({
           ctx.setLineDash([4, 3]);
           ctx.stroke();
           ctx.setLineDash([]);
+        }
+
+        // Crystalline Mythal magical protective dome
+        if (s.hasMythal) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, radius + 6.5, 0, Math.PI * 2);
+          ctx.strokeStyle = isDark ? 'rgba(125, 211, 252, 0.88)' : 'rgba(2, 132, 199, 0.85)';
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
         }
 
         // Crimson pulsing Apocalyptic Cult halo

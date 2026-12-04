@@ -97,6 +97,14 @@ export function getInterpolatedSnapshot(
         faithDevotion: t >= 0.5 ? sb.faithDevotion : sa.faithDevotion,
         isApocalypticCult: t >= 0.5 ? sb.isApocalypticCult : sa.isApocalypticCult,
         apocalypticCultName: t >= 0.5 ? sb.apocalypticCultName : sa.apocalypticCultName,
+        arcaneLevel: Number(
+          ((sa.arcaneLevel ?? 0) + ((sb.arcaneLevel ?? 0) - (sa.arcaneLevel ?? 0)) * t).toFixed(2),
+        ),
+        leyFlux: t >= 0.5 ? sb.leyFlux : sa.leyFlux,
+        academyName: t >= 0.5 ? sb.academyName : sa.academyName,
+        arcaneOrderName: t >= 0.5 ? sb.arcaneOrderName : sa.arcaneOrderName,
+        hasMythal: t >= 0.5 ? sb.hasMythal : sa.hasMythal,
+        mythalName: t >= 0.5 ? sb.mythalName : sa.mythalName,
       });
     } else {
       merged.push(sa);

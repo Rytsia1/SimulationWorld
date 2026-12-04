@@ -97,6 +97,7 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
         + s.artifact_defense_bonus
         + s.trade_defense_bonus
         + s.faith_defense_bonus
+        + s.mythal_defense_bonus
     )
     s.defense_level = round(max(0.5, min(10.0, raw_def)), 2)
 

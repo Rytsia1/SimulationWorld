@@ -56,7 +56,11 @@ CREATE TABLE IF NOT EXISTS settlements (
     dominant_faith_id TEXT,
     faith_sect TEXT,
     is_apocalyptic_cult INTEGER NOT NULL DEFAULT 0,
-    apocalyptic_cult_name TEXT
+    apocalyptic_cult_name TEXT,
+    arcane_level REAL NOT NULL DEFAULT 0.0,
+    ley_flux REAL NOT NULL DEFAULT 0.0,
+    academy_name TEXT,
+    has_mythal INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS factions (
@@ -199,6 +203,37 @@ CREATE TABLE IF NOT EXISTS pantheon (
     ascended_from TEXT
 );
 
+CREATE TABLE IF NOT EXISTS ley_lines (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    points_json TEXT NOT NULL,
+    power REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS arcane_orders (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    school TEXT NOT NULL,
+    headquarters_settlement_id INTEGER NOT NULL,
+    founded_year INTEGER NOT NULL,
+    member_settlement_ids_json TEXT NOT NULL,
+    power REAL NOT NULL,
+    experiments_run INTEGER NOT NULL,
+    active INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wild_magic_zones (
+    id INTEGER PRIMARY KEY,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    radius REAL NOT NULL,
+    created_year INTEGER NOT NULL,
+    expires_year INTEGER NOT NULL,
+    origin_name TEXT NOT NULL,
+    surges_count INTEGER NOT NULL,
+    active INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -337,8 +372,9 @@ def save_simulation(
                     is_danger_zone, biome, region_id, faction_id, race, subrace_id,
                     founded_year, destroyed_year, alive, fortification, defense_level,
                     has_archive, archive_level, known_techs_json, relics,
-                    dominant_faith_id, faith_sect, is_apocalyptic_cult, apocalyptic_cult_name
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    dominant_faith_id, faith_sect, is_apocalyptic_cult, apocalyptic_cult_name,
+                    arcane_level, ley_flux, academy_name, has_mythal
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -369,6 +405,10 @@ def save_simulation(
                         s.faith_sect,
                         int(s.is_apocalyptic_cult),
                         s.apocalyptic_cult_name,
+                        round(s.arcane_level, 2),
+                        round(s.ley_flux, 3),
+                        s.academy_name,
+                        int(s.has_mythal),
                     )
                     for s in world.settlements.values()
                 ],
@@ -613,6 +653,59 @@ def save_simulation(
                         deity.ascended_from,
                     )
                     for deity in world.pantheon.values()
+                ],
+            )
+
+            conn.executemany(
+                "INSERT INTO ley_lines (id, name, points_json, power) VALUES (?, ?, ?, ?)",
+                [
+                    (ll.id, ll.name, json.dumps(ll.points), ll.power)
+                    for ll in world.ley_lines
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO arcane_orders (
+                    id, name, school, headquarters_settlement_id, founded_year,
+                    member_settlement_ids_json, power, experiments_run, active
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        o.id,
+                        o.name,
+                        o.school,
+                        o.headquarters_settlement_id,
+                        o.founded_year,
+                        json.dumps(sorted(o.member_settlement_ids)),
+                        o.power,
+                        o.experiments_run,
+                        int(o.active),
+                    )
+                    for o in world.arcane_orders.values()
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO wild_magic_zones (
+                    id, x, y, radius, created_year, expires_year, origin_name, surges_count, active
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        z.id,
+                        z.x,
+                        z.y,
+                        z.radius,
+                        z.created_year,
+                        z.expires_year,
+                        z.origin_name,
+                        z.surges_count,
+                        int(z.active),
+                    )
+                    for z in sorted(world.wild_magic_zones.values(), key=lambda x: x.id)
                 ],
             )
 
@@ -915,6 +1008,32 @@ def load_pantheon(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_magic_ecosystem(db_path: str | Path) -> dict[str, list[dict[str, Any]]]:
+    """Load Ley Lines, Arcane Orders, and Wild Magic Zones from a simulation DB."""
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        ley_lines = []
+        for r in conn.execute("SELECT * FROM ley_lines ORDER BY id ASC").fetchall():
+            d = dict(r)
+            d["points"] = json.loads(d.pop("points_json"))
+            ley_lines.append(d)
+        orders = []
+        for r in conn.execute("SELECT * FROM arcane_orders ORDER BY founded_year ASC").fetchall():
+            d = dict(r)
+            d["active"] = bool(d["active"])
+            d["member_settlement_ids"] = json.loads(d.pop("member_settlement_ids_json"))
+            orders.append(d)
+        wmz = []
+        for r in conn.execute("SELECT * FROM wild_magic_zones ORDER BY created_year ASC, id ASC").fetchall():
+            d = dict(r)
+            d["active"] = bool(d["active"])
+            wmz.append(d)
+        return {"ley_lines": ley_lines, "arcane_orders": orders, "wild_magic_zones": wmz}
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -960,6 +1079,12 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "faithDevotion": ss.faith_devotion,
                 "isApocalypticCult": ss.is_apocalyptic_cult,
                 "apocalypticCultName": ss.apocalyptic_cult_name,
+                "arcaneLevel": ss.arcane_level,
+                "leyFlux": ss.ley_flux,
+                "academyName": ss.academy_name,
+                "arcaneOrderName": ss.arcane_order_name,
+                "hasMythal": ss.has_mythal,
+                "mythalName": ss.mythal_name,
             }
         )
 
@@ -1031,6 +1156,42 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     "ascendedFrom": d.ascended_from,
                 }
                 for d in world.pantheon.values()
+            ],
+            "leyLines": [
+                {
+                    "id": ll.id,
+                    "name": ll.name,
+                    "points": ll.points,
+                    "power": ll.power,
+                }
+                for ll in world.ley_lines
+            ],
+            "leyNexuses": [
+                {"x": nx, "y": ny, "name": nname}
+                for nx, ny, nname in world.ley_nexuses
+            ],
+            "wildMagicZones": [
+                {
+                    "id": z.id,
+                    "x": z.x,
+                    "y": z.y,
+                    "radius": z.radius,
+                    "createdYear": z.created_year,
+                    "expiresYear": z.expires_year,
+                    "originName": z.origin_name,
+                    "surgesCount": z.surges_count,
+                }
+                for z in sorted(world.wild_magic_zones.values(), key=lambda x: x.id)
+            ],
+            "arcaneOrders": [
+                {
+                    "id": o.id,
+                    "name": o.name,
+                    "school": o.school,
+                    "foundedYear": o.founded_year,
+                    "active": o.active,
+                }
+                for o in world.arcane_orders.values()
             ],
             "ages": dynamic_ages,
             "stats": result.stats,

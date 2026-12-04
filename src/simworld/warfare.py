@@ -24,6 +24,7 @@ from simworld.lichdom import (
     handle_lich_battle_slaying,
     is_faction_lich_ruled,
 )
+from simworld.magic import get_faction_arcane_military_bonus
 from simworld.models import (
     Character,
     DiplomacyStatus,
@@ -123,6 +124,9 @@ def _side_military_strength(
     faith_mil = get_faction_faith_military_bonus(world, leader_id, vs_fiend=False)
     if faith_mil > 0.0:
         total_strength *= 1.0 + faith_mil
+    arc_mil = get_faction_arcane_military_bonus(world, leader_id)
+    if arc_mil > 0.0:
+        total_strength *= 1.0 + arc_mil
 
     # Commander traits & D&D class martial/arcane bonus modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5
