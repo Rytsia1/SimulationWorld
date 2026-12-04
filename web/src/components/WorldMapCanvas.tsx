@@ -528,6 +528,26 @@ export function WorldMapCanvas({
         ctx.save();
         ctx.globalAlpha = dimmed ? 0.22 : 1;
 
+        // Eerie emerald/necrotic halo for Lich-ruled & Necropolis settlements
+        const undeadPct = s.undeadRatio ?? 0;
+        if (s.isLichRuled || undeadPct >= 0.25) {
+          const necroPulse = reducedMotion ? 1.0 : 0.92 + 0.10 * Math.sin(now * 0.005 + s.id);
+          const haloR = (radius + 9 + undeadPct * 7) * necroPulse;
+          const nGrad = ctx.createRadialGradient(sx, sy, radius * 0.8, sx, sy, haloR);
+          nGrad.addColorStop(0, isDark ? 'rgba(16, 185, 129, 0.45)' : 'rgba(5, 150, 105, 0.35)');
+          nGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+          ctx.fillStyle = nGrad;
+          ctx.beginPath();
+          ctx.arc(sx, sy, haloR, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(sx, sy, radius + 3.8, 0, Math.PI * 2);
+          ctx.strokeStyle = isDark ? '#34d399' : '#047857';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
         // Golden Dragonbond shield ring (purposeful signal for active Dragonbond protection)
         if (s.shielded) {
           ctx.beginPath();

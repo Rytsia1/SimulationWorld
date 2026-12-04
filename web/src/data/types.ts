@@ -81,6 +81,8 @@ export interface SettlementFrame {
   knownTechsCount?: number;
   race?: string;
   subrace?: string;
+  isLichRuled?: boolean;
+  undeadRatio?: number;
 }
 
 export interface SnapshotFrame {
@@ -162,7 +164,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'CORPSE_BOMB_OUTBREAK' ||
     upper === 'SPECIES_EXTINCT' ||
     upper === 'SPELLPLAGUE_TRIGGERED' ||
-    upper === 'DEAD_MAGIC_ZONE_FORMED'
+    upper === 'DEAD_MAGIC_ZONE_FORMED' ||
+    upper === 'NECROPOLIS_RISEN'
   ) {
     return 'CATASTROPHE';
   }
@@ -174,7 +177,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('SACKED') ||
     upper.includes('SECESSION') ||
     upper === 'DEMON_INFIGHTING' ||
-    upper === 'HOLY_WAR_DECLARED'
+    upper === 'HOLY_WAR_DECLARED' ||
+    upper === 'ANTI_LICH_CRUSADE'
   ) {
     return 'WAR';
   }
@@ -197,7 +201,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'LAND_PURIFIED' ||
     upper === 'FORBIDDEN_RITUAL_SUCCEEDED' ||
     upper === 'SPELLPLAGUE_ENDED' ||
-    upper === 'DEAD_MAGIC_ZONE_HEALED'
+    upper === 'DEAD_MAGIC_ZONE_HEALED' ||
+    upper === 'LICH_DESTROYED'
   ) {
     return 'DISCOVERY';
   }
@@ -207,7 +212,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('COUP') ||
     upper === 'REALM_ELEVATED' ||
     upper === 'INFERNAL_PACT_SIGNED' ||
-    upper === 'PACT_BROKEN'
+    upper === 'PACT_BROKEN' ||
+    upper === 'LICH_ASCENDED' ||
+    upper === 'LICH_REFORMED' ||
+    upper === 'LICH_RITUAL_FAILED'
   ) {
     return 'SUCCESSION';
   }

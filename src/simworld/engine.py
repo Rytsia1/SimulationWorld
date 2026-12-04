@@ -37,6 +37,7 @@ from simworld.knowledge import (
     recompute_settlement_derived_stats,
     research_settlement_knowledge,
 )
+from simworld.lichdom import try_lichdom_ritual, update_lichdom_year
 from simworld.models import (
     Biome,
     Character,
@@ -248,6 +249,18 @@ class SimulationEngine:
             "dead_magic_zones": len(self.world.dead_magic_zones),
             "forbidden_rituals_succeeded": sum(1 for e in self.events if e.event_type == "FORBIDDEN_RITUAL_SUCCEEDED"),
             "final_weave_stability": round(self.world.weave_stability, 1),
+            "liches_ascended": self.world.liches_ascended,
+            "liches_destroyed": self.world.liches_destroyed,
+            "lich_reformations": sum(1 for e in self.events if e.event_type == "LICH_REFORMED"),
+            "necropolises_risen": sum(1 for e in self.events if e.event_type == "NECROPOLIS_RISEN"),
+            "longest_lich_reign": max(
+                (
+                    ((c.death_year if c.death_year is not None else self.world.year) - c.lich_year)
+                    for c in self.world.characters.values()
+                    if c.is_lich and c.lich_year is not None
+                ),
+                default=0,
+            ),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -313,6 +326,8 @@ class SimulationEngine:
                     known_techs_count=len(s.known_techs) if s.alive else 0,
                     race=s.race,
                     subrace_id=s.subrace_id,
+                    is_lich_ruled=bool(s.alive and ruler and ruler.alive and ruler.is_lich),
+                    undead_ratio=round(s.undead_ratio, 3) if s.alive else 0.0,
                 )
             )
 
@@ -380,6 +395,17 @@ class SimulationEngine:
             emit=self._emit,
             kill_char_fn=self._kill_character,
             destroy_settlement_fn=self._destroy_settlement,
+        )
+        if self._check_continent_extinction():
+            return migration_year
+
+        # Phase 2.9: Lichdom, Gradual Necropolis Transformation & Anti-Lich Hunts
+        update_lichdom_year(
+            world=self.world,
+            rng=self.rng,
+            emit=self._emit,
+            kill_char_fn=self._kill_character,
+            declare_war_fn=declare_war,
         )
         if self._check_continent_extinction():
             return migration_year
@@ -489,11 +515,11 @@ class SimulationEngine:
             ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
             spec = get_race_spec(s.subrace_id)
 
-            # Plague impact on dense settlements (heavily mitigated by plague_resistance)
-            if plague_active and s.population >= 380:
+            # Plague impact on dense settlements (heavily mitigated by plague_resistance & Necropolis undeath)
+            if plague_active and s.population >= 380 and s.undead_ratio < 0.85:
                 plague_hit_factions.add(s.faction_id)
                 p_res = spec.resistance("plague")
-                plague_frac = clamp((0.26 - 0.22 * p_res) * self.rng.uniform(0.8, 1.2), 0.02, 0.34)
+                plague_frac = clamp((0.26 - 0.22 * p_res) * (1.0 - 0.90 * s.undead_ratio) * self.rng.uniform(0.8, 1.2), 0.01, 0.34)
                 plague_dead = max(5, int(s.population * plague_frac))
                 s.population = max(25, s.population - plague_dead)
                 if plague_dead >= 120:
@@ -555,7 +581,7 @@ class SimulationEngine:
             ) * eff_harvest * self.rng.uniform(0.90, 1.10)
 
             produced = s.population * yield_per_capita
-            consumed = s.population * 1.0
+            consumed = s.population * max(0.12, 1.0 - 0.85 * s.undead_ratio)
             s.food = max(0.0, s.food + produced - consumed)
 
             # Cap grain storage to realistic reserves (up to 3 years of supply)
@@ -1337,10 +1363,17 @@ class SimulationEngine:
     def _phase_aging_and_succession(self) -> None:
         living_chars = [self.world.characters[cid] for cid in sorted(self._living_char_ids)]
 
-        # 1. Age characters & evaluate race-specific lifespan mortality
+        # 1. Age characters & evaluate race-specific lifespan mortality (Liches are immortal!)
         for c in living_chars:
             c.age += 1
+            if c.is_lich:
+                continue
             s = self.world.settlements.get(c.settlement_id) if c.settlement_id else None
+            if s and s.alive and s.ruler_id == c.id:
+                if try_lichdom_ritual(self.world, s, c, self.rng, self._emit, self._kill_character):
+                    continue
+                if not c.alive:
+                    continue
             tech = s.tech_level if (s and s.alive) else 1.0
             spec = get_race_spec(c.subrace_id)
             death_prob = compute_annual_mortality(
@@ -1359,7 +1392,7 @@ class SimulationEngine:
 
         for s in self.world.living_settlements():
             ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
-            if not ruler or not ruler.alive:
+            if not ruler or not ruler.alive or ruler.is_lich:
                 continue
             r_spec = get_race_spec(ruler.subrace_id)
             house_members = living_by_house.get(ruler.house, [])

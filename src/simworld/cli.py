@@ -142,6 +142,13 @@ def main(argv: list[str] | None = None) -> int:
             f"Dead Magic Zones: {st.get('dead_magic_zones', 0)} | "
             f"Arcane Golden Ages: {st.get('forbidden_rituals_succeeded', 0)}"
         )
+        print(
+            f"  Lichdom -> Ascended: {st.get('liches_ascended', 0)} | "
+            f"Destroyed: {st.get('liches_destroyed', 0)} | "
+            f"Reformations: {st.get('lich_reformations', 0)} | "
+            f"Necropolises: {st.get('necropolises_risen', 0)} | "
+            f"Longest Reign: {st.get('longest_lich_reign', 0):,}y"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:

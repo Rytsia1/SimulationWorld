@@ -46,7 +46,10 @@ def compute_fiend_threat(world: World) -> float:
     pact_factions = sum(1 for f in world.living_factions() if f.has_infernal_pact)
     pact_score = min(36.0, pact_factions * 14.0)
 
-    threat = round(clamp(rift_score + corrupted_score + pact_score, 0.0, 100.0), 2)
+    necropolis_count = sum(1 for s in world.living_settlements() if s.is_necropolis)
+    necropolis_score = min(24.0, necropolis_count * 12.0)
+
+    threat = round(clamp(rift_score + corrupted_score + pact_score + necropolis_score, 0.0, 100.0), 2)
     world.fiend_threat = threat
     return threat
 

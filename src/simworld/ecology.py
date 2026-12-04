@@ -343,8 +343,10 @@ def _step_corpse_bomb_blight(
 
         s.last_spore_outbreak_year = world.year
         spec = get_race_spec(s.subrace_id)
+        if s.undead_ratio >= 0.85:
+            continue
         p_res = spec.resistance("plague")
-        loss_frac = clamp((0.18 - 0.12 * p_res) * rng.uniform(0.85, 1.25), 0.04, 0.24)
+        loss_frac = clamp((0.18 - 0.12 * p_res) * (1.0 - 0.90 * s.undead_ratio) * rng.uniform(0.85, 1.25), 0.02, 0.24)
         dead = max(10, int(s.population * loss_frac))
         s.population = max(0, s.population - dead)
         s.food = round(s.food * 0.78, 1)

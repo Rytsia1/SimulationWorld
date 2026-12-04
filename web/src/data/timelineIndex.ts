@@ -77,6 +77,10 @@ export function getInterpolatedSnapshot(
         knownTechsCount: t >= 0.5 ? sb.knownTechsCount : sa.knownTechsCount,
         race: t >= 0.5 ? sb.race : sa.race,
         subrace: t >= 0.5 ? sb.subrace : sa.subrace,
+        isLichRuled: t >= 0.5 ? sb.isLichRuled : sa.isLichRuled,
+        undeadRatio: Number(
+          ((sa.undeadRatio ?? 0) + ((sb.undeadRatio ?? 0) - (sa.undeadRatio ?? 0)) * t).toFixed(3),
+        ),
       });
     } else {
       merged.push(sa);

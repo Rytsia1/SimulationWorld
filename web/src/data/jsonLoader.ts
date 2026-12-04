@@ -71,6 +71,8 @@ interface RawJsonBundle {
       knownTechsCount?: number;
       race?: string;
       subrace?: string;
+      isLichRuled?: boolean;
+      undeadRatio?: number;
     }>;
   }>;
   events?: Array<{
@@ -257,6 +259,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       knownTechsCount: s.knownTechsCount,
       race: s.race,
       subrace: s.subrace,
+      isLichRuled: Boolean(s.isLichRuled ?? false),
+      undeadRatio: s.undeadRatio ?? 0,
     })),
   }));
 

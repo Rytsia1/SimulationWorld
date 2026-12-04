@@ -117,6 +117,16 @@ export function SettlementInspector({
               </span>
             )}
             <span>Status: {settlement.status === 'active' ? 'Active' : 'Destroyed Ruins'}</span>
+            {settlement.isLichRuled && (
+              <span className="font-semibold" style={{ color: theme === 'dark' ? '#34d399' : '#047857' }}>
+                Undying Lich Lord
+                {settlement.undeadRatio !== undefined && settlement.undeadRatio >= 0.5
+                  ? ` · Necropolis (${Math.round(settlement.undeadRatio * 100)}% Undead)`
+                  : settlement.undeadRatio !== undefined && settlement.undeadRatio > 0
+                    ? ` (${Math.round(settlement.undeadRatio * 100)}% Undead)`
+                    : ''}
+              </span>
+            )}
             {settlement.hasArchive && (
               <span className="font-semibold" style={{ color: 'var(--accent-teal)' }}>
                 Archive Active{settlement.knownTechsCount !== undefined ? ` (${settlement.knownTechsCount} techs)` : ''}

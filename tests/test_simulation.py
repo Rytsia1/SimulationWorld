@@ -711,6 +711,78 @@ class SimulationTests(unittest.TestCase):
         self.assertGreater(s_test.arcane_golden_age_until, w.year)
         self.assertIn("FORBIDDEN_RITUAL_SUCCEEDED", [t for t, _, _ in ev_out])
 
+    def test_lichdom_ascension_necropolis_phylactery_and_hero_slaying(self) -> None:
+        import random
+        from simworld.celestials import compute_fiend_threat
+        from simworld.diplomacy import get_or_create_relation
+        from simworld.lichdom import (
+            destroy_lich_permanently,
+            handle_lich_battle_slaying,
+            try_lichdom_ritual,
+            update_lichdom_year,
+        )
+        from simworld.warfare import declare_war
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 200
+        s1 = w.settlements[1]
+        r1 = w.characters[s1.ruler_id]
+        r1.age = 62
+        r1.traits["ambition"] = 0.94
+        r1.traits["cunning"] = 0.92
+        r1.traits["empathy"] = 0.15
+        s1.tech_level = 5.5
+
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        # 1. Blocked during Spellplague, succeeds once Weave holds
+        w.spellplague_until = 220
+        self.assertFalse(try_lichdom_ritual(w, s1, r1, random.Random(1), emit, eng._kill_character))
+        w.spellplague_until = 0
+
+        ascended = False
+        for try_seed in range(60):
+            r1.alive = True
+            r1.is_lich = False
+            if try_lichdom_ritual(w, s1, r1, random.Random(try_seed), emit, eng._kill_character):
+                ascended = True
+                break
+        self.assertTrue(ascended)
+        self.assertTrue(r1.is_lich)
+        self.assertEqual(r1.phylactery_settlement_id, s1.id)
+        self.assertIn("LICH_ASCENDED", [t for t, _, _ in ev_out])
+
+        # 2. Eternal undeath: Lich does not die of old age across 100+ years & city becomes a Necropolis
+        pre_rel = get_or_create_relation(w, s1.faction_id, 2).score
+        for yr in range(201, 310):
+            w.year = yr
+            r1.age += 1
+            update_lichdom_year(w, random.Random(yr), emit, eng._kill_character, declare_war)
+        self.assertTrue(r1.alive)
+        self.assertTrue(s1.is_necropolis)
+        self.assertGreaterEqual(s1.undead_ratio, 0.50)
+        self.assertIn("NECROPOLIS_RISEN", [t for t, _, _ in ev_out])
+        self.assertLess(get_or_create_relation(w, s1.faction_id, 2).score, pre_rel)
+        self.assertGreaterEqual(compute_fiend_threat(w), 12.0)
+
+        # 3. Phylactery regeneration survives open-field battle death
+        reformed = handle_lich_battle_slaying(w, r1, "rival knights", random.Random(2), emit, eng._kill_character)
+        self.assertTrue(reformed)
+        self.assertTrue(r1.alive)
+        self.assertEqual(r1.reformed_count, 1)
+        self.assertIn("LICH_REFORMED", [t for t, _, _ in ev_out])
+
+        # 4. Permanent destruction shatters Phylactery & lowers undead_ratio
+        pre_undead = s1.undead_ratio
+        destroy_lich_permanently(w, r1, "Mortal Chosen Hero", "Phylactery shattered", emit, eng._kill_character)
+        self.assertFalse(r1.alive)
+        self.assertIsNone(r1.phylactery_settlement_id)
+        self.assertEqual(w.liches_destroyed, 1)
+        self.assertLess(s1.undead_ratio, pre_undead)
+        self.assertIn("LICH_DESTROYED", [t for t, _, _ in ev_out])
+
 
 if __name__ == "__main__":
     unittest.main()

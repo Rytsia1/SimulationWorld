@@ -14,6 +14,11 @@ from simworld.ecology import (
     trigger_fleshwart_bloom,
 )
 from simworld.knowledge import burn_archive_and_check_loss, recompute_settlement_derived_stats
+from simworld.lichdom import (
+    destroy_lich_permanently,
+    handle_lich_battle_slaying,
+    is_faction_lich_ruled,
+)
 from simworld.models import (
     Character,
     DiplomacyStatus,
@@ -72,6 +77,8 @@ def _side_military_strength(
                 tech_mult += 0.35
         if get_race_spec(s.subrace_id).has_trait("military_ferocity"):
             tech_mult += 0.25
+        if s.undead_ratio > 0.0:
+            tech_mult += (-0.20 if magic_dead else 0.25) * s.undead_ratio
         dragon_mult = (1.25 if magic_dead else 1.75) if world.settlement_is_dragon_shielded(s) else 1.0
         total_strength += troops * tech_mult * dragon_mult
 
@@ -327,10 +334,12 @@ def step_war_resolution(
             _conclude_war(world, war, "territorial exhaustion", emit)
             continue
 
-        # Mortal Chosen receive massive anti-fiend bonus against Infernal Pact vassals!
-        if atk_cmd and atk_cmd.alive and atk_cmd.is_chosen and fb.has_infernal_pact:
+        # Mortal Chosen receive massive anti-fiend & anti-undead bonus against Infernal vassals and Liches!
+        fa_lich = is_faction_lich_ruled(world, fa)
+        fb_lich = is_faction_lich_ruled(world, fb)
+        if atk_cmd and atk_cmd.alive and atk_cmd.is_chosen and (fb.has_infernal_pact or fb_lich):
             atk_str *= 1.48
-        if def_cmd and def_cmd.alive and def_cmd.is_chosen and fa.has_infernal_pact:
+        if def_cmd and def_cmd.alive and def_cmd.is_chosen and (fa.has_infernal_pact or fa_lich):
             def_str *= 1.48
 
         war.battles_fought += 1
@@ -382,14 +391,37 @@ def step_war_resolution(
         target_city.population = max(15, target_city.population - lose_cas)
         war.casualties += win_cas + lose_cas
 
-        # Risk of losing a commander in fierce fighting
+        # Raise the Fallen: Lich-ruled realms raise battlefield dead into their Necropolis ranks!
+        if not is_spellplague_active(world):
+            if is_faction_lich_ruled(world, winner_faction) and lead_win_town.undead_ratio > 0.0:
+                raised = int((win_cas + lose_cas) * 0.28 * lead_win_town.undead_ratio)
+                lead_win_town.population += raised
+            elif is_faction_lich_ruled(world, loser_faction) and target_city.undead_ratio > 0.0:
+                raised = int((win_cas + lose_cas) * 0.16 * target_city.undead_ratio)
+                target_city.population += raised
+
+        # Risk of losing a commander in fierce fighting (Liches reform via Phylactery!)
         cmd_slain: Character | None = None
         if lose_cmd and lose_cmd.alive and lose_cmd.settlement_id == target_city.id and rng.random() < 0.16:
-            kill_char_fn(lose_cmd, f"slain in battle against the {winner_faction.name}")
-            cmd_slain = lose_cmd
+            if lose_cmd.is_lich:
+                reformed = handle_lich_battle_slaying(
+                    world, lose_cmd, f"forces of {winner_faction.name}", rng, emit, kill_char_fn
+                )
+                if not reformed:
+                    cmd_slain = lose_cmd
+            else:
+                kill_char_fn(lose_cmd, f"slain in battle against the {winner_faction.name}")
+                cmd_slain = lose_cmd
         elif win_cmd and win_cmd.alive and win_courage > 0.72 and rng.random() < 0.09:
-            kill_char_fn(win_cmd, f"slain leading a frontal charge at {target_city.name}")
-            cmd_slain = win_cmd
+            if win_cmd.is_lich:
+                reformed = handle_lich_battle_slaying(
+                    world, win_cmd, f"defenders of {target_city.name}", rng, emit, kill_char_fn
+                )
+                if not reformed:
+                    cmd_slain = win_cmd
+            else:
+                kill_char_fn(win_cmd, f"slain leading a frontal charge at {target_city.name}")
+                cmd_slain = win_cmd
 
         # Emit MAJOR_BATTLE if bloody or commander slain
         if (win_cas + lose_cas) >= 160 or cmd_slain is not None:
@@ -453,7 +485,17 @@ def step_war_resolution(
             else:
                 # Transfer conquered settlement to winner Faction & install a governor (usually winner's House)
                 old_ruler = world.characters.get(target_city.ruler_id) if target_city.ruler_id else None
-                if old_ruler and old_ruler.alive and rng.random() < 0.65:
+                if old_ruler and old_ruler.alive and old_ruler.is_lich and old_ruler.phylactery_settlement_id == target_city.id:
+                    destroy_lich_permanently(
+                        world,
+                        old_ruler,
+                        slayer_label=f"the coalition sack of {target_city.name} by {winner_faction.name}",
+                        cause=f"Phylactery smashed during the sack of {target_city.name} by {winner_faction.name}",
+                        emit=emit,
+                        kill_char_fn=kill_char_fn,
+                        actor_ids=[win_cmd.id] if win_cmd else [],
+                    )
+                elif old_ruler and old_ruler.alive and rng.random() < 0.65:
                     kill_char_fn(old_ruler, f"executed during the sack of {target_city.name}")
 
                 target_city.conflict_heat += 2

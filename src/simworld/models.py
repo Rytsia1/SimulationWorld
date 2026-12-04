@@ -93,6 +93,10 @@ class Character:
     is_chosen: bool = False
     chosen_year: int | None = None
     chosen_generations: int = 0
+    is_lich: bool = False
+    lich_year: int | None = None
+    phylactery_settlement_id: int | None = None
+    reformed_count: int = 0
     children_count: int = 0
 
     def trait(self, key: str) -> float:
@@ -277,6 +281,8 @@ class Settlement:
     magic_dependency: float = 0.0
     arcane_golden_age_until: int = 0
     weave_defense_delta: float = 0.0
+    undead_ratio: float = 0.0
+    is_necropolis: bool = False
     relics: int = 0
     allies: set[int] = field(default_factory=set)
     rivals: set[int] = field(default_factory=set)
@@ -334,6 +340,8 @@ class SettlementSnapshot:
     known_techs_count: int = 0
     race: str = "Human"
     subrace_id: str = "human"
+    is_lich_ruled: bool = False
+    undead_ratio: float = 0.0
 
 
 @dataclass
@@ -362,6 +370,8 @@ class World:
     spellplague_until: int = 0
     spellplague_count: int = 0
     dead_magic_zones: dict[int, DeadMagicZone] = field(default_factory=dict)
+    liches_ascended: int = 0
+    liches_destroyed: int = 0
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
