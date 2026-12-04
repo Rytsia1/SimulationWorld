@@ -94,3 +94,18 @@ For any fixed `SimulationConfig(seed, years, ...)`, running `engine.run()` must 
 - **Lifecycle**: `start()`, `pause()`, `resume()`, `stop()`, `reset(seed=None)`, and synchronous `step_once()` (permitted when `IDLE`, `PAUSED`, or `STOPPED` for deterministic debugging).
 - **Bounded Buffer & Telemetry**: Stores recent `TickResult`s in a bounded ring buffer (`get_buffered_ticks(since_year=...)`) and reports live throughput (`actual_ticks_per_sec`, `avg_ticks_per_sec`, `last_tick_ms`, `avg_tick_ms`, `overrun_ticks`, `cadence_lagging`) via `get_status() -> RuntimeStatus`.
 
+---
+
+## World Update & Data Buffer Contract (`updates.py` & `updateBuffer.ts`)
+
+Every yearly tick emitted by `SimulationRunner` is wrapped into a sequenced `WorldUpdate`:
+
+- **Monotonic Sequence (`seq`)**: Strictly increasing integer (`1, 2, 3, ...`) enabling duplicate suppression (`seq <= lastSeq`) and gap detection (`seq > lastSeq + 1`).
+- **Full Snapshot Keyframes vs. Compact Deltas**:
+  - `kind: "snapshot"` is emitted on Year 1, every `full_snapshot_interval` years (default `10`), migration years, and extinction.
+  - `kind: "delta"` is emitted on intermediate years, carrying only changed world fields, minimal per-settlement patches (`settlementPatches`), removals (`settlementRemoved`), and **100% of yearly events** so important history is never lost.
+- **Anchor-Safe Bounded Retention**:
+  - Backend `UpdateBuffer` keeps a bounded window (`max_updates=512`) plus a synthetic latest full-snapshot keyframe so reconnecting clients that fell behind receive `resync_required=True` starting from a full keyframe.
+  - Frontend `WorldUpdateBuffer` (`web/src/data/updateBuffer.ts`) reconstructs 1-year `SnapshotFrame`s for smooth interpolation, clamps `displayYear <= simulationYear`, and prunes old frames beyond `maxFrames` while preserving the nearest keyframe at or before `displayYear` and prioritizing high-impact events (`impact_score >= 7`) up to `maxEvents`.
+
+

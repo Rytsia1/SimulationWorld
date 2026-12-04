@@ -10,6 +10,7 @@ import time
 from typing import Callable
 
 from simworld.engine import SimulationConfig, SimulationEngine, SimulationResult, TickResult
+from simworld.updates import UpdateBuffer, WorldUpdate, WorldUpdateBuilder
 
 
 class RunnerState(str, Enum):
@@ -28,6 +29,7 @@ class RunnerConfig:
 
     target_ticks_per_sec: float = 20.0
     capture_snapshot: bool | None = True
+    full_snapshot_interval: int = 10
     buffer_size: int = 512
     max_years: int | None = None
     throughput_window_sec: float = 2.0
@@ -35,6 +37,8 @@ class RunnerConfig:
     def __post_init__(self) -> None:
         if self.target_ticks_per_sec <= 0:
             raise ValueError("target_ticks_per_sec must be > 0")
+        if self.full_snapshot_interval < 1:
+            raise ValueError("full_snapshot_interval must be >= 1")
         if self.buffer_size < 1:
             raise ValueError("buffer_size must be >= 1")
         if self.max_years is not None and self.max_years < 1:
@@ -67,6 +71,8 @@ class RuntimeStatus:
     total_population: int
     active_settlements: int
     buffered_ticks: int
+    latest_seq: int
+    buffered_updates: int
     uptime_seconds: float
 
     def to_dict(self) -> dict[str, object]:
@@ -88,11 +94,14 @@ class RuntimeStatus:
             "total_population": self.total_population,
             "active_settlements": self.active_settlements,
             "buffered_ticks": self.buffered_ticks,
+            "latest_seq": self.latest_seq,
+            "buffered_updates": self.buffered_updates,
             "uptime_seconds": self.uptime_seconds,
         }
 
 
 TickListener = Callable[[TickResult], None]
+UpdateListener = Callable[[WorldUpdate], None]
 
 
 class SimulationRunner:
@@ -122,12 +131,17 @@ class SimulationRunner:
         self._stop_requested = False
         self._thread: threading.Thread | None = None
         self._listeners: list[TickListener] = []
+        self._update_listeners: list[UpdateListener] = []
         if on_tick is not None:
             self._listeners.append(on_tick)
 
         self._engine = SimulationEngine(self._sim_config)
         self._state = RunnerState.IDLE
         self._buffer: deque[TickResult] = deque(maxlen=self._runner_config.buffer_size)
+        self._update_builder = WorldUpdateBuilder(
+            full_snapshot_interval=self._runner_config.full_snapshot_interval
+        )
+        self._update_buffer = UpdateBuffer(max_updates=self._runner_config.buffer_size)
         self._tick_timestamps: deque[float] = deque()
         self._ticks_completed = 0
         self._overrun_ticks = 0
@@ -217,6 +231,8 @@ class SimulationRunner:
             self._state = RunnerState.IDLE
             self._stop_requested = False
             self._buffer.clear()
+            self._update_builder.reset()
+            self._update_buffer.clear()
             self._tick_timestamps.clear()
             self._ticks_completed = 0
             self._overrun_ticks = 0
@@ -250,11 +266,13 @@ class SimulationRunner:
                     active_settlements=len(self._engine.world.living_settlements()),
                 )
 
-            tick, tick_sec = self._execute_single_tick_locked()
+            tick, update, tick_sec = self._execute_single_tick_locked()
             self._active_run_sec += tick_sec
             listeners = list(self._listeners)
+            update_listeners = list(self._update_listeners)
 
         self._notify_listeners(listeners, tick)
+        self._notify_update_listeners(update_listeners, update)
         return tick
 
     # ------------------------------------------------------------------
@@ -272,12 +290,32 @@ class SimulationRunner:
             if callback in self._listeners:
                 self._listeners.remove(callback)
 
+    def add_update_listener(self, callback: UpdateListener) -> None:
+        """Register a non-blocking WorldUpdate listener invoked after each processed year."""
+        with self._lock:
+            if callback not in self._update_listeners:
+                self._update_listeners.append(callback)
+
+    def remove_update_listener(self, callback: UpdateListener) -> None:
+        """Unregister a previously registered WorldUpdate listener."""
+        with self._lock:
+            if callback in self._update_listeners:
+                self._update_listeners.remove(callback)
+
     def get_buffered_ticks(self, since_year: int = 0) -> list[TickResult]:
         """Return buffered TickResults with ``tick.year > since_year`` in chronological order."""
         with self._lock:
             if since_year <= 0:
                 return list(self._buffer)
             return [t for t in self._buffer if t.year > since_year]
+
+    def get_updates_since(self, last_seq: int = 0) -> tuple[list[WorldUpdate], bool]:
+        """Return ``(updates, resync_required)`` from the bounded WorldUpdate buffer."""
+        return self._update_buffer.get_since(last_seq=last_seq)
+
+    def get_latest_snapshot_update(self) -> WorldUpdate | None:
+        """Return a full-snapshot WorldUpdate representing the latest state for reconnecting clients."""
+        return self._update_buffer.latest_snapshot_update()
 
     def get_status(self) -> RuntimeStatus:
         """Return a consistent, thread-safe snapshot of runtime status & throughput."""
@@ -333,6 +371,8 @@ class SimulationRunner:
                 total_population=total_pop,
                 active_settlements=len(living),
                 buffered_ticks=len(self._buffer),
+                latest_seq=self._update_buffer.latest_seq,
+                buffered_updates=len(self._update_buffer),
                 uptime_seconds=round(uptime, 4),
             )
 
@@ -353,9 +393,11 @@ class SimulationRunner:
             self._active_run_sec += max(0.0, time.perf_counter() - self._run_segment_start)
             self._run_segment_start = None
 
-    def _execute_single_tick_locked(self) -> tuple[TickResult, float]:
+    def _execute_single_tick_locked(self) -> tuple[TickResult, WorldUpdate, float]:
         t0 = time.perf_counter()
         tick = self._engine.step_year(capture_snapshot=self._runner_config.capture_snapshot)
+        update = self._update_builder.build_from_tick(tick)
+        self._update_buffer.push(update)
         t1 = time.perf_counter()
         elapsed = t1 - t0
 
@@ -369,12 +411,17 @@ class SimulationRunner:
             self._close_run_segment_locked()
             self._state = RunnerState.COMPLETED
 
-        return tick, elapsed
+        return tick, update, elapsed
 
     @staticmethod
     def _notify_listeners(listeners: list[TickListener], tick: TickResult) -> None:
         for cb in listeners:
             cb(tick)
+
+    @staticmethod
+    def _notify_update_listeners(listeners: list[UpdateListener], update: WorldUpdate) -> None:
+        for cb in listeners:
+            cb(update)
 
     def _run_loop(self) -> None:
         interval = self._runner_config.tick_interval_sec
@@ -390,11 +437,13 @@ class SimulationRunner:
                 if self._stop_requested or self._state != RunnerState.RUNNING:
                     break
 
-                tick, _ = self._execute_single_tick_locked()
+                tick, update, _ = self._execute_single_tick_locked()
                 listeners = list(self._listeners)
+                update_listeners = list(self._update_listeners)
                 completed_now = self._state == RunnerState.COMPLETED
 
             self._notify_listeners(listeners, tick)
+            self._notify_update_listeners(update_listeners, update)
 
             if completed_now:
                 break
