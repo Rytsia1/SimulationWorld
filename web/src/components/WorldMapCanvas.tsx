@@ -45,6 +45,7 @@ const DARK_TERRAIN_COLORS: Record<string, string> = {
   T: '#24303e', // TUNDRA
   C: '#1e3239', // COASTAL
   U: '#231d33', // UNDERGROUND
+  X: '#2e1629', // CORRUPTED_WASTELAND
 };
 
 const PARCHMENT_TERRAIN_COLORS: Record<string, string> = {
@@ -55,6 +56,7 @@ const PARCHMENT_TERRAIN_COLORS: Record<string, string> = {
   T: '#e6eaee', // TUNDRA
   C: '#d5e1de', // COASTAL
   U: '#d6cee0', // UNDERGROUND
+  X: '#cbb1c5', // CORRUPTED_WASTELAND
 };
 
 /** Build a cached offscreen Canvas for the 60x60 procedural biome grid (re-rendered only on dataset/theme change). */
@@ -368,6 +370,37 @@ export function WorldMapCanvas({
         ctx.arc(rx, ry, 2.4, 0, Math.PI * 2);
         ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.26)' : 'rgba(92, 77, 56, 0.28)';
         ctx.fill();
+      }
+
+      // 5.5 Render active Abyssal Rifts & localized wasteland aura at current year
+      for (const rift of ds.metadata.rifts ?? []) {
+        if (yr < rift.openedYear) continue;
+        if (rift.closedYear !== null && yr >= rift.closedYear) continue;
+        const rx = wx(rift.x);
+        const ry = wy(rift.y);
+        const auraR = 3.2 * scale;
+        const pulse = reducedMotion ? 1.0 : 0.9 + 0.15 * Math.sin(now * 0.006 + rift.id);
+        ctx.save();
+        const grad = ctx.createRadialGradient(rx, ry, 2, rx, ry, auraR * pulse);
+        grad.addColorStop(0, 'rgba(192, 38, 211, 0.55)');
+        grad.addColorStop(0.55, 'rgba(153, 27, 27, 0.25)');
+        grad.addColorStop(1, 'rgba(153, 27, 27, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(rx, ry, auraR * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = isDark ? '#e879f9' : '#86198f';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 6.5 * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.font = '700 9px "Cinzel", Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = isDark ? '#f5d0fe' : '#701a75';
+        ctx.fillText('ABYSSAL RIFT', rx, ry - 11);
+        ctx.restore();
       }
 
       // 6. Dynastic Lineage connecting arcs when a House filter is active

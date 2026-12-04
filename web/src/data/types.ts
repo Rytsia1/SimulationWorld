@@ -22,6 +22,14 @@ export interface BiomeGridData {
   legend: Record<string, string>;
 }
 
+export interface RiftSite {
+  id: number;
+  x: number;
+  y: number;
+  openedYear: number;
+  closedYear: number | null;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -32,6 +40,7 @@ export interface WorldMetadata {
   sourceLabel: string;
   everBondedHouses: string[];
   biomeGrid?: BiomeGridData | null;
+  rifts?: RiftSite[];
 }
 
 export interface RegionSite {
@@ -133,7 +142,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('PLAGUE') ||
     upper === 'VOLCANIC_ERUPTION' ||
     upper === 'TUNDRA_BLIZZARD' ||
-    upper === 'COASTAL_STORM'
+    upper === 'COASTAL_STORM' ||
+    upper === 'ABYSSAL_RIFT_OPENED'
   ) {
     return 'CATASTROPHE';
   }
@@ -156,7 +166,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'TECH_REDISCOVERED' ||
     upper === 'ARCHIVE_BUILT' ||
     upper === 'EMERGENT_RACE_BORN' ||
-    upper === 'HYBRID_SETTLEMENT_FOUNDED'
+    upper === 'HYBRID_SETTLEMENT_FOUNDED' ||
+    upper === 'ABYSSAL_RIFT_CLOSED'
   ) {
     return 'DISCOVERY';
   }
@@ -164,7 +175,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('SUCCESSION') ||
     upper.includes('DYNASTY') ||
     upper.includes('COUP') ||
-    upper === 'REALM_ELEVATED'
+    upper === 'REALM_ELEVATED' ||
+    upper === 'INFERNAL_PACT_SIGNED' ||
+    upper === 'PACT_BROKEN'
   ) {
     return 'SUCCESSION';
   }

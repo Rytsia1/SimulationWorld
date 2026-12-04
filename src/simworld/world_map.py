@@ -31,6 +31,7 @@ BIOME_PROFILES: dict[Biome, BiomeProfile] = {
     Biome.TUNDRA: BiomeProfile(Biome.TUNDRA, "T", 0.72, 1.5, 1.25, 0.11, 1600, habitable=True, is_danger_zone=False),
     Biome.COASTAL: BiomeProfile(Biome.COASTAL, "C", 1.32, 1.2, 0.85, 0.09, 2550, habitable=True, is_danger_zone=False),
     Biome.UNDERGROUND: BiomeProfile(Biome.UNDERGROUND, "U", 0.86, 3.6, 1.95, 0.03, 1480, habitable=True, is_danger_zone=False),
+    Biome.CORRUPTED_WASTELAND: BiomeProfile(Biome.CORRUPTED_WASTELAND, "X", 0.28, 0.8, 1.40, 0.22, 1100, habitable=True, is_danger_zone=True),
 }
 
 CODE_TO_BIOME: dict[str, Biome] = {p.code: p.biome for p in BIOME_PROFILES.values()}
@@ -175,6 +176,8 @@ class WorldMap:
                 fitness = 0.72
         elif biome == Biome.PLAINS:
             fitness = 1.15 if "PLAINS" in spec.preferred_biomes else 1.02
+        elif biome == Biome.CORRUPTED_WASTELAND:
+            fitness = 0.78 if subrace_id == "tiefling" else 0.48
 
         return round(fitness, 3)
 

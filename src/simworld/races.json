@@ -324,6 +324,24 @@
       "special_traits": ["military_ferocity", "rapid_reconstruction"],
       "ideology_bias": "Expansionist",
       "emergent": true
+    },
+    {
+      "id": "tiefling",
+      "race": "Tiefling",
+      "subrace": "Tiefling",
+      "lifespan_min": 80,
+      "lifespan_max": 95,
+      "pop_growth_modifier": 1.02,
+      "trait_biases": {
+        "cunning": 0.22,
+        "courage": 0.18,
+        "ambition": 0.10
+      },
+      "preferred_biomes": ["VOLCANIC", "PLAINS", "COASTAL"],
+      "disaster_resistances": { "volcanic": 0.95, "dragonfire": 0.65 },
+      "special_traits": ["fire_immunity", "infernal_stigma"],
+      "ideology_bias": "Archivist",
+      "emergent": true
     }
   ]
 }

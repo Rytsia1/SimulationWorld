@@ -6,6 +6,7 @@ import {
   type BiomeGridData,
   type HistoryEvent,
   type RegionSite,
+  type RiftSite,
   type SettlementFrame,
   type SimulationDataset,
   type SnapshotFrame,
@@ -255,6 +256,19 @@ export async function loadSqliteDatabase(
         1,
     );
 
+    const rifts: RiftSite[] = tables.has('abyssal_rifts')
+      ? queryObjects(
+          db,
+          'SELECT id, x, y, opened_year, closed_year FROM abyssal_rifts ORDER BY opened_year ASC',
+        ).map((r) => ({
+          id: Number(r.id),
+          x: Number(r.x),
+          y: Number(r.y),
+          openedYear: Number(r.opened_year),
+          closedYear: r.closed_year !== null ? Number(r.closed_year) : null,
+        }))
+      : [];
+
     const biomeGrid = (metaMap.get('biome_grid') as BiomeGridData | null | undefined) ?? null;
     const mapWidth = Number(metaMap.get('map_width') ?? biomeGrid?.width ?? 100);
     const mapHeight = Number(metaMap.get('map_height') ?? biomeGrid?.height ?? 100);
@@ -272,6 +286,7 @@ export async function loadSqliteDatabase(
           ? (metaMap.get('ever_bonded_houses') as string[])
           : [],
         biomeGrid,
+        rifts,
       },
       regions,
       snapshots,

@@ -14,6 +14,7 @@ class Biome(str, Enum):
     TUNDRA = "TUNDRA"
     COASTAL = "COASTAL"
     UNDERGROUND = "UNDERGROUND"
+    CORRUPTED_WASTELAND = "CORRUPTED_WASTELAND"
 
 
 class DiplomacyStatus(str, Enum):
@@ -94,8 +95,40 @@ class Character:
 
 
 @dataclass(slots=True)
+class AbyssalRift:
+    """Chaotic Evil planar tear opened by Demon forces on the 60x60 map."""
+
+    id: int
+    x: int
+    y: int
+    opened_year: int
+    strength: float
+    max_strength: float
+    radius: int = 3
+    casualties: int = 0
+    active: bool = True
+    closed_year: int | None = None
+    closed_by: str | None = None
+
+
+@dataclass(slots=True)
+class InfernalPact:
+    """Lawful Evil soul-contract between the Devil Dominion and a desperate/ambitious mortal Faction."""
+
+    id: int
+    faction_id: int
+    devil_faction_id: int
+    signed_year: int
+    dark_tech_bonus: float = 0.65
+    military_boost_until: int = 0
+    soul_tax_active: bool = True
+    active: bool = True
+    broken_year: int | None = None
+
+
+@dataclass(slots=True)
 class Faction:
-    """External political state (City-State, Kingdom, or Empire) ruled by a House."""
+    """External political state (City-State, Kingdom, Empire, or Planar Fiend) ruled by a House."""
 
     id: int
     name: str
@@ -107,6 +140,10 @@ class Faction:
     race: str = "Human"
     subrace_id: str = "human"
     tier: FactionTier = FactionTier.CITY_STATE
+    is_planar: bool = False
+    has_infernal_pact: bool = False
+    pact_years: int = 0
+    freed_from_pact: bool = False
     alive: bool = True
     collapsed_year: int | None = None
 
@@ -164,6 +201,9 @@ class Settlement:
     subrace_id: str = "human"
     minority_race: str | None = None
     conflict_heat: int = 0
+    has_infernal_pact: bool = False
+    pact_years: int = 0
+    freed_from_pact: bool = False
     alive: bool = True
     destroyed_year: int | None = None
     fortification: float = 0.0  # 0.0 to 1.0 fireproofing/walls
@@ -200,6 +240,7 @@ class YearlySnapshot:
     dragonbond_houses: int
     total_food: float
     dragon_population: int = 35
+    active_rifts: int = 0
     migration_year: bool = False
 
 
@@ -240,6 +281,12 @@ class World:
     factions: dict[int, Faction] = field(default_factory=dict)
     diplomacy: dict[tuple[int, int], DiplomacyRelation] = field(default_factory=dict)
     wars: dict[int, War] = field(default_factory=dict)
+    abyssal_rifts: dict[int, AbyssalRift] = field(default_factory=dict)
+    infernal_pacts: dict[int, InfernalPact] = field(default_factory=dict)
+    corrupted_tiles: dict[tuple[int, int], tuple[Biome, int]] = field(default_factory=dict)
+    devil_faction_id: int | None = None
+    demon_faction_id: int | None = None
+    blood_war_truce_until: int = 0
     lost_techs: set[str] = field(default_factory=set)
     discovered_techs_ever: set[str] = field(default_factory=set)
     emerged_races: set[str] = field(default_factory=set)
@@ -260,11 +307,16 @@ class World:
     next_region_id: int = 1
     next_faction_id: int = 1
     next_war_id: int = 1
+    next_rift_id: int = 1
+    next_pact_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
 
     def living_factions(self) -> list[Faction]:
+        return [f for f in self.factions.values() if f.alive and not f.is_planar]
+
+    def all_living_factions(self) -> list[Faction]:
         return [f for f in self.factions.values() if f.alive]
 
     def faction_settlements(self, faction_id: int) -> list[Settlement]:
@@ -306,3 +358,13 @@ class World:
         wid = self.next_war_id
         self.next_war_id += 1
         return wid
+
+    def allocate_rift_id(self) -> int:
+        rid = self.next_rift_id
+        self.next_rift_id += 1
+        return rid
+
+    def allocate_pact_id(self) -> int:
+        pid = self.next_pact_id
+        self.next_pact_id += 1
+        return pid

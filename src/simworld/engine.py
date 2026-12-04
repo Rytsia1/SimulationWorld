@@ -16,6 +16,7 @@ from simworld.diplomacy import (
     step_internal_politics,
     sync_factions_and_tiers,
 )
+from simworld.fiends import ensure_fiendish_factions, step_fiends_year
 from simworld.knowledge import (
     burn_archive_and_check_loss,
     check_global_tech_extinction,
@@ -206,6 +207,9 @@ class SimulationEngine:
             "emergent_events": sum(
                 1 for e in self.events if e.event_type in ("EMERGENT_RACE_BORN", "HYBRID_SETTLEMENT_FOUNDED")
             ),
+            "abyssal_rifts_opened": len(self.world.abyssal_rifts),
+            "infernal_pacts_signed": len(self.world.infernal_pacts),
+            "blood_war_clashes": sum(1 for e in self.events if e.event_type == "BLOOD_WAR_CLASH"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -236,6 +240,7 @@ class SimulationEngine:
                 dragonbond_houses=len(self.world.dragonbond_houses),
                 total_food=total_food,
                 dragon_population=self.world.dragon_population,
+                active_rifts=sum(1 for r in self.world.abyssal_rifts.values() if r.active),
                 migration_year=migration_year,
             )
         )
@@ -286,6 +291,20 @@ class SimulationEngine:
         # Phase 2: Global rules / periodic threats (Dragon Migration, Elder Wyrm Surge & Biome Disasters)
         migration_year = self._phase_global_threats()
         self._phase_biome_disasters()
+        if self._check_continent_extinction():
+            return migration_year
+
+        # Phase 2.5: Fiendish Factions (Abyssal Rifts, Infernal Pacts, Blood War & Tiefling Emergence)
+        step_fiends_year(
+            world=self.world,
+            rng=self.rng,
+            emit=self._emit,
+            kill_char_fn=self._kill_character,
+            destroy_settlement_fn=self._destroy_settlement,
+            spawn_char_fn=self._spawn_and_register_char,
+            create_faction_fn=create_faction_for_settlement,
+            max_active_settlements=self.config.max_active_settlements,
+        )
         if self._check_continent_extinction():
             return migration_year
 
@@ -465,14 +484,16 @@ class SimulationEngine:
             food_ratio = s.food / max(s.population, 1)
 
             if food_ratio >= 0.45:
-                # Logistic growth scaled by race pop_growth_modifier AND Habitat Fitness
+                # Logistic growth scaled by race pop_growth_modifier, Habitat Fitness & Devil Soul Tax
                 headroom = max(0.0, 1.0 - (s.population / max(cap, 1)))
                 rebound_boost = 1.30 if (spec.has_trait("rapid_reconstruction") and s.population < cap * 0.45) else 1.0
+                soul_tax_mult = 0.72 if s.has_infernal_pact else 1.0
                 growth_rate = (
                     (0.010 + 0.020 * headroom + 0.004 * empathy_bonus)
                     * spec.pop_growth_modifier
                     * fitness
                     * rebound_boost
+                    * soul_tax_mult
                     * self.rng.uniform(0.85, 1.15)
                 )
                 delta = max(1, int(s.population * growth_rate)) if headroom > 0.02 else 0

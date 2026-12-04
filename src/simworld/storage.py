@@ -95,6 +95,28 @@ CREATE TABLE IF NOT EXISTS wars (
     outcome TEXT
 );
 
+CREATE TABLE IF NOT EXISTS abyssal_rifts (
+    id INTEGER PRIMARY KEY,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    opened_year INTEGER NOT NULL,
+    closed_year INTEGER,
+    strength REAL NOT NULL,
+    max_strength REAL NOT NULL,
+    casualties INTEGER NOT NULL,
+    active INTEGER NOT NULL,
+    closed_by TEXT
+);
+
+CREATE TABLE IF NOT EXISTS infernal_pacts (
+    id INTEGER PRIMARY KEY,
+    faction_id INTEGER NOT NULL,
+    devil_faction_id INTEGER NOT NULL,
+    signed_year INTEGER NOT NULL,
+    broken_year INTEGER,
+    active INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -334,6 +356,49 @@ def save_simulation(
                         w.outcome,
                     )
                     for w in world.wars.values()
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO abyssal_rifts (
+                    id, x, y, opened_year, closed_year, strength, max_strength,
+                    casualties, active, closed_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        r.id,
+                        r.x,
+                        r.y,
+                        r.opened_year,
+                        r.closed_year,
+                        round(r.strength, 1),
+                        round(r.max_strength, 1),
+                        r.casualties,
+                        int(r.active),
+                        r.closed_by,
+                    )
+                    for r in world.abyssal_rifts.values()
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO infernal_pacts (
+                    id, faction_id, devil_faction_id, signed_year, broken_year, active
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        p.id,
+                        p.faction_id,
+                        p.devil_faction_id,
+                        p.signed_year,
+                        p.broken_year,
+                        int(p.active),
+                    )
+                    for p in world.infernal_pacts.values()
                 ],
             )
 
@@ -590,6 +655,16 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
             "dangerCorridorX": world.danger_corridor_x,
             "everBondedHouses": sorted(world.ever_bonded_houses),
             "biomeGrid": world.world_map.to_compact_dict() if world.world_map is not None else None,
+            "rifts": [
+                {
+                    "id": r.id,
+                    "x": r.x,
+                    "y": r.y,
+                    "openedYear": r.opened_year,
+                    "closedYear": r.closed_year,
+                }
+                for r in world.abyssal_rifts.values()
+            ],
             "stats": result.stats,
         },
         "regions": [

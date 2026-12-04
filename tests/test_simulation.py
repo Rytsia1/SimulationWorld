@@ -189,10 +189,10 @@ class SimulationTests(unittest.TestCase):
         eng = SimulationEngine(SimulationConfig(seed=42, years=1))
         w = eng.world
         # Create test factions: High Elf, Human, Dwarf, Half-Elf
-        f_he = Faction(101, "High Elf", "H1", 1, None, "Archivist", 1, "Elf", "high_elf", FactionTier.CITY_STATE, True)
-        f_hu = Faction(102, "Human", "H2", 1, None, "Expansionist", 1, "Human", "human", FactionTier.CITY_STATE, True)
-        f_dw = Faction(103, "Mountain Dwarf", "H3", 1, None, "Traditionalist", 1, "Dwarf", "mountain_dwarf", FactionTier.CITY_STATE, True)
-        f_helf = Faction(104, "Half-Elf", "H4", 1, None, "Mercantile", 1, "Half-Elf", "half_elf", FactionTier.CITY_STATE, True)
+        f_he = Faction(101, "High Elf", "H1", 1, None, "Archivist", 1, "Elf", "high_elf", FactionTier.CITY_STATE, alive=True)
+        f_hu = Faction(102, "Human", "H2", 1, None, "Expansionist", 1, "Human", "human", FactionTier.CITY_STATE, alive=True)
+        f_dw = Faction(103, "Mountain Dwarf", "H3", 1, None, "Traditionalist", 1, "Dwarf", "mountain_dwarf", FactionTier.CITY_STATE, alive=True)
+        f_helf = Faction(104, "Half-Elf", "H4", 1, None, "Mercantile", 1, "Half-Elf", "half_elf", FactionTier.CITY_STATE, alive=True)
         for fac in (f_he, f_hu, f_dw, f_helf):
             w.factions[fac.id] = fac
 
@@ -219,6 +219,61 @@ class SimulationTests(unittest.TestCase):
         step_diplomacy_phase(w, random.Random(1), emit)
         self.assertGreater(rel_hu_dw.score, -45.0)
         self.assertLess(rel_hu_dw.grudge, 20.0)
+
+    def test_fiends_blood_war_infernal_pact_and_tiefling_emergence(self) -> None:
+        import random
+        from simworld.diplomacy import get_or_create_relation
+        from simworld.fiends import (
+            _corrupt_tile,
+            _open_abyssal_rift,
+            _step_tiefling_emergence,
+            enforce_fiendish_diplomacy_locks,
+            ensure_fiendish_factions,
+        )
+        from simworld.models import Biome, DiplomacyStatus
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        devil, demon = ensure_fiendish_factions(w)
+        enforce_fiendish_diplomacy_locks(w)
+
+        # Blood War hardcoded -100 AT_WAR
+        bw = get_or_create_relation(w, devil.id, demon.id)
+        self.assertEqual(bw.score, -100.0)
+        self.assertEqual(bw.status, DiplomacyStatus.AT_WAR)
+
+        # Demon relation locked at -100 to mortals
+        r_dem_hu = get_or_create_relation(w, demon.id, 1)
+        self.assertEqual(r_dem_hu.score, -100.0)
+        self.assertEqual(r_dem_hu.status, DiplomacyStatus.AT_WAR)
+
+        # Abyssal Rift opens & corrupts tiles into CORRUPTED_WASTELAND
+        ev_list: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_list.append((et, imp, sm))
+        w.year = 80
+        rift = _open_abyssal_rift(w, random.Random(5), emit, "test tear")
+        self.assertIsNotNone(rift)
+        assert rift is not None
+        self.assertEqual(w.world_map.tile_at(rift.x, rift.y).biome, Biome.CORRUPTED_WASTELAND)
+        self.assertIn("ABYSSAL_RIFT_OPENED", [t for t, _, _ in ev_list])
+
+        # Tiefling emergence after 100 years under Infernal Pact
+        s = w.settlements[1]
+        s.has_infernal_pact = True
+        s.pact_years = 100
+        s.minority_race = None
+        for try_seed in range(15):
+            _step_tiefling_emergence(
+                w,
+                random.Random(try_seed),
+                emit,
+                spawn_char_fn=eng._spawn_and_register_char,
+                create_faction_fn=lambda ww, st, ch, rr: w.factions[1],
+                max_active_settlements=20,
+            )
+            if "tiefling" in w.emerged_races:
+                break
+        self.assertIn("tiefling", w.emerged_races)
 
 
 if __name__ == "__main__":

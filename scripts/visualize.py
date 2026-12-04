@@ -24,6 +24,7 @@ BIOME_COLORS: dict[str, str] = {
     "TUNDRA": "#cbd5e1",
     "UNDERGROUND": "#818cf8",
     "VOLCANIC": "#ef4444",
+    "CORRUPTED_WASTELAND": "#c026d3",
     "OCEAN": "#0b1120",
 }
 
@@ -35,6 +36,7 @@ TERRAIN_CHAR_FILL: dict[str, str] = {
     "T": "#283546",
     "C": "#1b3640",
     "U": "#251f38",
+    "X": "#361830",
 }
 
 

@@ -5,6 +5,7 @@ import {
   type BiomeGridData,
   type HistoryEvent,
   type RegionSite,
+  type RiftSite,
   type SettlementFrame,
   type SimulationDataset,
   type SnapshotFrame,
@@ -21,6 +22,7 @@ interface RawJsonBundle {
     danger_corridor_x?: number;
     everBondedHouses?: string[];
     biomeGrid?: BiomeGridData | null;
+    rifts?: RiftSite[];
   };
   regions?: Array<{
     id: number;
@@ -284,6 +286,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       sourceLabel: `${filename} (JSON)`,
       everBondedHouses: meta.everBondedHouses ?? [],
       biomeGrid: meta.biomeGrid ?? null,
+      rifts: meta.rifts ?? [],
     },
     regions,
     snapshots,

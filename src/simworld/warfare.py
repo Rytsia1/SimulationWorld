@@ -63,6 +63,15 @@ def _side_military_strength(
         dragon_mult = 1.75 if world.settlement_is_dragon_shielded(s) else 1.0
         total_strength += troops * tech_mult * dragon_mult
 
+    # Infernal Pact temporary 15-year military surge
+    if leader and leader.has_infernal_pact:
+        has_surge = any(
+            p.active and p.faction_id == leader_id and world.year <= p.military_boost_until
+            for p in world.infernal_pacts.values()
+        )
+        if has_surge:
+            total_strength *= 1.60
+
     # Commander traits modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5
     cunning = commander.trait("cunning") if (commander and commander.alive) else 0.5

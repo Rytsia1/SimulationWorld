@@ -113,7 +113,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(
             f"  Emergent Races: {st.get('emerged_races', 'none')} "
-            f"(Events: {st.get('emergent_events', 0)})"
+            f"(Events: {st.get('emergent_events', 0)}) | "
+            f"Rifts: {st.get('abyssal_rifts_opened', 0)} | Pacts: {st.get('infernal_pacts_signed', 0)} | "
+            f"Blood War Clashes: {st.get('blood_war_clashes', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")

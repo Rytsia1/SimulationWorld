@@ -51,6 +51,8 @@ def get_diplomacy_group(subrace_id: str) -> str:
         return "Half_Elf"
     if spec.race == "Half-Orc":
         return "Half_Orc"
+    if spec.race == "Tiefling":
+        return "Tiefling"
     return "Human"
 
 IDEOLOGIES: tuple[str, ...] = (
@@ -191,7 +193,7 @@ def sync_factions_and_tiers(world: World, emit: EmitFn) -> None:
         by_faction.setdefault(s.faction_id, []).append(s)
 
     for faction in list(world.factions.values()):
-        if not faction.alive:
+        if not faction.alive or faction.is_planar:
             continue
         towns = by_faction.get(faction.id, [])
         if not towns:
