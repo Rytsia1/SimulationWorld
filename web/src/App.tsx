@@ -12,7 +12,11 @@ import {
 import { ImportModal } from './components/ImportModal';
 import { PopulationChart } from './components/PopulationChart';
 import { SettlementInspector } from './components/SettlementInspector';
-import { TimelineScrubber, type PlaybackSpeed } from './components/TimelineScrubber';
+import {
+  PLAYBACK_SPEEDS,
+  TimelineScrubber,
+  type PlaybackSpeed,
+} from './components/TimelineScrubber';
 import { WorldMapCanvas } from './components/WorldMapCanvas';
 import { parseJsonOrJsonl } from './data/jsonLoader';
 import { generateMockDataset } from './data/mockGenerator';
@@ -31,7 +35,7 @@ export function App() {
   const [dataset, setDataset] = useState<SimulationDataset>(() => generateMockDataset(1042, 1000));
   const [currentYear, setCurrentYear] = useState<number>(180);
   const [playing, setPlaying] = useState<boolean>(false);
-  const [speed, setSpeed] = useState<PlaybackSpeed>(10);
+  const [speed, setSpeed] = useState<PlaybackSpeed>(4);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [cinemaMode, setCinemaMode] = useState<boolean>(false);
   const [mobileChronicleOpen, setMobileChronicleOpen] = useState<boolean>(false);
@@ -57,7 +61,9 @@ export function App() {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
-  // Smooth requestAnimationFrame playback loop (1x / 10x / 100x years/sec)
+  // Smooth requestAnimationFrame animation loop (1x / 2x / 4x / 8x / 16x / 20x).
+  // Frontend controls displayYear (currentYear) and strictly clamps at simulationYear (maxYear)
+  // without fabricating future years.
   const speedRef = useRef(speed);
   speedRef.current = speed;
   const maxYearRef = useRef(maxYear);
@@ -399,7 +405,12 @@ export function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSpeed((s) => (s === 1 ? 10 : s === 10 ? 100 : 1))}
+                    onClick={() =>
+                      setSpeed((s) => {
+                        const idx = PLAYBACK_SPEEDS.indexOf(s);
+                        return PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length];
+                      })
+                    }
                     className="h-8 rounded border px-2 font-semibold tabular-nums"
                     style={{ borderColor: 'var(--border-subtle)' }}
                   >

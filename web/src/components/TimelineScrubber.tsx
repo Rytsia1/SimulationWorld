@@ -7,7 +7,9 @@ import {
 } from '../data/types';
 import { PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon } from './Icons';
 
-export type PlaybackSpeed = 1 | 10 | 100;
+export type PlaybackSpeed = 1 | 2 | 4 | 8 | 16 | 20;
+
+export const PLAYBACK_SPEEDS: readonly PlaybackSpeed[] = [1, 2, 4, 8, 16, 20];
 
 interface TimelineScrubberProps {
   currentYear: number;
@@ -25,7 +27,7 @@ interface TimelineScrubberProps {
   onJumpNextMajor: () => void;
 }
 
-const SPEEDS: readonly PlaybackSpeed[] = [1, 10, 100];
+const SPEEDS = PLAYBACK_SPEEDS;
 
 export function TimelineScrubber({
   currentYear,

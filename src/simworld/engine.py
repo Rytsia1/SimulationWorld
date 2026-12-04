@@ -165,6 +165,20 @@ class SimulationConfig:
     fiend_intensity: float = 1.0
 
 
+@dataclass(slots=True)
+class TickResult:
+    """Lightweight structured summary returned by each single-year step_year() call."""
+
+    year: int
+    events: list[EventLog]
+    snapshot: YearlySnapshot | None
+    settlement_snapshots: list[SettlementSnapshot]
+    migration_year: bool
+    extinct: bool
+    total_population: int
+    active_settlements: int
+
+
 @dataclass
 class SimulationResult:
     world: World
@@ -220,6 +234,8 @@ class SimulationEngine:
         self._bond_cd: dict[int, int] = {}
         self._war_cd: dict[int, int] = {}
         self._causality = CausalityTracker()
+        self._initialized: bool = False
+        self._ticks_completed: int = 0
 
     def _emit(
         self,
@@ -244,11 +260,10 @@ class SimulationEngine:
         self.events.append(ev)
         return ev
 
-    def run(self) -> SimulationResult:
-        """Execute the full simulation up to config.years or early continent extinction."""
-        t0 = time.perf_counter()
-
-        # Log Year 1 arrival of Outsider Humans onto the native multi-race continent
+    def initialize(self) -> None:
+        """Perform idempotent Year-1 arrival bootstrap and initial snapshot."""
+        if self._initialized:
+            return
         self.world.year = 1
         first_settlement = self.world.settlements[1]
         founder = self.world.characters[first_settlement.ruler_id]
@@ -269,29 +284,92 @@ class SimulationEngine:
             ),
         )
         self._record_snapshot(migration_year=False)
+        self._initialized = True
 
-        for year in range(1, self.config.years + 1):
-            self.world.year = year
-            migration_year = self.step_year()
+    def step_year(self, capture_snapshot: bool | None = None) -> TickResult:
+        """Advance the simulation by exactly one year (1 tick = 1 year).
 
-            total_pop = self.world.total_population()
-            if total_pop > self._peak_population:
-                self._peak_population = total_pop
-                self._peak_population_year = year
+        Auto-initializes Year-1 arrival state on the first call if ``initialize()``
+        has not been invoked yet. Respects ``config.snapshot_interval`` by default,
+        or forces/suppresses snapshot capture when ``capture_snapshot`` is explicitly
+        passed (e.g. ``capture_snapshot=True`` for live per-year streaming buffers).
+        """
+        if self.world.extinct:
+            return TickResult(
+                year=self.world.year,
+                events=[],
+                snapshot=None,
+                settlement_snapshots=[],
+                migration_year=False,
+                extinct=True,
+                total_population=0,
+                active_settlements=0,
+            )
 
-            if (
-                year % self.config.snapshot_interval == 0
+        event_start_idx = len(self.events)
+        snap_start_idx = len(self.snapshots)
+        ssnap_start_idx = len(self.settlement_snapshots)
+
+        if not self._initialized:
+            self.initialize()
+
+        target_year = self._ticks_completed + 1
+        self.world.year = target_year
+
+        migration_year = self._run_year_pipeline()
+
+        living = self.world.living_settlements()
+        total_pop = sum(s.population for s in living)
+        if total_pop > self._peak_population:
+            self._peak_population = total_pop
+            self._peak_population_year = target_year
+
+        if capture_snapshot is not None:
+            should_snapshot = capture_snapshot
+        else:
+            should_snapshot = (
+                target_year % self.config.snapshot_interval == 0
                 or migration_year
                 or self.world.extinct
-                or year == self.config.years
-            ):
-                if not self.snapshots or self.snapshots[-1].year != year:
-                    self._record_snapshot(migration_year=migration_year)
+                or target_year == self.config.years
+            )
 
-            if self.world.extinct:
+        if should_snapshot and (not self.snapshots or self.snapshots[-1].year != target_year):
+            self._record_snapshot(migration_year=migration_year)
+
+        self._ticks_completed = target_year
+
+        tick_snapshot = self.snapshots[-1] if len(self.snapshots) > snap_start_idx else None
+        tick_settlement_snapshots = (
+            self.settlement_snapshots[ssnap_start_idx:]
+            if len(self.settlement_snapshots) > ssnap_start_idx
+            else []
+        )
+
+        return TickResult(
+            year=target_year,
+            events=self.events[event_start_idx:],
+            snapshot=tick_snapshot,
+            settlement_snapshots=tick_settlement_snapshots,
+            migration_year=migration_year,
+            extinct=self.world.extinct,
+            total_population=total_pop,
+            active_settlements=len(living),
+        )
+
+    def run(self) -> SimulationResult:
+        """Execute the full simulation up to config.years or early continent extinction."""
+        t0 = time.perf_counter()
+        self.initialize()
+        for _ in range(self.config.years):
+            tick = self.step_year()
+            if tick.extinct:
                 break
+        return self.finalize(elapsed_seconds=time.perf_counter() - t0)
 
-        elapsed = time.perf_counter() - t0
+    def finalize(self, elapsed_seconds: float = 0.0) -> SimulationResult:
+        """Assemble aggregate stats and build a SimulationResult from current engine state."""
+        elapsed = elapsed_seconds
         outcome = "EXTINCTION" if self.world.extinct else "SURVIVED"
         living = self.world.living_settlements()
         final_pop = self.world.total_population()
@@ -598,8 +676,8 @@ class SimulationEngine:
             founded_year=self.world.house_founding_years.get(c.house, self.world.year),
         )
 
-    def step_year(self) -> bool:
-        """Public single-year tick pipeline: economy, threats, diplomacy, warfare, AI, succession."""
+    def _run_year_pipeline(self) -> bool:
+        """Internal single-year tick pipeline: economy, threats, diplomacy, warfare, AI, succession."""
         # Phase 1: Population, food, economy & inter-settlement knowledge diffusion
         self._phase_economy_and_population()
         diffuse_knowledge_yearly(self.world, self.rng)
@@ -796,9 +874,6 @@ class SimulationEngine:
         )
         self._register_character(c)
         return c
-
-    def _tick_year(self) -> bool:
-        return self.step_year()
 
     # ------------------------------------------------------------------
     # PHASE 1: Population, Food, and Economy
