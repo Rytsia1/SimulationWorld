@@ -1,0 +1,205 @@
+export type ThemeMode = 'dark' | 'parchment';
+
+export type EventCategory =
+  | 'CATASTROPHE'
+  | 'WAR'
+  | 'DISCOVERY'
+  | 'DECISION'
+  | 'SUCCESSION';
+
+export const ALL_EVENT_CATEGORIES: readonly EventCategory[] = [
+  'CATASTROPHE',
+  'WAR',
+  'DISCOVERY',
+  'DECISION',
+  'SUCCESSION',
+] as const;
+
+export interface WorldMetadata {
+  width: number;
+  height: number;
+  seed: number;
+  years: number;
+  outcome: string;
+  dangerCorridorX: number;
+  sourceLabel: string;
+  everBondedHouses: string[];
+}
+
+export interface RegionSite {
+  id: number;
+  name: string;
+  biome: string;
+  x: number;
+  y: number;
+  isDangerZone: boolean;
+}
+
+export interface SettlementFrame {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  population: number;
+  house: string;
+  ruler: string;
+  tech: number;
+  biome: string;
+  danger: boolean;
+  shielded: boolean;
+  status: 'active' | 'destroyed';
+}
+
+export interface SnapshotFrame {
+  year: number;
+  totalPopulation: number;
+  activeSettlements: number;
+  avgTechLevel: number;
+  dragonbondHouses: number;
+  dragonPopulation: number;
+  migrationYear: boolean;
+  settlements: SettlementFrame[];
+}
+
+export interface HistoryEvent {
+  id: number;
+  year: number;
+  eventType: string;
+  category: EventCategory;
+  impactScore: number;
+  actorIds: number[];
+  settlementId: number | null;
+  houseHint: string | null;
+  summary: string;
+  x?: number;
+  y?: number;
+}
+
+export interface HouseInfo {
+  name: string;
+  dragonbound: boolean;
+  firstYear: number;
+  lastYear: number;
+  peakSettlements: number;
+  eventCount: number;
+}
+
+export interface SimulationDataset {
+  metadata: WorldMetadata;
+  regions: RegionSite[];
+  snapshots: SnapshotFrame[];
+  events: HistoryEvent[];
+  houses: HouseInfo[];
+  majorEvents: HistoryEvent[];
+  settlementCoords: Record<number, { x: number; y: number; name: string }>;
+}
+
+export function mapRawEventTypeToCategory(rawType: string): EventCategory {
+  const upper = rawType.toUpperCase();
+  if (
+    upper === 'CATASTROPHE' ||
+    upper === 'WAR' ||
+    upper === 'DISCOVERY' ||
+    upper === 'DECISION' ||
+    upper === 'SUCCESSION'
+  ) {
+    return upper as EventCategory;
+  }
+  if (
+    upper.includes('MIGRATION_BURN') ||
+    upper === 'DRAGON_MIGRATION' ||
+    upper.includes('RAZED') ||
+    upper.includes('SURGE') ||
+    upper.includes('BLIGHT') ||
+    upper.includes('FAMINE') ||
+    upper.includes('EXTINCTION') ||
+    upper === 'DRAGONBOND_LOST'
+  ) {
+    return 'CATASTROPHE';
+  }
+  if (upper.includes('WAR') || upper.includes('CONQUERED') || upper.includes('RAID')) {
+    return 'WAR';
+  }
+  if (
+    upper === 'DRAGONBOND_FORGED' ||
+    upper.includes('BREAKTHROUGH') ||
+    upper.includes('RELIC') ||
+    upper.includes('FOUNDED')
+  ) {
+    return 'DISCOVERY';
+  }
+  if (upper.includes('SUCCESSION') || upper.includes('DYNASTY')) {
+    return 'SUCCESSION';
+  }
+  return 'DECISION';
+}
+
+export function extractHouseHint(summary: string): string | null {
+  const match = summary.match(/House\s+([A-Za-z0-9-]+)/);
+  return match ? match[1] : null;
+}
+
+const DARK_HOUSE_PALETTE = [
+  '#56b4d3',
+  '#e09f3e',
+  '#68c49a',
+  '#d96b6b',
+  '#a98de3',
+  '#e38252',
+  '#7cc4d9',
+  '#c7b552',
+  '#5eb886',
+  '#d97ea8',
+];
+
+const PARCHMENT_HOUSE_PALETTE = [
+  '#1f6b85',
+  '#9a6214',
+  '#1f6e52',
+  '#a8322d',
+  '#66439e',
+  '#a64e24',
+  '#2d5f78',
+  '#7a6d14',
+  '#2d6a42',
+  '#8c345d',
+];
+
+export function getHouseColor(house: string, theme: ThemeMode): string {
+  let hash = 2166136261;
+  for (let i = 0; i < house.length; i++) {
+    hash ^= house.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const palette = theme === 'dark' ? DARK_HOUSE_PALETTE : PARCHMENT_HOUSE_PALETTE;
+  return palette[Math.abs(hash) % palette.length];
+}
+
+export function getCategoryColor(category: EventCategory, theme: ThemeMode): string {
+  if (theme === 'dark') {
+    switch (category) {
+      case 'CATASTROPHE':
+        return '#e04f47';
+      case 'WAR':
+        return '#e37744';
+      case 'DISCOVERY':
+        return '#d4a24c';
+      case 'SUCCESSION':
+        return '#9f82db';
+      case 'DECISION':
+        return '#48b39a';
+    }
+  }
+  switch (category) {
+    case 'CATASTROPHE':
+      return '#b52b27';
+    case 'WAR':
+      return '#b84b1e';
+    case 'DISCOVERY':
+      return '#9a6518';
+    case 'SUCCESSION':
+      return '#6845a3';
+    case 'DECISION':
+      return '#1d6e5c';
+  }
+}

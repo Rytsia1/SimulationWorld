@@ -1,0 +1,167 @@
+import { useMemo } from 'react';
+import { getCategoryColor, type HistoryEvent, type SettlementFrame, type ThemeMode } from '../data/types';
+import { CloseIcon } from './Icons';
+
+interface SettlementInspectorProps {
+  settlement: SettlementFrame;
+  events: HistoryEvent[];
+  currentYear: number;
+  theme: ThemeMode;
+  selectedHouse: string | null;
+  onTrackHouse: (house: string | null) => void;
+  onJumpYear: (year: number) => void;
+  onClose: () => void;
+}
+
+export function SettlementInspector({
+  settlement,
+  events,
+  currentYear,
+  theme,
+  selectedHouse,
+  onTrackHouse,
+  onJumpYear,
+  onClose,
+}: SettlementInspectorProps) {
+  const settlementEvents = useMemo(() => {
+    return events
+      .filter((e) => e.settlementId === settlement.id && e.year <= currentYear)
+      .slice(-24)
+      .reverse();
+  }, [events, settlement.id, currentYear]);
+
+  const isTrackingThisHouse = selectedHouse === settlement.house;
+
+  return (
+    <section
+      aria-label={`Details for ${settlement.name}`}
+      className="absolute top-3 left-3 z-30 flex max-h-[calc(100%-24px)] w-80 max-w-[calc(100%-24px)] flex-col rounded border shadow-xl"
+      style={{
+        backgroundColor: 'var(--bg-panel)',
+        borderColor: 'var(--border-strong)',
+        color: 'var(--text-primary)',
+      }}
+    >
+      {/* Header */}
+      <div
+        className="flex items-start justify-between gap-2 border-b p-3.5"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        <div>
+          <h3 className="font-atlas text-base font-bold">{settlement.name}</h3>
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            {settlement.biome} · Coordinates ({settlement.x.toFixed(0)}, {settlement.y.toFixed(0)})
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close settlement inspector"
+          className="rounded p-1.5 hover:bg-black/15"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <CloseIcon className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Vital Stats */}
+      <div className="grid grid-cols-2 gap-2 border-b p-3.5 text-xs" style={{ borderColor: 'var(--border-subtle)' }}>
+        <div className="rounded p-2" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+          <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+            Population
+          </div>
+          <div className="mt-0.5 text-sm font-bold tabular-nums">
+            {settlement.population.toLocaleString()}
+          </div>
+        </div>
+        <div className="rounded p-2" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+          <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+            Arcane Tech
+          </div>
+          <div className="mt-0.5 text-sm font-bold tabular-nums">
+            Tier {settlement.tech.toFixed(2)}
+          </div>
+        </div>
+        <div className="col-span-2 rounded p-2" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Ruler and Bloodline
+              </div>
+              <div className="mt-0.5 text-xs font-semibold">
+                {settlement.ruler} of House {settlement.house}
+              </div>
+            </div>
+            {settlement.house && settlement.house !== 'Unclaimed' && (
+              <button
+                type="button"
+                onClick={() => onTrackHouse(isTrackingThisHouse ? null : settlement.house)}
+                className="rounded border px-2 py-1 text-[11px] font-semibold"
+                style={{
+                  borderColor: 'var(--accent-gold)',
+                  backgroundColor: isTrackingThisHouse ? 'var(--accent-gold)' : 'transparent',
+                  color: isTrackingThisHouse
+                    ? theme === 'dark' ? '#120e07' : '#fffdf8'
+                    : 'var(--accent-gold)',
+                }}
+              >
+                {isTrackingThisHouse ? 'Tracking' : 'Track House'}
+              </button>
+            )}
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-2 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            <span>Status: {settlement.status === 'active' ? 'Active' : 'Destroyed Ruins'}</span>
+            {settlement.shielded && (
+              <span className="font-semibold" style={{ color: 'var(--accent-gold)' }}>
+                Dragonbond Shielded
+              </span>
+            )}
+            {settlement.danger && !settlement.shielded && (
+              <span className="font-semibold" style={{ color: 'var(--accent-crimson)' }}>
+                Exposed to Migration
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Settlement Local History */}
+      <div className="atlas-scroll flex-1 overflow-y-auto p-3.5">
+        <h4 className="mb-2 text-[11px] font-semibold uppercase" style={{ color: 'var(--text-secondary)' }}>
+          Local History ({settlementEvents.length} recorded to Yr {Math.round(currentYear)})
+        </h4>
+        {settlementEvents.length === 0 ? (
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            No major events recorded specifically for this settlement yet.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {settlementEvents.map((ev) => (
+              <li key={ev.id}>
+                <button
+                  type="button"
+                  onClick={() => onJumpYear(ev.year)}
+                  className="w-full rounded border p-2 text-left text-xs hover:brightness-110"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-elevated)',
+                  }}
+                >
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-bold tabular-nums">Year {ev.year.toLocaleString()}</span>
+                    <span style={{ color: getCategoryColor(ev.category, theme) }}>
+                      {ev.eventType.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <p className="mt-1 leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                    {ev.summary}
+                  </p>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

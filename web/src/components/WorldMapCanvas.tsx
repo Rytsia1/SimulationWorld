@@ -1,0 +1,685 @@
+import { useEffect, useRef, useState } from 'react';
+import { getInterpolatedSnapshot, getRecentEventsInWindow } from '../data/timelineIndex';
+import {
+  getCategoryColor,
+  getHouseColor,
+  type EventCategory,
+  type SettlementFrame,
+  type SimulationDataset,
+  type ThemeMode,
+} from '../data/types';
+
+interface WorldMapCanvasProps {
+  dataset: SimulationDataset;
+  currentYear: number;
+  theme: ThemeMode;
+  selectedHouse: string | null;
+  selectedSettlementId: number | null;
+  activeCategories: Set<EventCategory>;
+  minImpact: number;
+  cinemaMode: boolean;
+  onSelectSettlement: (id: number | null) => void;
+}
+
+interface PulseRing {
+  key: string;
+  x: number;
+  y: number;
+  color: string;
+  label: string;
+  impact: number;
+  bornAt: number;
+}
+
+interface HoverInfo {
+  settlement: SettlementFrame;
+  screenX: number;
+  screenY: number;
+}
+
+/** Deterministic organic fantasy coastline polygon in 0..100 coordinates. */
+function buildContinentPolygon(seed: number): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  const count = 48;
+  for (let i = 0; i < count; i++) {
+    const theta = (i / count) * Math.PI * 2;
+    const harmonic1 = Math.sin(theta * 3 + (seed % 17)) * 3.8;
+    const harmonic2 = Math.cos(theta * 5 - (seed % 11)) * 2.4;
+    const harmonic3 = Math.sin(theta * 7 + (seed % 7)) * 1.4;
+    const rx = 44.5 + harmonic1 + harmonic2 * 0.7 + harmonic3;
+    const ry = 44.0 + harmonic2 + harmonic1 * 0.5 - harmonic3;
+    const x = 51 + Math.cos(theta) * rx;
+    const y = 50 + Math.sin(theta) * ry;
+    pts.push([Math.max(3, Math.min(97, x)), Math.max(4, Math.min(96, y))]);
+  }
+  return pts;
+}
+
+export function WorldMapCanvas({
+  dataset,
+  currentYear,
+  theme,
+  selectedHouse,
+  selectedSettlementId,
+  activeCategories,
+  minImpact,
+  cinemaMode,
+  onSelectSettlement,
+}: WorldMapCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const [zoomPct, setZoomPct] = useState(100);
+
+  // Mutable animation & camera refs to keep rendering locked at 60 FPS with zero React re-renders
+  const cameraRef = useRef({ zoom: 1, panX: 0, panY: 0 });
+  const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origPanX: 0, origPanY: 0 });
+  const pulsesRef = useRef<PulseRing[]>([]);
+  const seenPulseIdsRef = useRef<Set<string>>(new Set());
+  const lastYearRef = useRef<number>(currentYear);
+  const hoveredIdRef = useRef<number | null>(null);
+
+  const propsRef = useRef({
+    dataset,
+    currentYear,
+    theme,
+    selectedHouse,
+    selectedSettlementId,
+    activeCategories,
+    minImpact,
+  });
+  propsRef.current = {
+    dataset,
+    currentYear,
+    theme,
+    selectedHouse,
+    selectedSettlementId,
+    activeCategories,
+    minImpact,
+  };
+
+  const coastlineRef = useRef<Array<[number, number]>>(buildContinentPolygon(dataset.metadata.seed));
+  useEffect(() => {
+    coastlineRef.current = buildContinentPolygon(dataset.metadata.seed);
+    pulsesRef.current = [];
+    seenPulseIdsRef.current.clear();
+    cameraRef.current = { zoom: 1, panX: 0, panY: 0 };
+    setZoomPct(100);
+  }, [dataset]);
+
+  // Spawn visual pulse rings when timeline crosses major events
+  useEffect(() => {
+    const prev = lastYearRef.current;
+    lastYearRef.current = currentYear;
+    const windowSize = Math.max(6, Math.min(35, Math.abs(currentYear - prev) + 6));
+    const recent = getRecentEventsInWindow(dataset.events, currentYear, windowSize, Math.max(7, minImpact));
+    const now = performance.now();
+
+    for (const ev of recent) {
+      if (!activeCategories.has(ev.category)) continue;
+      if (selectedHouse && ev.houseHint !== selectedHouse) continue;
+      if (ev.x === undefined || ev.y === undefined) continue;
+
+      const key = `${ev.id}-${Math.floor(currentYear / 20)}`;
+      if (seenPulseIdsRef.current.has(key)) continue;
+      seenPulseIdsRef.current.add(key);
+
+      pulsesRef.current.push({
+        key,
+        x: ev.x,
+        y: ev.y,
+        color: getCategoryColor(ev.category, theme),
+        label: ev.eventType === 'DRAGONBOND_FORGED' ? 'DRAGONBOND' : ev.eventType.replace(/_/g, ' '),
+        impact: ev.impactScore,
+        bornAt: now,
+      });
+    }
+
+    if (pulsesRef.current.length > 24) {
+      pulsesRef.current = pulsesRef.current.slice(-24);
+    }
+    if (seenPulseIdsRef.current.size > 600) {
+      seenPulseIdsRef.current.clear();
+    }
+  }, [currentYear, dataset, theme, selectedHouse, activeCategories, minImpact]);
+
+  // Helper: convert world (0..100) <-> screen coordinates
+  const getTransform = (width: number, height: number) => {
+    const pad = 28;
+    const baseScale = Math.min((width - pad * 2) / 100, (height - pad * 2) / 100);
+    const { zoom, panX, panY } = cameraRef.current;
+    const scale = baseScale * zoom;
+    const ox = width / 2 - 50 * scale + panX;
+    const oy = height / 2 - 50 * scale + panY;
+    return { scale, ox, oy };
+  };
+
+  // Main 60 FPS Canvas loop
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    let rafId = 0;
+    let width = container.clientWidth;
+    let height = container.clientHeight;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const syncSize = () => {
+      width = Math.max(300, container.clientWidth);
+      height = Math.max(260, container.clientHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+    };
+    syncSize();
+
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(container);
+
+    const draw = (now: number) => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const {
+        dataset: ds,
+        currentYear: yr,
+        theme: th,
+        selectedHouse: selHouse,
+        selectedSettlementId: selId,
+      } = propsRef.current;
+
+      const isDark = th === 'dark';
+      const frame = getInterpolatedSnapshot(ds.snapshots, yr);
+      const { scale, ox, oy } = getTransform(width, height);
+      const wx = (x: number) => ox + x * scale;
+      const wy = (y: number) => oy + y * scale;
+
+      // 1. Ocean backdrop
+      ctx.fillStyle = isDark ? '#0b1017' : '#e4d8c3';
+      ctx.fillRect(0, 0, width, height);
+
+      // Subtle cartographic graticule lines
+      ctx.strokeStyle = isDark ? 'rgba(94, 118, 148, 0.11)' : 'rgba(105, 86, 60, 0.14)';
+      ctx.lineWidth = 1;
+      for (let g = 0; g <= 100; g += 20) {
+        const gx = wx(g);
+        const gy = wy(g);
+        ctx.beginPath();
+        ctx.moveTo(gx, wy(0));
+        ctx.lineTo(gx, wy(100));
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(wx(0), gy);
+        ctx.lineTo(wx(100), gy);
+        ctx.stroke();
+      }
+
+      // 2. Continent landmass silhouette
+      const poly = coastlineRef.current;
+      ctx.save();
+      ctx.beginPath();
+      poly.forEach(([px, py], i) => {
+        const sx = wx(px);
+        const sy = wy(py);
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      });
+      ctx.closePath();
+
+      ctx.fillStyle = isDark ? '#151e29' : '#efe6d5';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = isDark ? '#324256' : '#9c8665';
+      ctx.stroke();
+
+      // Clip interior features (Dragon Migration Corridor + fire-wave) cleanly inside the continent
+      ctx.clip();
+
+      // 3. Eastern Dragon Migration Corridor shading
+      const corrX = wx(ds.metadata.dangerCorridorX);
+      const eastW = wx(102) - corrX;
+      ctx.fillStyle = isDark ? 'rgba(185, 45, 40, 0.17)' : 'rgba(173, 40, 36, 0.12)';
+      ctx.fillRect(corrX, wy(0), eastW, wy(100) - wy(0));
+
+      // Diagonal cartographic hatching inside danger zone
+      ctx.strokeStyle = isDark ? 'rgba(224, 79, 71, 0.13)' : 'rgba(173, 40, 36, 0.13)';
+      ctx.lineWidth = 1;
+      const step = Math.max(12, scale * 3.5);
+      for (let hx = corrX - height; hx < corrX + eastW + height; hx += step) {
+        ctx.beginPath();
+        ctx.moveTo(hx, wy(0));
+        ctx.lineTo(hx + height * 0.65, wy(100));
+        ctx.stroke();
+      }
+
+      // 4. Animated 60-year Dragon Migration Fire-Wave sweep
+      const mod60 = yr % 60;
+      const isMigrationWave = yr >= 59 && (mod60 <= 4 || mod60 >= 59.5);
+      if (isMigrationWave && !reducedMotion) {
+        const phase = ((now % 1800) / 1800);
+        const elderSurge = Math.round(yr) % 300 === 0 && frame.dragonbondHouses === 0;
+        const waveLeft = elderSurge ? wx(0) : corrX;
+        const waveWidth = elderSurge ? wx(100) - wx(0) : eastW;
+        const waveY = wy(0) + phase * (wy(100) - wy(0));
+        const grad = ctx.createLinearGradient(0, waveY - 42, 0, waveY + 42);
+        grad.addColorStop(0, 'rgba(224, 79, 71, 0)');
+        grad.addColorStop(0.5, isDark ? 'rgba(235, 95, 58, 0.36)' : 'rgba(190, 52, 34, 0.28)');
+        grad.addColorStop(1, 'rgba(224, 79, 71, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(waveLeft, waveY - 42, waveWidth, 84);
+      }
+
+      // Corridor boundary line
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = isDark ? 'rgba(224, 79, 71, 0.72)' : 'rgba(173, 40, 36, 0.68)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(corrX, wy(0));
+      ctx.lineTo(corrX, wy(100));
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore(); // end continent clip
+
+      // Corridor & Coast labels
+      ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = isDark ? 'rgba(154, 168, 184, 0.75)' : 'rgba(83, 72, 56, 0.78)';
+      ctx.textAlign = 'left';
+      ctx.fillText('WESTERN FRONTIER', wx(10), wy(11));
+      ctx.fillStyle = isDark ? 'rgba(240, 134, 128, 0.85)' : 'rgba(156, 36, 32, 0.85)';
+      ctx.fillText('DRAGON CORRIDOR', corrX + 8, wy(11));
+
+      // 5. Unsettled biome landmarks (faint geographic sites)
+      for (const r of ds.regions) {
+        const rx = wx(r.x);
+        const ry = wy(r.y);
+        ctx.beginPath();
+        ctx.arc(rx, ry, 2.4, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.26)' : 'rgba(92, 77, 56, 0.28)';
+        ctx.fill();
+      }
+
+      // 6. Dynastic Lineage connecting arcs when a House filter is active
+      if (selHouse) {
+        const houseTowns = frame.settlements.filter(
+          (s) => s.status === 'active' && s.house === selHouse,
+        );
+        if (houseTowns.length >= 2) {
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = isDark ? 'rgba(212, 162, 76, 0.65)' : 'rgba(140, 90, 16, 0.65)';
+          ctx.lineWidth = 1.5;
+          for (let i = 0; i < houseTowns.length - 1; i++) {
+            const a = houseTowns[i];
+            const b = houseTowns[i + 1];
+            const ax = wx(a.x);
+            const ay = wy(a.y);
+            const bx = wx(b.x);
+            const by = wy(b.y);
+            const mx = (ax + bx) / 2;
+            const my = (ay + by) / 2 - 14;
+            ctx.beginPath();
+            ctx.moveTo(ax, ay);
+            ctx.quadraticCurveTo(mx, my, bx, by);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // 7. Settlement nodes (ruins first, then active cities)
+      const ruins = frame.settlements.filter((s) => s.status === 'destroyed');
+      const active = frame.settlements.filter((s) => s.status === 'active');
+
+      for (const s of ruins) {
+        const sx = wx(s.x);
+        const sy = wy(s.y);
+        const dimmed = selHouse !== null && s.house !== selHouse;
+        ctx.save();
+        ctx.globalAlpha = dimmed ? 0.2 : 0.68;
+        ctx.strokeStyle = isDark ? '#e04f47' : '#ad2824';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(sx - 4, sy - 4);
+        ctx.lineTo(sx + 4, sy + 4);
+        ctx.moveTo(sx + 4, sy - 4);
+        ctx.lineTo(sx - 4, sy + 4);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const s of active) {
+        const sx = wx(s.x);
+        const sy = wy(s.y);
+        const radius = Math.max(4.5, Math.min(20, 3.6 + Math.sqrt(s.population) * 0.145)) * Math.sqrt(cameraRef.current.zoom);
+        const color = getHouseColor(s.house, th);
+        const isHouseMatch = selHouse !== null && s.house === selHouse;
+        const dimmed = selHouse !== null && !isHouseMatch;
+        const isSelected = selId === s.id;
+        const isHovered = hoveredIdRef.current === s.id;
+
+        ctx.save();
+        ctx.globalAlpha = dimmed ? 0.22 : 1;
+
+        // Golden Dragonbond shield ring (purposeful signal for active Dragonbond protection)
+        if (s.shielded) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, radius + 4.5, 0, Math.PI * 2);
+          ctx.strokeStyle = isDark ? '#e6b85c' : '#9a6518';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Lineage highlight or selection halo
+        if (isSelected || isHouseMatch || isHovered) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, radius + (isSelected ? 7.5 : 5.5), 0, Math.PI * 2);
+          ctx.strokeStyle = isSelected
+            ? isDark ? '#ffffff' : '#211c14'
+            : isDark ? '#d4a24c' : '#8c5a10';
+          ctx.lineWidth = isSelected ? 2 : 1.5;
+          ctx.stroke();
+        }
+
+        // Core city circle
+        ctx.beginPath();
+        ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = isDark ? '#0c1117' : '#f6efe2';
+        ctx.stroke();
+
+        // City label (show when zoomed, large city, hovered, selected, or lineage-matched)
+        const showLabel =
+          !dimmed &&
+          (cameraRef.current.zoom >= 1.15 ||
+            radius >= 7.5 ||
+            isSelected ||
+            isHovered ||
+            isHouseMatch ||
+            active.length <= 8);
+
+        if (showLabel) {
+          ctx.font = `${isSelected || isHouseMatch ? '700' : '600'} 10.5px "Plus Jakarta Sans", sans-serif`;
+          ctx.textAlign = 'center';
+          const labelY = sy - radius - 6;
+          ctx.fillStyle = isDark ? 'rgba(12, 17, 23, 0.78)' : 'rgba(246, 239, 226, 0.84)';
+          const tw = ctx.measureText(s.name).width;
+          ctx.fillRect(sx - tw / 2 - 4, labelY - 9.5, tw + 8, 12.5);
+          ctx.fillStyle = isDark ? '#edf2f7' : '#211c14';
+          ctx.fillText(s.name, sx, labelY);
+        }
+
+        ctx.restore();
+      }
+
+      // 8. Expanding event pulse rings
+      const durationMs = 1200;
+      const alivePulses: PulseRing[] = [];
+      for (const p of pulsesRef.current) {
+        const age = now - p.bornAt;
+        if (age > durationMs) continue;
+        alivePulses.push(p);
+        const progress = reducedMotion ? 0.55 : age / durationMs;
+        const alpha = 1 - progress;
+        const maxR = p.impact >= 9 ? 44 : 28;
+        const curR = 6 + progress * maxR;
+        const px = wx(p.x);
+        const py = wy(p.y);
+
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.beginPath();
+        ctx.arc(px, py, curR, 0, Math.PI * 2);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.impact >= 9 ? 2.6 : 1.8;
+        ctx.stroke();
+
+        if (p.impact >= 9 && progress < 0.85) {
+          ctx.font = '700 9.5px "Cinzel", Georgia, serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = p.color;
+          ctx.fillText(p.label, px, py - curR - 4);
+        }
+        ctx.restore();
+      }
+      pulsesRef.current = alivePulses;
+
+      // 9. Minimal cartographic compass rose in bottom-left corner
+      const cx = 34;
+      const cy = height - 34;
+      ctx.save();
+      ctx.strokeStyle = isDark ? 'rgba(212, 162, 76, 0.45)' : 'rgba(110, 74, 22, 0.52)';
+      ctx.fillStyle = isDark ? 'rgba(212, 162, 76, 0.72)' : 'rgba(110, 74, 22, 0.8)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 11);
+      ctx.lineTo(cx + 3, cy);
+      ctx.lineTo(cx, cy + 11);
+      ctx.lineTo(cx - 3, cy);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.font = '700 8px "Cinzel", serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('N', cx, cy - 17);
+      ctx.restore();
+
+      rafId = requestAnimationFrame(draw);
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, []);
+
+  // Hit-test settlement under pointer
+  const findSettlementAt = (clientX: number, clientY: number): { s: SettlementFrame; sx: number; sy: number } | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const { scale, ox, oy } = getTransform(rect.width, rect.height);
+    const frame = getInterpolatedSnapshot(dataset.snapshots, currentYear);
+
+    let best: { s: SettlementFrame; sx: number; sy: number; dist: number } | null = null;
+    for (const s of frame.settlements) {
+      const sx = ox + s.x * scale;
+      const sy = oy + s.y * scale;
+      const baseR =
+        s.status === 'active'
+          ? Math.max(8, Math.min(24, 5 + Math.sqrt(s.population) * 0.145) * Math.sqrt(cameraRef.current.zoom))
+          : 9;
+      const dist = Math.hypot(px - sx, py - sy);
+      if (dist <= baseR + 4 && (!best || dist < best.dist)) {
+        best = { s, sx, sy, dist };
+      }
+    }
+    return best ? { s: best.s, sx: best.sx, sy: best.sy } : null;
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      origPanX: cameraRef.current.panX,
+      origPanY: cameraRef.current.panY,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (dragRef.current.active) {
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      if (Math.hypot(dx, dy) > 4) {
+        dragRef.current.moved = true;
+      }
+      cameraRef.current.panX = dragRef.current.origPanX + dx;
+      cameraRef.current.panY = dragRef.current.origPanY + dy;
+      setHoverInfo(null);
+      return;
+    }
+
+    const hit = findSettlementAt(e.clientX, e.clientY);
+    hoveredIdRef.current = hit ? hit.s.id : null;
+    if (hit) {
+      setHoverInfo({ settlement: hit.s, screenX: hit.sx, screenY: hit.sy });
+    } else {
+      setHoverInfo(null);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const wasMoved = dragRef.current.moved;
+    dragRef.current.active = false;
+    if (!wasMoved) {
+      const hit = findSettlementAt(e.clientX, e.clientY);
+      onSelectSettlement(hit ? hit.s.id : null);
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    const prevZoom = cameraRef.current.zoom;
+    const factor = e.deltaY < 0 ? 1.14 : 0.88;
+    const nextZoom = Math.max(0.75, Math.min(4.5, prevZoom * factor));
+
+    // Anchor zoom smoothly toward pointer position
+    const ratio = nextZoom / prevZoom;
+    cameraRef.current.panX = mx - rect.width / 2 - (mx - rect.width / 2 - cameraRef.current.panX) * ratio;
+    cameraRef.current.panY = my - rect.height / 2 - (my - rect.height / 2 - cameraRef.current.panY) * ratio;
+    cameraRef.current.zoom = nextZoom;
+    setZoomPct(Math.round(nextZoom * 100));
+  };
+
+  const adjustZoom = (factor: number) => {
+    const next = Math.max(0.75, Math.min(4.5, cameraRef.current.zoom * factor));
+    cameraRef.current.zoom = next;
+    setZoomPct(Math.round(next * 100));
+  };
+
+  const resetCamera = () => {
+    cameraRef.current = { zoom: 1, panX: 0, panY: 0 };
+    setZoomPct(100);
+  };
+
+  return (
+    <div ref={containerRef} className="relative h-full w-full overflow-hidden select-none">
+      <canvas
+        ref={canvasRef}
+        className="block h-full w-full cursor-grab active:cursor-grabbing"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerLeave={() => {
+          dragRef.current.active = false;
+          hoveredIdRef.current = null;
+          setHoverInfo(null);
+        }}
+        onWheel={handleWheel}
+        aria-label="Interactive 2D historical continent map. Drag to pan, scroll to zoom, click a settlement to inspect."
+      />
+
+      {/* Map zoom controls */}
+      {!cinemaMode && (
+        <div
+          className="absolute right-3 bottom-3 flex items-center gap-1 rounded border px-1.5 py-1 text-xs"
+          style={{
+            backgroundColor: 'var(--bg-panel)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => adjustZoom(0.82)}
+            aria-label="Zoom out map"
+            className="h-7 w-7 rounded text-sm font-semibold hover:bg-black/15"
+          >
+            -
+          </button>
+          <span className="w-11 text-center tabular-nums text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            {zoomPct}%
+          </span>
+          <button
+            type="button"
+            onClick={() => adjustZoom(1.22)}
+            aria-label="Zoom in map"
+            className="h-7 w-7 rounded text-sm font-semibold hover:bg-black/15"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={resetCamera}
+            className="ml-1 rounded border px-2 py-1 text-[11px] font-medium hover:bg-black/15"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            Fit
+          </button>
+        </div>
+      )}
+
+      {/* Hover Tooltip */}
+      {hoverInfo && !cinemaMode && (
+        <div
+          className="pointer-events-none absolute z-20 w-52 rounded border px-3 py-2 text-xs shadow-lg"
+          style={{
+            left: Math.min(
+              (containerRef.current?.clientWidth ?? 600) - 220,
+              Math.max(12, hoverInfo.screenX + 14),
+            ),
+            top: Math.max(12, hoverInfo.screenY - 64),
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-semibold">{hoverInfo.settlement.name}</span>
+            <span className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+              {hoverInfo.settlement.status}
+            </span>
+          </div>
+          <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            <div>
+              Pop: <strong className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{hoverInfo.settlement.population.toLocaleString()}</strong>
+              {' · '}Tech {hoverInfo.settlement.tech.toFixed(1)}
+            </div>
+            <div>
+              House <strong style={{ color: 'var(--text-primary)' }}>{hoverInfo.settlement.house}</strong> ({hoverInfo.settlement.ruler})
+            </div>
+            <div>
+              {hoverInfo.settlement.biome}
+              {hoverInfo.settlement.shielded ? ' · Dragonbond Shield' : hoverInfo.settlement.danger ? ' · Danger Zone' : ''}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

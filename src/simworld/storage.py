@@ -81,7 +81,25 @@ CREATE TABLE IF NOT EXISTS snapshots (
     avg_tech_level REAL NOT NULL,
     dragonbond_houses INTEGER NOT NULL,
     total_food REAL NOT NULL,
+    dragon_population INTEGER NOT NULL DEFAULT 35,
     migration_year INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settlement_snapshots (
+    year INTEGER NOT NULL,
+    settlement_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    population INTEGER NOT NULL,
+    house TEXT NOT NULL,
+    ruler_name TEXT NOT NULL,
+    tech_level REAL NOT NULL,
+    biome TEXT NOT NULL,
+    is_danger_zone INTEGER NOT NULL,
+    dragon_shielded INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    PRIMARY KEY (year, settlement_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
@@ -89,6 +107,8 @@ CREATE INDEX IF NOT EXISTS idx_events_year ON events(year);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
 CREATE INDEX IF NOT EXISTS idx_characters_house ON characters(house);
 CREATE INDEX IF NOT EXISTS idx_characters_parent ON characters(parent_id);
+CREATE INDEX IF NOT EXISTS idx_ssnap_year ON settlement_snapshots(year);
+CREATE INDEX IF NOT EXISTS idx_ssnap_house ON settlement_snapshots(house);
 """
 
 
@@ -228,8 +248,8 @@ def save_simulation(
                 """
                 INSERT INTO snapshots (
                     year, total_population, active_settlements, avg_tech_level,
-                    dragonbond_houses, total_food, migration_year
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    dragonbond_houses, total_food, dragon_population, migration_year
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -239,9 +259,37 @@ def save_simulation(
                         sn.avg_tech_level,
                         sn.dragonbond_houses,
                         sn.total_food,
+                        sn.dragon_population,
                         int(sn.migration_year),
                     )
                     for sn in result.snapshots
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO settlement_snapshots (
+                    year, settlement_id, name, x, y, population, house, ruler_name,
+                    tech_level, biome, is_danger_zone, dragon_shielded, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        ss.year,
+                        ss.settlement_id,
+                        ss.name,
+                        ss.x,
+                        ss.y,
+                        ss.population,
+                        ss.house,
+                        ss.ruler_name,
+                        ss.tech_level,
+                        ss.biome,
+                        int(ss.is_danger_zone),
+                        int(ss.dragon_shielded),
+                        ss.status,
+                    )
+                    for ss in result.settlement_snapshots
                 ],
             )
     finally:
@@ -352,3 +400,80 @@ def load_map_data(db_path: str | Path) -> tuple[list[dict[str, Any]], list[dict[
         return regions, settlements
     finally:
         conn.close()
+
+
+def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
+    """Export a unified JSON bundle directly consumable by the web History Visualizer."""
+    out = Path(json_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    world = result.world
+
+    by_year: dict[int, list[dict[str, Any]]] = {}
+    for ss in result.settlement_snapshots:
+        by_year.setdefault(ss.year, []).append(
+            {
+                "id": ss.settlement_id,
+                "name": ss.name,
+                "x": ss.x,
+                "y": ss.y,
+                "population": ss.population,
+                "house": ss.house,
+                "ruler": ss.ruler_name,
+                "tech": ss.tech_level,
+                "biome": ss.biome,
+                "danger": ss.is_danger_zone,
+                "shielded": ss.dragon_shielded,
+                "status": ss.status,
+            }
+        )
+
+    payload = {
+        "metadata": {
+            "width": 100,
+            "height": 100,
+            "seed": world.seed,
+            "years": result.years_simulated,
+            "outcome": result.outcome,
+            "dangerCorridorX": world.danger_corridor_x,
+            "everBondedHouses": sorted(world.ever_bonded_houses),
+            "stats": result.stats,
+        },
+        "regions": [
+            {
+                "id": r.id,
+                "name": r.name,
+                "biome": r.biome.value,
+                "x": r.x,
+                "y": r.y,
+                "isDangerZone": r.is_danger_zone,
+            }
+            for r in world.regions.values()
+        ],
+        "snapshots": [
+            {
+                "year": sn.year,
+                "totalPopulation": sn.total_population,
+                "activeSettlements": sn.active_settlements,
+                "avgTechLevel": sn.avg_tech_level,
+                "dragonbondHouses": sn.dragonbond_houses,
+                "dragonPopulation": sn.dragon_population,
+                "migrationYear": sn.migration_year,
+                "settlements": by_year.get(sn.year, []),
+            }
+            for sn in result.snapshots
+        ],
+        "events": [
+            {
+                "year": e.year,
+                "event_type": e.event_type,
+                "impact_score": e.impact_score,
+                "actor_ids": e.actor_ids,
+                "settlement_id": e.settlement_id,
+                "summary": e.summary,
+            }
+            for e in result.events
+        ],
+    }
+    out.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    return out
+

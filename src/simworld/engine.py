@@ -14,6 +14,7 @@ from simworld.models import (
     EventLog,
     Region,
     Settlement,
+    SettlementSnapshot,
     World,
     YearlySnapshot,
 )
@@ -40,6 +41,7 @@ class SimulationResult:
     world: World
     events: list[EventLog]
     snapshots: list[YearlySnapshot]
+    settlement_snapshots: list[SettlementSnapshot]
     elapsed_seconds: float
     years_simulated: int
     outcome: str  # "SURVIVED" or "EXTINCTION"
@@ -55,6 +57,7 @@ class SimulationEngine:
         self.world = create_initial_world(config.seed, self.rng)
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
+        self.settlement_snapshots: list[SettlementSnapshot] = []
         self._existing_houses: set[str] = set(self.world.house_founding_years.keys())
         self._dragonbond_attempts: int = 0
         self._dragonbond_forged_count: int = 0
@@ -171,6 +174,7 @@ class SimulationEngine:
             world=self.world,
             events=self.events,
             snapshots=self.snapshots,
+            settlement_snapshots=self.settlement_snapshots,
             elapsed_seconds=elapsed,
             years_simulated=self.world.year,
             outcome=outcome,
@@ -190,9 +194,35 @@ class SimulationEngine:
                 avg_tech_level=avg_tech,
                 dragonbond_houses=len(self.world.dragonbond_houses),
                 total_food=total_food,
+                dragon_population=self.world.dragon_population,
                 migration_year=migration_year,
             )
         )
+        # Capture per-settlement states (active + recently razed within 80y so ruins fade naturally)
+        yr = self.world.year
+        for s in self.world.settlements.values():
+            if not s.alive and (s.destroyed_year is None or yr - s.destroyed_year > 80):
+                continue
+            ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
+            house = ruler.house if ruler else "Unclaimed"
+            ruler_name = ruler.name if ruler else "None"
+            self.settlement_snapshots.append(
+                SettlementSnapshot(
+                    year=yr,
+                    settlement_id=s.id,
+                    name=s.name,
+                    x=s.x,
+                    y=s.y,
+                    population=s.population if s.alive else 0,
+                    house=house,
+                    ruler_name=ruler_name,
+                    tech_level=round(s.tech_level, 2),
+                    biome=s.biome.value,
+                    is_danger_zone=s.is_danger_zone,
+                    dragon_shielded=self.world.settlement_is_dragon_shielded(s) if s.alive else False,
+                    status="active" if s.alive else "destroyed",
+                )
+            )
 
     def _tick_year(self) -> bool:
         """Run the strict 4-phase yearly tick pipeline."""
@@ -299,13 +329,29 @@ class SimulationEngine:
     # ------------------------------------------------------------------
     def _phase_global_threats(self) -> bool:
         year = self.world.year
-        # Update GlobalThreat timers
+        # Update GlobalThreat timers & wild dragon brood population
         for threat in self.world.global_threats:
             if year >= threat.next_trigger_year:
                 threat.next_trigger_year += threat.interval_years
 
+        bonded_count = len(self.world.dragonbond_houses)
+        cycle_pos = year % 60
+        if bonded_count > 0:
+            # Dragonbound riders actively patrol and cull wild wyrm broods
+            drift = -self.rng.randint(0, 2) if self.world.dragon_population > 16 else self.rng.randint(0, 1)
+            target_cap = 48
+        else:
+            # Unchecked broods multiply leading toward each 60-year migration & 300-year surge
+            surge_pressure = 2 if (cycle_pos >= 45 or (year % 300 >= 270)) else 1
+            drift = self.rng.randint(-1, surge_pressure)
+            target_cap = 135
+        self.world.dragon_population = max(12, min(target_cap, self.world.dragon_population + drift))
+
         if year % 60 != 0:
             return False
+
+        # Migration year spikes wild dragon presence across the corridor
+        self.world.dragon_population = min(160, self.world.dragon_population + (8 if bonded_count > 0 else 22))
 
         self._migrations_triggered += 1
         # Every 300 years, if NO Dragonbond House exists to hold the eastern ridge, an Elder Wyrm Surge spills west!

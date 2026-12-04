@@ -27,18 +27,23 @@ SimulationWorld/
 │   └── visualize.py     # Zero-dependency HTML+SVG report generator (+ optional `--png` via matplotlib)
 ├── tests/
 │   └── test_simulation.py
-└── output/              # Generated `.db`, `_events.jsonl`, and `_report.html` artifacts
+├── web/                 # Interactive React + TypeScript + Tailwind + HTML5 Canvas Visualizer
+│   ├── public/          # sql-wasm.wasm for in-browser SQLite (.db) decoding
+│   └── src/
+│       ├── data/        # types, timelineIndex, mockGenerator (1,000y), sqlLoader, jsonLoader
+│       └── components/  # WorldMapCanvas, PopulationChart, TimelineScrubber, ChroniclePanel, Inspector, ImportModal
+└── output/              # Generated `.db`, `_events.jsonl`, `_web.json`, and `_report.html` artifacts
 ```
 
-## Quick Start
+## Quick Start (Python Simulator)
 
 Set `PYTHONPATH=src` (or run `pip install -e .`):
 
 ```powershell
 $env:PYTHONPATH = "src"
 
-# 1. Run a 10,000-year deterministic simulation (writes SQLite .db + events.jsonl)
-python -m simworld run --seed 42 --years 10000 --out output/sim_seed42_10000y.db
+# 1. Run a 10,000-year deterministic simulation (writes SQLite .db + events.jsonl + optional web JSON)
+python -m simworld run --seed 42 --years 10000 --out output/sim_seed42_10000y.db --web-json
 
 # 2. Extract major historical chronicle (impact_score >= 7) for the first 1,000 years
 python -m simworld chronicle output/sim_seed42_10000y.db --min-impact 7 --max-year 1000
@@ -50,9 +55,34 @@ python -m simworld lineage output/sim_seed42_10000y.db
 # 4. Run a 20-seed comparative batch benchmark (20 x 10,000 years)
 python -m simworld batch --seeds 20 --years 10000
 
-# 5. Visualize population timeline & 2D continent map (zero-dependency HTML+SVG; add --png if matplotlib is installed)
+# 5. Generate static zero-dependency HTML+SVG report (add --png if matplotlib is installed)
 python scripts/visualize.py output/sim_seed42_10000y.db
 ```
+
+## Interactive Web History Visualizer (`web/`)
+
+Run the React + TypeScript + HTML5 Canvas visualizer:
+
+```powershell
+cd web
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite (default `http://localhost:5173`).
+
+### Importing Real 10,000-Year Simulation Files
+- On startup, the visualizer loads a **built-in 1,000-year mock world** so you can scrub, zoom, filter lineages, and test Cinema Mode immediately.
+- To load real simulation output, click **Import .db / .json** (or drag and drop directly onto the window) and select:
+  - `output/sim_seed42_10000y.db` — decoded directly in the browser via `sql.js` WebAssembly (no backend server required).
+  - `output/sim_seed42_10000y_web.json` — unified JSON bundle emitted with `--web-json`.
+  - `output/sim_seed42_10000y_events.jsonl` — line-delimited EventLog stream.
+
+### Keyboard Shortcuts
+- `Space`: Play / Pause timeline
+- `[` / `]`: Jump to Previous / Next Major Event (`impact_score >= 8`)
+- `C`: Toggle **Cinema Mode** (clean full-screen map HUD for video recording)
+- `Esc`: Close modal, inspector, or exit Cinema Mode
 
 ## Running Tests
 

@@ -122,7 +122,27 @@ class YearlySnapshot:
     avg_tech_level: float
     dragonbond_houses: int
     total_food: float
+    dragon_population: int = 35
     migration_year: bool = False
+
+
+@dataclass(slots=True)
+class SettlementSnapshot:
+    """Per-settlement snapshot captured at each telemetry interval for 2D map animation."""
+
+    year: int
+    settlement_id: int
+    name: str
+    x: float
+    y: float
+    population: int
+    house: str
+    ruler_name: str
+    tech_level: float
+    biome: str
+    is_danger_zone: bool
+    dragon_shielded: bool
+    status: str  # "active" or "destroyed"
 
 
 @dataclass
@@ -140,6 +160,7 @@ class World:
     house_extinction_years: dict[str, int] = field(default_factory=dict)
     ever_bonded_houses: set[str] = field(default_factory=set)
     danger_corridor_x: float = 52.0  # Eastern threshold of Dragon Migration Corridor
+    dragon_population: int = 35  # Aggregate wild wyrm brood count on the continent
     extinct: bool = False
     extinction_year: int | None = None
     next_settlement_id: int = 1

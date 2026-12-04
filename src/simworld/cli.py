@@ -9,7 +9,7 @@ from pathlib import Path
 
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.extractor import format_chronicle, list_notable_houses, run_batch_test, trace_lineage
-from simworld.storage import save_simulation
+from simworld.storage import export_web_json, save_simulation
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,6 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-jsonl",
         action="store_true",
         help="Skip automatic events.jsonl export alongside the SQLite DB.",
+    )
+    p_run.add_argument(
+        "--web-json",
+        action="store_true",
+        help="Also export a unified JSON bundle for the interactive web History Visualizer.",
     )
 
     # 2. chronicle
@@ -100,6 +105,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:
             print(f"  JSONL Log : {jsonl_file}")
+        if args.web_json:
+            web_json_path = export_web_json(result, db_file.with_name(f"{db_file.stem}_web.json"))
+            print(f"  Web JSON  : {web_json_path}")
         return 0
 
     if args.command == "chronicle":
