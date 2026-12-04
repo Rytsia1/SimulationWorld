@@ -385,7 +385,12 @@ def _open_abyssal_rift(
     return rift
 
 
-def _offer_infernal_pacts(world: World, rng: random.Random, emit: EmitFn) -> None:
+def _offer_infernal_pacts(
+    world: World,
+    rng: random.Random,
+    emit: EmitFn,
+    fiend_intensity: float = 1.0,
+) -> None:
     devil_id = world.devil_faction_id
     if devil_id is None:
         return
@@ -403,10 +408,12 @@ def _offer_infernal_pacts(world: World, rng: random.Random, emit: EmitFn) -> Non
             desperate_factions.add(w.defender_faction_id)
 
     for fac in sorted(world.living_factions(), key=lambda f: f.id):
-        if fac.has_infernal_pact or fac.race == "Tiefling":
+        if fac.has_infernal_pact or fac.race in ("Tiefling", "Aasimar"):
+            continue
+        if get_race_spec(fac.subrace_id).has_trait("pact_immune"):
             continue
         ruler = world.characters.get(fac.ruler_id) if fac.ruler_id else None
-        if not ruler or not ruler.alive:
+        if not ruler or not ruler.alive or ruler.is_chosen:
             continue
 
         r_dev = get_or_create_relation(world, devil_id, fac.id)
@@ -418,10 +425,14 @@ def _offer_infernal_pacts(world: World, rng: random.Random, emit: EmitFn) -> Non
 
         # Righteous races resist unless truly desperate
         grp = get_diplomacy_group(fac.subrace_id)
-        if grp in ("Elf_HW", "Dwarf", "Halfling", "Dragonborn_Metallic") and not is_desperate:
+        if grp in ("Elf_HW", "Dwarf", "Halfling", "Dragonborn_Metallic", "Aasimar") and not is_desperate:
             continue
 
-        sign_prob = compute_infernal_pact_acceptance_prob(world, fac, is_desperate)
+        sign_prob = clamp(
+            compute_infernal_pact_acceptance_prob(world, fac, is_desperate) * fiend_intensity,
+            0.02,
+            0.65,
+        )
         if rng.random() > sign_prob:
             continue
 
@@ -481,6 +492,7 @@ def step_fiends_year(
     spawn_char_fn: Callable[[World, str, str, int, int | None, int, str, random.Random], Character],
     create_faction_fn: Callable[[World, Settlement, Character, random.Random], Faction],
     max_active_settlements: int = 20,
+    fiend_intensity: float = 1.0,
 ) -> None:
     """Yearly tick for Abyssal Rifts, Demon Wastelands, Infernal Pacts, The Blood War, and Tieflings."""
     ensure_fiendish_factions(world)
@@ -491,17 +503,23 @@ def step_fiends_year(
 
     # 2. Check Abyssal Rift trigger (periodic chance or massive mortal war casualties)
     active_rifts = sorted((r for r in world.abyssal_rifts.values() if r.active), key=lambda r: r.id)
-    if len(active_rifts) < 2 and world.year >= 75:
+    max_rifts = min(4, max(2, int(round(2.0 * fiend_intensity))))
+    rift_start_year = 40 if fiend_intensity > 1.5 else 75
+    if len(active_rifts) < max_rifts and world.year >= rift_start_year:
         bloody_war = any(w.active and w.casualties >= 480 for w in world.wars.values())
-        open_prob = 0.045 if bloody_war else 0.008
+        open_prob = clamp((0.045 if bloody_war else 0.008) * fiend_intensity, 0.005, 0.25)
         if rng.random() < open_prob:
             reason = "Massive bloodshed in mortal wars" if bloody_war else "A thinning of the planar veil"
             new_rift = _open_abyssal_rift(world, rng, emit, reason)
             if new_rift:
+                if fiend_intensity > 1.0:
+                    scale = 1.0 + 0.35 * (fiend_intensity - 1.0)
+                    new_rift.strength = round(new_rift.strength * scale, 1)
+                    new_rift.max_strength = new_rift.strength
                 active_rifts.append(new_rift)
 
     # 3. Devil Infernal Pact offers & Mortal Pact Rebellions
-    _offer_infernal_pacts(world, rng, emit)
+    _offer_infernal_pacts(world, rng, emit, fiend_intensity=fiend_intensity)
     _check_pact_rebellions(world, rng, emit)
 
     # 4. Resolve active Abyssal Rifts & The Blood War (Demon vs Devil + Mortal Coalition)

@@ -50,6 +50,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print a mini ASCII terrain map and biome distribution summary after the run.",
     )
+    p_run.add_argument(
+        "--fiend-intensity",
+        type=float,
+        default=1.0,
+        help="Multiplier for Abyssal Rift and Infernal Pact frequency (default: 1.0).",
+    )
 
     # 2. chronicle
     p_chron = sub.add_parser("chronicle", help="Display major history events (default impact_score >= 7).")
@@ -88,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
                 seed=args.seed,
                 years=args.years,
                 snapshot_interval=args.snapshot_interval,
+                fiend_intensity=args.fiend_intensity,
             )
         )
         result = engine.run()
@@ -122,6 +129,12 @@ def main(argv: list[str] | None = None) -> int:
             f"Extinct Species: {st.get('extinct_species', 'none')} | "
             f"Rampages/Blockades: {st.get('apex_rampages', 0)}/{st.get('trade_blockades', 0)} | "
             f"Spore Outbreaks: {st.get('corpse_bomb_outbreaks', 0)}"
+        )
+        print(
+            f"  Celestials -> Chosen: {st.get('chosen_anointed', 0)} | "
+            f"Celestial Hosts: {st.get('celestial_descents', 0)} | "
+            f"Lands Purified: {st.get('lands_purified', 0)} | "
+            f"Holy Wars: {st.get('holy_wars', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")

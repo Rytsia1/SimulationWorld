@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass, field
 
 from simworld.ai import choose_ruler_action
+from simworld.celestials import initialize_settlement_faith, update_divine_balance
 from simworld.diplomacy import (
     apply_common_threat_boost,
     create_faction_for_settlement,
@@ -71,6 +72,7 @@ class SimulationConfig:
     years: int = 10_000
     snapshot_interval: int = 10
     max_active_settlements: int = 20
+    fiend_intensity: float = 1.0
 
 
 @dataclass
@@ -94,6 +96,7 @@ class SimulationEngine:
         self.world = create_initial_world(config.seed, self.rng)
         initialize_eco_zones(self.world, self.rng)
         for s in self.world.settlements.values():
+            initialize_settlement_faith(self.world, s)
             sync_settlement_eco_defense(self.world, s)
             recompute_settlement_derived_stats(s)
         self.events: list[EventLog] = []
@@ -231,6 +234,10 @@ class SimulationEngine:
             "apex_rampages": sum(1 for e in self.events if e.event_type == "APEX_RAMPAGE"),
             "trade_blockades": sum(1 for e in self.events if e.event_type == "TRADE_ROUTE_BLOCKED"),
             "corpse_bomb_outbreaks": sum(1 for e in self.events if e.event_type == "CORPSE_BOMB_OUTBREAK"),
+            "chosen_anointed": sum(1 for e in self.events if e.event_type == "DIVINE_CHOSEN_ANOINTED"),
+            "celestial_descents": sum(1 for e in self.events if e.event_type == "CELESTIAL_HOST_DESCENDED"),
+            "lands_purified": sum(1 for e in self.events if e.event_type == "LAND_PURIFIED"),
+            "holy_wars": sum(1 for e in self.events if e.event_type == "HOLY_WAR_DECLARED"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -325,6 +332,7 @@ class SimulationEngine:
             spawn_char_fn=self._spawn_and_register_char,
             create_faction_fn=create_faction_for_settlement,
             max_active_settlements=self.config.max_active_settlements,
+            fiend_intensity=self.config.fiend_intensity,
         )
         if self._check_continent_extinction():
             return migration_year
@@ -340,8 +348,20 @@ class SimulationEngine:
         if self._check_continent_extinction():
             return migration_year
 
+        # Phase 2.7: Celestial & Divine Balance (Ao's Decree, Chosen, Celestial Host, Zealotry & Aasimar)
+        update_divine_balance(
+            world=self.world,
+            rng=self.rng,
+            emit=self._emit,
+            declare_war_fn=declare_war,
+            spawn_char_fn=self._spawn_and_register_char,
+            create_faction_fn=create_faction_for_settlement,
+            max_active_settlements=self.config.max_active_settlements,
+        )
+        if self._check_continent_extinction():
+            return migration_year
+
         # Phase 3: Faction Diplomacy Matrix, Alliances, Internal House Politics & Multi-Year Warfare
-        sync_factions_and_tiers(self.world, self._emit)
         step_diplomacy_phase(self.world, self.rng, self._emit)
         step_internal_politics(self.world, self.rng, self._emit, declare_war)
         step_war_declarations(self.world, self.rng, self._emit)
@@ -1101,6 +1121,7 @@ class SimulationEngine:
                 allies={s.id},
             )
             recompute_settlement_derived_stats(colony)
+            initialize_settlement_faith(self.world, colony)
             parent_fac = self.world.factions.get(s.faction_id)
             parent_size = len(self.world.faction_settlements(s.faction_id)) if parent_fac else 1
             if col_house != ruler.house or (parent_size >= 3 and self.rng.random() < 0.65) or self.rng.random() < 0.42:
@@ -1292,7 +1313,9 @@ class SimulationEngine:
             s = self.world.settlements.get(c.settlement_id) if c.settlement_id else None
             tech = s.tech_level if (s and s.alive) else 1.0
             spec = get_race_spec(c.subrace_id)
-            death_prob = compute_annual_mortality(c.age, c.subrace_id, tech)
+            death_prob = compute_annual_mortality(
+                c.age, c.subrace_id, tech, extra_lifespan=50 if c.is_chosen else 0
+            )
 
             if self.rng.random() < death_prob:
                 cause = "old age" if c.age >= int(spec.lifespan_min * 0.78) else "illness"
@@ -1336,6 +1359,8 @@ class SimulationEngine:
                         parent_traits=ruler.traits,
                         existing_houses=self._existing_houses,
                     )
+                    if ruler.is_chosen or ruler.chosen_generations > 0:
+                        child.chosen_generations = max(1, ruler.chosen_generations) + 1
                     ruler.children_count += 1
                     self._living_char_ids.add(child.id)
                     living_by_house.setdefault(child.house, []).append(child)
@@ -1372,6 +1397,8 @@ class SimulationEngine:
             heir.role = "RULER"
             heir.settlement_id = s.id
             s.ruler_id = heir.id
+            if heir.chosen_generations > 0:
+                s.chosen_bloodline_gens = max(s.chosen_bloodline_gens, heir.chosen_generations)
             is_bonded = heir.house in self.world.dragonbond_houses
             self._emit(
                 event_type="SUCCESSION",

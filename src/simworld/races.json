@@ -344,6 +344,24 @@
       "special_traits": ["fire_immunity", "infernal_stigma"],
       "ideology_bias": "Archivist",
       "emergent": true
+    },
+    {
+      "id": "aasimar",
+      "race": "Aasimar",
+      "subrace": "Aasimar",
+      "lifespan_min": 140,
+      "lifespan_max": 160,
+      "pop_growth_modifier": 0.92,
+      "trait_biases": {
+        "courage": 0.20,
+        "empathy": 0.20,
+        "animal_affinity": 0.08
+      },
+      "preferred_biomes": ["PLAINS", "COASTAL", "FOREST"],
+      "disaster_resistances": { "plague": 0.78, "blight": 0.45, "dragonfire": 0.25 },
+      "special_traits": ["celestial_heritage", "pact_immune", "spore_resistance"],
+      "ideology_bias": "Archivist",
+      "emergent": true
     }
   ]
 }

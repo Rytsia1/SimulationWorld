@@ -90,6 +90,9 @@ class Character:
     death_year: int | None = None
     death_cause: str | None = None
     is_dragon_tamer: bool = False
+    is_chosen: bool = False
+    chosen_year: int | None = None
+    chosen_generations: int = 0
     children_count: int = 0
 
     def trait(self, key: str) -> float:
@@ -126,6 +129,23 @@ class InfernalPact:
     soul_tax_active: bool = True
     active: bool = True
     broken_year: int | None = None
+
+
+@dataclass(slots=True)
+class CelestialHost:
+    """Temporary non-expanding Tier-2 Celestial Host (Solars, Planetars, Devas) combating fiendish corruption."""
+
+    id: int
+    x: float
+    y: float
+    descended_year: int
+    expires_year: int
+    strength: float
+    rifts_closed: int = 0
+    tiles_purified: int = 0
+    vassals_liberated: int = 0
+    saved_settlement_ids: set[int] = field(default_factory=set)
+    active: bool = True
 
 
 @dataclass(slots=True)
@@ -236,6 +256,10 @@ class Settlement:
     archive_level: int = 0  # 0=None, 1=Scribal Hall, 2=Great Library, 3=Grand Citadel Archive
     eco_defense_bonus: float = 0.0
     last_spore_outbreak_year: int = -100
+    faith_level: float = 40.0
+    zealotry: float = 0.0
+    celestial_saved_year: int | None = None
+    chosen_bloodline_gens: int = 0
     relics: int = 0
     allies: set[int] = field(default_factory=set)
     rivals: set[int] = field(default_factory=set)
@@ -312,6 +336,9 @@ class World:
     eco_zones: dict[str, EcoZone] = field(default_factory=dict)
     eco_zone_index: dict[tuple[int, Biome], EcoZone] = field(default_factory=dict)
     extinct_species: set[str] = field(default_factory=set)
+    fiend_threat: float = 0.0
+    celestial_cooldown_until: int = 0
+    celestial_hosts: dict[int, CelestialHost] = field(default_factory=dict)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -337,6 +364,7 @@ class World:
     next_war_id: int = 1
     next_rift_id: int = 1
     next_pact_id: int = 1
+    next_host_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -396,3 +424,8 @@ class World:
         pid = self.next_pact_id
         self.next_pact_id += 1
         return pid
+
+    def allocate_host_id(self) -> int:
+        hid = self.next_host_id
+        self.next_host_id += 1
+        return hid

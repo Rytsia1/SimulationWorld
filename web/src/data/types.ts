@@ -158,7 +158,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('BATTLE') ||
     upper.includes('SACKED') ||
     upper.includes('SECESSION') ||
-    upper === 'DEMON_INFIGHTING'
+    upper === 'DEMON_INFIGHTING' ||
+    upper === 'HOLY_WAR_DECLARED'
   ) {
     return 'WAR';
   }
@@ -174,7 +175,11 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'HYBRID_SETTLEMENT_FOUNDED' ||
     upper === 'ABYSSAL_RIFT_CLOSED' ||
     upper === 'TIEFLING_STIGMA_CLEARED' ||
-    upper === 'FAUNA_DOMESTICATED'
+    upper === 'FAUNA_DOMESTICATED' ||
+    upper === 'DIVINE_CHOSEN_ANOINTED' ||
+    upper === 'CELESTIAL_HOST_DESCENDED' ||
+    upper === 'CELESTIAL_HOST_ASCENDED' ||
+    upper === 'LAND_PURIFIED'
   ) {
     return 'DISCOVERY';
   }

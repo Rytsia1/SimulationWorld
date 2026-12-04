@@ -6,6 +6,7 @@ import math
 import random
 from typing import Callable
 
+from simworld.celestials import liberate_infernal_vassal
 from simworld.diplomacy import get_or_create_relation, rel_key
 from simworld.ecology import (
     deplete_zone_flora_from_disaster,
@@ -320,6 +321,12 @@ def step_war_resolution(
             _conclude_war(world, war, "territorial exhaustion", emit)
             continue
 
+        # Mortal Chosen receive massive anti-fiend bonus against Infernal Pact vassals!
+        if atk_cmd and atk_cmd.alive and atk_cmd.is_chosen and fb.has_infernal_pact:
+            atk_str *= 1.48
+        if def_cmd and def_cmd.alive and def_cmd.is_chosen and fa.has_infernal_pact:
+            def_str *= 1.48
+
         war.battles_fought += 1
         # Determine who holds the initiative this campaign year
         atk_leads = atk_str >= def_str
@@ -415,6 +422,14 @@ def step_war_resolution(
                 [cid for cid in (win_cmd.id if win_cmd else None, target_city.ruler_id) if cid],
                 target_city.id,
             )
+            if win_cmd and win_cmd.alive and win_cmd.is_chosen and loser_faction.has_infernal_pact:
+                liberate_infernal_vassal(
+                    world,
+                    loser_faction,
+                    f"Mortal Chosen {win_cmd.name} of House {win_cmd.house}",
+                    emit,
+                    [win_cmd.id],
+                )
 
             # Archive destruction & global tech regression check!
             burn_archive_and_check_loss(

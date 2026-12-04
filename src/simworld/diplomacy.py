@@ -65,6 +65,8 @@ def get_diplomacy_group(subrace_id: str) -> str:
             res = "Half_Orc"
         elif spec.race == "Tiefling":
             res = "Tiefling"
+        elif spec.race == "Aasimar":
+            res = "Aasimar"
         else:
             res = "Human"
     _DIPLO_GROUP_CACHE[subrace_id] = res

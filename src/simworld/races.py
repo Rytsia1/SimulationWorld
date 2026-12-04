@@ -94,16 +94,17 @@ def apply_race_trait_biases(base_traits: dict[str, float], subrace_id: str) -> d
     return out
 
 
-def compute_annual_mortality(age: int, subrace_id: str, tech_level: float) -> float:
+def compute_annual_mortality(age: int, subrace_id: str, tech_level: float, extra_lifespan: int = 0) -> float:
     """
     Compute race-aware annual death probability using lifespan_min & lifespan_max.
     Elves (600-750y) can reign for centuries while Humans (70-85y) & Half-Orcs (65-75y) turn over every few decades.
+    Divine Chosen receive +50 years via extra_lifespan.
     """
     spec = get_race_spec(subrace_id)
     # Tech modestly extends lifespan (up to ~12% of lifespan_min)
     longevity_bonus = min(spec.lifespan_min * 0.12, tech_level * (spec.lifespan_min * 0.014))
-    l_min = spec.lifespan_min + longevity_bonus
-    l_max = spec.lifespan_max + longevity_bonus
+    l_min = spec.lifespan_min + longevity_bonus + extra_lifespan
+    l_max = spec.lifespan_max + longevity_bonus + extra_lifespan
 
     # Youth & prime years: very low accidental/illness baseline, scaled slightly inversely with lifespan
     prime_end = l_min * 0.65

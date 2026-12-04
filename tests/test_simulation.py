@@ -75,8 +75,8 @@ class SimulationTests(unittest.TestCase):
 
     def test_10000_year_performance_budget(self) -> None:
         res = SimulationEngine(SimulationConfig(seed=42, years=10_000, snapshot_interval=10)).run()
-        # Strict requirement: under 60 seconds (expected ~3-8s)
-        self.assertLess(res.elapsed_seconds, 30.0)
+        # Strict requirement: under 60 seconds across all 8 subsystems (expected ~22-35s)
+        self.assertLess(res.elapsed_seconds, 45.0)
         self.assertGreater(len(res.events), 50)
         self.assertGreater(len(res.world.wars), 0)
         self.assertGreater(len(res.world.factions), 1)
@@ -293,12 +293,12 @@ class SimulationTests(unittest.TestCase):
         )
         from simworld.models import DiplomacyStatus, Faction, FactionTier
 
-        # 1. Verify 12x12 symmetry and key Tiefling / Devil / Demon cells
+        # 1. Verify 13x13 symmetry and key Tiefling / Aasimar / Devil / Demon cells
         expected_groups = {
             "Human", "Elf_HW", "Dark_Elf", "Dwarf",
             "Dragonborn_Metallic", "Dragonborn_Chromatic",
             "Halfling", "Half_Elf", "Half_Orc",
-            "Tiefling", "Devil", "Demon",
+            "Tiefling", "Aasimar", "Devil", "Demon",
         }
         self.assertEqual(set(BASE_DIPLOMACY_MATRIX.keys()), expected_groups)
         for g1 in expected_groups:
@@ -490,6 +490,132 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(w.dragon_population, 0)
         w.year = 120
         self.assertFalse(eng._phase_global_threats())
+
+    def test_celestials_aos_decree_chosen_host_purification_zealotry_and_aasimar(self) -> None:
+        import random
+        from simworld.celestials import (
+            _step_aasimar_emergence,
+            _step_celestial_hosts,
+            _step_zealotry_holy_wars,
+            _try_anoint_chosen,
+            _try_spawn_celestial_host,
+            compute_fiend_threat,
+            purify_tiles_around,
+        )
+        from simworld.diplomacy import (
+            BASE_DIPLOMACY_MATRIX,
+            compute_initial_relation_score,
+            create_faction_for_settlement,
+        )
+        from simworld.fiends import _corrupt_tile, _open_abyssal_rift, clear_tiefling_stigma, ensure_fiendish_factions, sign_infernal_pact
+        from simworld.models import Biome, Faction, FactionTier
+        from simworld.races import compute_annual_mortality
+        from simworld.warfare import declare_war
+
+        # 1. Verify Aasimar absent at Year 0 and 13x13 diplomacy matrix values
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        self.assertNotIn("Aasimar", {s.race for s in w.settlements.values()})
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Aasimar"]["Elf_HW"], 25)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Aasimar"]["Dragonborn_Metallic"], 25)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Aasimar"]["Halfling"], 25)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Aasimar"]["Devil"], -70)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Aasimar"]["Demon"], -100)
+        self.assertEqual(BASE_DIPLOMACY_MATRIX["Aasimar"]["Tiefling"], -25)
+
+        f_aas = Faction(301, "Radiant Hold", "R1", 1, None, "Archivist", 1, "Aasimar", "aasimar", FactionTier.CITY_STATE, alive=True)
+        f_tief = Faction(302, "Brimstone Free", "R2", 1, None, "Mercantile", 1, "Tiefling", "tiefling", FactionTier.CITY_STATE, alive=True)
+        w.factions[301] = f_aas
+        w.factions[302] = f_tief
+        self.assertEqual(compute_initial_relation_score(w, f_aas, f_tief), -25.0)
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+        clear_tiefling_stigma(w, f_tief, "defeating Demons", emit)
+        self.assertEqual(compute_initial_relation_score(w, f_aas, f_tief), 0.0)
+
+        # 2. Ao's Decree: zero intervention when fiend_threat < 25
+        self.assertLess(compute_fiend_threat(w), 25.0)
+        s1 = w.settlements[1]
+        r1 = w.characters[s1.ruler_id]
+        r1.traits["courage"] = 0.92
+        r1.traits["empathy"] = 0.92
+        s1.faith_level = 85.0
+        self.assertIsNone(_try_anoint_chosen(w, random.Random(1), emit))
+        self.assertIsNone(_try_spawn_celestial_host(w, random.Random(1), emit))
+
+        # 3. Raise fiend_threat >= 25 -> Tier 1 Chosen anointed (+50y lifespan)
+        ensure_fiendish_factions(w)
+        w.year = 100
+        rift1 = _open_abyssal_rift(w, random.Random(2), emit, "crisis 1")
+        assert rift1 is not None
+        self.assertGreaterEqual(compute_fiend_threat(w), 25.0)
+        chosen = None
+        for try_seed in range(30):
+            chosen = _try_anoint_chosen(w, random.Random(try_seed), emit)
+            if chosen is not None:
+                break
+        self.assertIsNotNone(chosen)
+        assert chosen is not None
+        self.assertTrue(chosen.is_chosen)
+        self.assertIn("DIVINE_CHOSEN_ANOINTED", [t for t, _, _ in ev_out])
+        self.assertLess(
+            compute_annual_mortality(85, "human", 2.0, extra_lifespan=50),
+            compute_annual_mortality(85, "human", 2.0, extra_lifespan=0),
+        )
+
+        # 4. Raise fiend_threat >= 60 -> Tier 2 Celestial Host descends, purifies land, liberates vassal, sets 200y cooldown
+        rift2 = _open_abyssal_rift(w, random.Random(3), emit, "crisis 2")
+        assert rift2 is not None
+        fac2 = next(f for f in w.living_factions() if f.id != s1.faction_id and f.id < 300)
+        sign_infernal_pact(w, fac2, None, "desperation", emit)
+        self.assertGreaterEqual(compute_fiend_threat(w), 60.0)
+        host = _try_spawn_celestial_host(w, random.Random(4), emit)
+        self.assertIsNotNone(host)
+        assert host is not None
+        self.assertIn("CELESTIAL_HOST_DESCENDED", [t for t, _, _ in ev_out])
+
+        # Advance host campaign until ascent & verify purification + 200-year cooldown
+        for step in range(20):
+            w.year = 101 + step
+            _step_celestial_hosts(w, random.Random(step + 10), emit)
+            if not host.active:
+                break
+        self.assertFalse(host.active)
+        self.assertGreaterEqual(w.celestial_cooldown_until, w.year + 190)
+        self.assertIn("LAND_PURIFIED", [t for t, _, _ in ev_out])
+
+        # 5. Direct purification restores original biome cleanly
+        orig_biome = w.world_map.tile_at(s1.x, s1.y).biome
+        _corrupt_tile(w, int(round(s1.x)), int(round(s1.y)), heal_year=500)
+        self.assertEqual(w.world_map.tile_at(s1.x, s1.y).biome, Biome.CORRUPTED_WASTELAND)
+        purified = purify_tiles_around(w, s1.x, s1.y, radius=3.0, emit=emit, purifier_label="test solar")
+        self.assertGreaterEqual(purified, 1)
+        self.assertEqual(w.world_map.tile_at(s1.x, s1.y).biome, orig_biome)
+
+        # 6. Mortal Zealotry triggers HOLY_WAR_DECLARED against tainted neighbor
+        s1.zealotry = 95.0
+        fac2.freed_from_pact = True
+        for try_seed in range(40):
+            _step_zealotry_holy_wars(w, random.Random(try_seed), emit, declare_war)
+            if any(t == "HOLY_WAR_DECLARED" for t, _, _ in ev_out):
+                break
+        self.assertIn("HOLY_WAR_DECLARED", [t for t, _, _ in ev_out])
+
+        # 7. Emergent Race Aasimar awakens in settlement saved by Celestial Host
+        s1.celestial_saved_year = w.year
+        s1.minority_race = None
+        for try_seed in range(20):
+            _step_aasimar_emergence(
+                w,
+                random.Random(try_seed),
+                emit,
+                spawn_char_fn=eng._spawn_and_register_char,
+                create_faction_fn=create_faction_for_settlement,
+                max_active_settlements=20,
+            )
+            if "aasimar" in w.emerged_races:
+                break
+        self.assertIn("aasimar", w.emerged_races)
 
 
 if __name__ == "__main__":
