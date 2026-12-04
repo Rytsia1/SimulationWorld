@@ -553,7 +553,7 @@ def extract_dynamic_ages_from_events(
     # Aggregate raw impact-weighted theme scores per bin and globally
     bin_scores: list[dict[str, float]] = [{} for _ in range(num_bins)]
     bin_counts: list[int] = [0] * num_bins
-    bin_top_ev: list[tuple[int, str, str] | None] = [None] * num_bins
+    bin_top_by_theme: list[dict[str, tuple[int, str, str]]] = [{} for _ in range(num_bins)]
     global_theme_totals: dict[str, float] = {}
 
     for yr, et, imp, sm in norm:
@@ -564,11 +564,11 @@ def extract_dynamic_ages_from_events(
             w = float(max(1, imp - 3)) ** 1.45
             bin_scores[b][theme] = bin_scores[b].get(theme, 0.0) + w
             global_theme_totals[theme] = global_theme_totals.get(theme, 0.0) + w
-            prev = bin_top_ev[b]
+            prev = bin_top_by_theme[b].get(theme)
             if prev is None or imp > prev[0]:
-                bin_top_ev[b] = (imp, et, sm)
+                bin_top_by_theme[b][theme] = (imp, et, sm)
 
-    # Compute TF-IDF lift per bin so bursty iconic crises (Spellplague, Blood War, Schism, Undead) pop cleanly!
+    # Compute TF-IDF lift per bin so bursty iconic crises (Spellplague, Blood War, Schism, Undead, Embers) pop cleanly!
     total_global = sum(global_theme_totals.values()) or 1.0
     bin_themes: list[str] = []
     for b in range(num_bins):
@@ -581,9 +581,8 @@ def extract_dynamic_ages_from_events(
         best_lift = -1.0
         for theme, val in sorted(scores.items()):
             local_share = val / bin_total
-            global_share = max(0.02, global_theme_totals.get(theme, 1.0) / total_global)
-            # Blend local share with relative lift over global baseline
-            lift = (local_share / (global_share ** 0.65)) * (1.0 + 0.15 * (val / max(1.0, bin_total)))
+            global_share = max(0.015, global_theme_totals.get(theme, 1.0) / total_global)
+            lift = local_share / (global_share ** 0.92)
             if lift > best_lift:
                 best_lift = lift
                 best_theme = theme
@@ -595,13 +594,14 @@ def extract_dynamic_ages_from_events(
         st_yr = b * win_size
         en_yr = min(safe_max, (b + 1) * win_size)
         theme = bin_themes[b]
+        top_ev = bin_top_by_theme[b].get(theme)
         if segments and segments[-1]["theme"] == theme:
             segments[-1]["endYear"] = en_yr
             segments[-1]["eventCount"] += bin_counts[b]
-            if bin_top_ev[b] is not None:
+            if top_ev is not None:
                 cur_top = segments[-1]["_top"]
-                if cur_top is None or bin_top_ev[b][0] > cur_top[0]:
-                    segments[-1]["_top"] = bin_top_ev[b]
+                if cur_top is None or top_ev[0] > cur_top[0]:
+                    segments[-1]["_top"] = top_ev
         else:
             segments.append(
                 {
@@ -609,7 +609,7 @@ def extract_dynamic_ages_from_events(
                     "startYear": st_yr,
                     "endYear": en_yr,
                     "eventCount": bin_counts[b],
-                    "_top": bin_top_ev[b],
+                    "_top": top_ev,
                 }
             )
 

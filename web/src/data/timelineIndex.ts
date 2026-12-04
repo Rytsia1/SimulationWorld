@@ -346,7 +346,7 @@ export function computeDynamicAgesFallback(events: HistoryEvent[], maxYear: numb
   const numBins = Math.max(1, Math.ceil(safeMax / winSize));
   const binScores: Array<Record<string, number>> = Array.from({ length: numBins }, () => ({}));
   const binCounts = new Array<number>(numBins).fill(0);
-  const binTop: Array<HistoryEvent | null> = new Array(numBins).fill(null);
+  const binTopByTheme: Array<Record<string, HistoryEvent>> = Array.from({ length: numBins }, () => ({}));
   const globalTotals: Record<string, number> = {};
 
   for (const ev of events) {
@@ -357,8 +357,9 @@ export function computeDynamicAgesFallback(events: HistoryEvent[], maxYear: numb
       const w = Math.pow(Math.max(1, ev.impactScore - 3), 1.45);
       binScores[b][theme] = (binScores[b][theme] ?? 0) + w;
       globalTotals[theme] = (globalTotals[theme] ?? 0) + w;
-      if (!binTop[b] || ev.impactScore > binTop[b]!.impactScore) {
-        binTop[b] = ev;
+      const prevTop = binTopByTheme[b][theme];
+      if (!prevTop || ev.impactScore > prevTop.impactScore) {
+        binTopByTheme[b][theme] = ev;
       }
     }
   }
@@ -375,8 +376,8 @@ export function computeDynamicAgesFallback(events: HistoryEvent[], maxYear: numb
       let bestLift = -1;
       for (const theme of keys) {
         const localShare = scores[theme] / binTotal;
-        const globalShare = Math.max(0.02, (globalTotals[theme] ?? 1) / totalGlobal);
-        const lift = localShare / Math.pow(globalShare, 0.65);
+        const globalShare = Math.max(0.015, (globalTotals[theme] ?? 1) / totalGlobal);
+        const lift = localShare / Math.pow(globalShare, 0.92);
         if (lift > bestLift) {
           bestLift = lift;
           bestTheme = theme;
@@ -385,15 +386,16 @@ export function computeDynamicAgesFallback(events: HistoryEvent[], maxYear: numb
     }
     const st = b * winSize;
     const en = Math.min(safeMax, (b + 1) * winSize);
+    const topEv = binTopByTheme[b][bestTheme] ?? null;
     const prev = segments[segments.length - 1];
     if (prev && prev.theme === bestTheme) {
       prev.endYear = en;
       prev.eventCount += binCounts[b];
-      if (binTop[b] && (!prev.top || binTop[b]!.impactScore > prev.top.impactScore)) {
-        prev.top = binTop[b];
+      if (topEv && (!prev.top || topEv.impactScore > prev.top.impactScore)) {
+        prev.top = topEv;
       }
     } else {
-      segments.push({ theme: bestTheme, startYear: st, endYear: en, eventCount: binCounts[b], top: binTop[b] });
+      segments.push({ theme: bestTheme, startYear: st, endYear: en, eventCount: binCounts[b], top: topEv });
     }
   }
 
