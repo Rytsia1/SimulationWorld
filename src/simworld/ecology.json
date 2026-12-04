@@ -1,0 +1,165 @@
+{
+  "biomes": {
+    "FOREST": {
+      "flora": ["Duskwood", "Silverleaf"],
+      "livestock": ["Giant Elk"],
+      "apex": ["Owlbear", "Displacer Beast"],
+      "resource_regen": 2.6,
+      "apex_regen": 2.2,
+      "domestications": [
+        {
+          "id": "giant_elk_cavalry",
+          "species": "Giant Elk",
+          "label": "Giant Elk Cavalry",
+          "kind": "livestock",
+          "military_bonus": 0.12,
+          "food_bonus": 0.06,
+          "defense_bonus": 0.0
+        },
+        {
+          "id": "displacer_warbeasts",
+          "species": "Displacer Beast",
+          "label": "Displacer Beast Warpacks",
+          "kind": "apex",
+          "military_bonus": 0.16,
+          "food_bonus": 0.0,
+          "defense_bonus": 0.5
+        }
+      ]
+    },
+    "UNDERGROUND": {
+      "flora": ["Zurkhwood", "Bluecap"],
+      "livestock": ["Deep Rothé"],
+      "apex": ["Hook Horror", "Umber Hulk"],
+      "resource_regen": 2.2,
+      "apex_regen": 1.9,
+      "domestications": [
+        {
+          "id": "deep_rothe_herding",
+          "species": "Deep Rothé",
+          "label": "Deep Rothé Herding",
+          "kind": "livestock",
+          "military_bonus": 0.04,
+          "food_bonus": 0.18,
+          "defense_bonus": 0.0
+        },
+        {
+          "id": "umber_hulk_siegebreakers",
+          "species": "Umber Hulk",
+          "label": "Umber Hulk Siegebreakers",
+          "kind": "apex",
+          "military_bonus": 0.20,
+          "food_bonus": 0.0,
+          "defense_bonus": 0.6
+        }
+      ]
+    },
+    "TUNDRA": {
+      "flora": ["Iceflower", "Tundra Moss"],
+      "livestock": ["Knucklehead Trout"],
+      "apex": ["Remorhaz", "Winter Wolf"],
+      "resource_regen": 1.9,
+      "apex_regen": 2.0,
+      "domestications": [
+        {
+          "id": "knucklehead_fisheries",
+          "species": "Knucklehead Trout",
+          "label": "Knucklehead Ivory Fisheries",
+          "kind": "livestock",
+          "military_bonus": 0.0,
+          "food_bonus": 0.15,
+          "defense_bonus": 0.0
+        },
+        {
+          "id": "winter_wolf_outriders",
+          "species": "Winter Wolf",
+          "label": "Winter Wolf Outriders",
+          "kind": "apex",
+          "military_bonus": 0.16,
+          "food_bonus": 0.04,
+          "defense_bonus": 0.0
+        }
+      ]
+    },
+    "VOLCANIC": {
+      "flora": ["Firelichen", "Ash-Root"],
+      "livestock": ["Hell Hound"],
+      "apex": ["Salamander", "True Dragons"],
+      "resource_regen": 2.0,
+      "apex_regen": 1.8,
+      "domestications": [
+        {
+          "id": "hell_hound_warpacks",
+          "species": "Hell Hound",
+          "label": "Hell Hound Warpacks",
+          "kind": "livestock",
+          "military_bonus": 0.14,
+          "food_bonus": 0.0,
+          "defense_bonus": 0.4
+        },
+        {
+          "id": "dragon_riding",
+          "species": "True Dragons",
+          "label": "Dragon Riding",
+          "kind": "apex",
+          "military_bonus": 0.28,
+          "food_bonus": 0.0,
+          "defense_bonus": 1.0
+        }
+      ]
+    },
+    "COASTAL": {
+      "flora": ["Kelp Forests", "Salt-Reed"],
+      "livestock": [],
+      "apex": ["Sea Serpent", "Kraken", "Dragon Turtle"],
+      "resource_regen": 2.8,
+      "apex_regen": 2.1,
+      "domestications": [
+        {
+          "id": "dragon_turtle_barges",
+          "species": "Dragon Turtle",
+          "label": "Dragon Turtle War-Barges",
+          "kind": "apex",
+          "military_bonus": 0.18,
+          "food_bonus": 0.08,
+          "defense_bonus": 0.8
+        }
+      ]
+    },
+    "PLAINS": {
+      "flora": ["Wild Grain", "Fleshwart"],
+      "livestock": ["Surface Rothé", "Horses"],
+      "apex": ["Griffon", "Bulette"],
+      "resource_regen": 2.9,
+      "apex_regen": 2.0,
+      "domestications": [
+        {
+          "id": "warhorse_cavalry",
+          "species": "Horses",
+          "label": "Warhorse Cavalry",
+          "kind": "livestock",
+          "military_bonus": 0.12,
+          "food_bonus": 0.08,
+          "defense_bonus": 0.0
+        },
+        {
+          "id": "griffon_cavalry",
+          "species": "Griffon",
+          "label": "Griffon Cavalry",
+          "kind": "apex",
+          "military_bonus": 0.22,
+          "food_bonus": 0.0,
+          "defense_bonus": 0.4
+        }
+      ]
+    },
+    "CORRUPTED_WASTELAND": {
+      "flora": ["Abyssal Bramble", "Corpse Bomb Fungus"],
+      "livestock": [],
+      "apex": ["Blighted Beasts"],
+      "resource_regen": 0.0,
+      "apex_regen": 3.5,
+      "domestications": []
+    }
+  }
+}

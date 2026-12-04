@@ -16,6 +16,17 @@ from simworld.diplomacy import (
     step_internal_politics,
     sync_factions_and_tiers,
 )
+from simworld.ecology import (
+    deplete_zone_flora_from_disaster,
+    get_eco_zone,
+    get_fleshwart_growth_multiplier,
+    get_settlement_eco_food_bonus,
+    has_bluecap_winter_immunity,
+    initialize_eco_zones,
+    is_coastal_trade_blocked,
+    sync_settlement_eco_defense,
+    update_ecology,
+)
 from simworld.fiends import ensure_fiendish_factions, step_fiends_year
 from simworld.knowledge import (
     burn_archive_and_check_loss,
@@ -81,6 +92,10 @@ class SimulationEngine:
         self.config = config
         self.rng = random.Random(config.seed)
         self.world = create_initial_world(config.seed, self.rng)
+        initialize_eco_zones(self.world, self.rng)
+        for s in self.world.settlements.values():
+            sync_settlement_eco_defense(self.world, s)
+            recompute_settlement_derived_stats(s)
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
         self.settlement_snapshots: list[SettlementSnapshot] = []
@@ -210,6 +225,12 @@ class SimulationEngine:
             "abyssal_rifts_opened": len(self.world.abyssal_rifts),
             "infernal_pacts_signed": len(self.world.infernal_pacts),
             "blood_war_clashes": sum(1 for e in self.events if e.event_type == "BLOOD_WAR_CLASH"),
+            "extinct_species": ",".join(sorted(self.world.extinct_species)) or "none",
+            "extinct_species_count": len(self.world.extinct_species),
+            "domestications": sum(1 for e in self.events if e.event_type == "FAUNA_DOMESTICATED"),
+            "apex_rampages": sum(1 for e in self.events if e.event_type == "APEX_RAMPAGE"),
+            "trade_blockades": sum(1 for e in self.events if e.event_type == "TRADE_ROUTE_BLOCKED"),
+            "corpse_bomb_outbreaks": sum(1 for e in self.events if e.event_type == "CORPSE_BOMB_OUTBREAK"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -304,6 +325,17 @@ class SimulationEngine:
             spawn_char_fn=self._spawn_and_register_char,
             create_faction_fn=create_faction_for_settlement,
             max_active_settlements=self.config.max_active_settlements,
+        )
+        if self._check_continent_extinction():
+            return migration_year
+
+        # Phase 2.6: Biome-Level Ecology (Flora, Apex Fauna, Overhunting, Extinction, Domestication & Blight)
+        update_ecology(
+            world=self.world,
+            rng=self.rng,
+            emit=self._emit,
+            destroy_settlement_fn=self._destroy_settlement,
+            recompute_stats_fn=recompute_settlement_derived_stats,
         )
         if self._check_continent_extinction():
             return migration_year
@@ -436,9 +468,12 @@ class SimulationEngine:
             ally_bonus = min(0.12, 0.03 * sum(1 for aid in s.allies if self.world.settlements[aid].alive))
 
             crop_bonus = 0.12 if "crop_rotation" in s.known_techs else 0.0
-            ship_bonus = 0.04 if "shipwrighting" in s.known_techs else 0.0
+            eco_zone = get_eco_zone(self.world, s.x, s.y, s.biome)
+            trade_blocked = is_coastal_trade_blocked(self.world, s, eco_zone)
+            ship_bonus = 0.0 if trade_blocked else (0.04 if "shipwrighting" in s.known_techs else 0.0)
             trade_bonus = 0.06 if spec.has_trait("trade_bonus") else 0.0
-            coastal_trade = 0.07 if (s.biome == Biome.COASTAL and spec.has_trait("coastal_trade")) else 0.0
+            coastal_trade = 0.0 if trade_blocked else (0.07 if (s.biome == Biome.COASTAL and spec.has_trait("coastal_trade")) else 0.0)
+            eco_food_bonus = get_settlement_eco_food_bonus(self.world, s, eco_zone)
 
             # Habitat Fitness from 60x60 WorldMap links race/sub-race synergy directly to terrain!
             tile = self.world.world_map.tile_at(s.x, s.y) if self.world.world_map is not None else None
@@ -449,15 +484,18 @@ class SimulationEngine:
             )
             base_food = tile.base_food_yield if tile is not None else region.fertility
 
-            # Blight resistance & UNDERGROUND shelter mitigate Ash Winter harvest loss
-            blight_res = max(spec.resistance("blight"), 0.85 if s.biome == Biome.UNDERGROUND else 0.0)
+            # Blight resistance & Underground Bluecap sporebread allow ignoring surface volcanic/Ash Winters
+            bluecap_immune = (
+                s.biome == Biome.UNDERGROUND and eco_zone is not None and eco_zone.resource_abundance >= 20.0
+            )
+            blight_res = 1.0 if bluecap_immune else max(spec.resistance("blight"), 0.85 if s.biome == Biome.UNDERGROUND else 0.0)
             eff_harvest = (
                 1.0 - (1.0 - harvest_mod) * (1.0 - blight_res)
                 if blight_active
                 else 1.0
             )
 
-            # Food production & consumption driven by tile base_food_yield & Habitat Fitness
+            # Food production & consumption driven by tile base_food_yield, Habitat Fitness & Ecology flora/livestock
             yield_per_capita = (
                 0.78
                 + 0.24 * base_food * fitness
@@ -468,6 +506,7 @@ class SimulationEngine:
                 + ship_bonus
                 + trade_bonus
                 + coastal_trade
+                + eco_food_bonus
             ) * eff_harvest * self.rng.uniform(0.90, 1.10)
 
             produced = s.population * yield_per_capita
@@ -487,12 +526,14 @@ class SimulationEngine:
                 # Logistic growth scaled by race pop_growth_modifier, Habitat Fitness & Devil Soul Tax
                 headroom = max(0.0, 1.0 - (s.population / max(cap, 1)))
                 rebound_boost = 1.30 if (spec.has_trait("rapid_reconstruction") and s.population < cap * 0.45) else 1.0
+                fleshwart_boost = get_fleshwart_growth_multiplier(self.world, s, eco_zone)
                 soul_tax_mult = 0.72 if s.has_infernal_pact else 1.0
                 growth_rate = (
                     (0.010 + 0.020 * headroom + 0.004 * empathy_bonus)
                     * spec.pop_growth_modifier
                     * fitness
                     * rebound_boost
+                    * fleshwart_boost
                     * soul_tax_mult
                     * self.rng.uniform(0.85, 1.15)
                 )
@@ -520,8 +561,9 @@ class SimulationEngine:
                     continue
 
             # Gentle wear on fortification & derived defense_level sync
-            s.fortification = max(0.0, round(s.fortification - 0.011, 4))
-            recompute_settlement_derived_stats(s)
+            if s.fortification > 0.0:
+                s.fortification = max(0.0, round(s.fortification - 0.011, 4))
+                recompute_settlement_derived_stats(s)
 
         if plague_hit_factions:
             apply_common_threat_boost(self.world, plague_hit_factions, "the Continental Plague", self._emit)
@@ -540,6 +582,11 @@ class SimulationEngine:
         for threat in self.world.global_threats:
             if year >= threat.next_trigger_year:
                 threat.next_trigger_year += threat.interval_years
+
+        # Unified Dragon Ecology: if Volcanic True Dragons are extinct, migrations cease permanently
+        if "True Dragons" in self.world.extinct_species:
+            self.world.dragon_population = 0
+            return False
 
         bonded_count = len(self.world.dragonbond_houses)
         cycle_pos = year % 60
@@ -615,7 +662,8 @@ class SimulationEngine:
 
             # Unshielded settlement takes severe dragonfire damage (mitigated by fire-aligned Dragonborn!)
             in_corridor = s.is_danger_zone
-            base_intensity = 0.78 if in_corridor else 0.46
+            dragon_eco_scale = clamp(self.world.dragon_population / 52.0, 0.55, 1.15)
+            base_intensity = (0.78 if in_corridor else 0.46) * dragon_eco_scale
             vault_bonus = 0.12 if "stone_vaults" in s.known_techs else 0.0
             fire_res = get_race_spec(s.subrace_id).resistance("dragonfire")
             protection = clamp(
@@ -628,6 +676,8 @@ class SimulationEngine:
             s.population = max(0, s.population - casualties)
             s.food = round(s.food * (0.25 + 0.40 * protection), 1)
             s.fortification = round(max(0.0, s.fortification - 0.45), 3)
+            deplete_zone_flora_from_disaster(self.world, s, amount=18.0)
+            sync_settlement_eco_defense(self.world, s)
             recompute_settlement_derived_stats(s)
 
             raze_prob = (0.55 * (1.0 - protection)) if in_corridor else (0.18 * (1.0 - protection))
@@ -723,6 +773,7 @@ class SimulationEngine:
                 dead = max(10, int(s.population * loss_frac))
                 s.population = max(0, s.population - dead)
                 s.food = round(s.food * 0.55, 1)
+                deplete_zone_flora_from_disaster(self.world, s, amount=16.0)
                 self._emit(
                     event_type="VOLCANIC_ERUPTION",
                     impact_score=8 if dead >= 150 or s.population < 40 else 7,
@@ -1054,8 +1105,11 @@ class SimulationEngine:
             parent_size = len(self.world.faction_settlements(s.faction_id)) if parent_fac else 1
             if col_house != ruler.house or (parent_size >= 3 and self.rng.random() < 0.65) or self.rng.random() < 0.42:
                 new_fac = create_faction_for_settlement(self.world, colony, founder, self.rng)
-                if parent_fac and parent_fac.race == "Tiefling" and parent_fac.stigma_cleared:
-                    new_fac.stigma_cleared = True
+                if parent_fac:
+                    if parent_fac.race == "Tiefling" and parent_fac.stigma_cleared:
+                        new_fac.stigma_cleared = True
+                    if parent_fac.domesticated_fauna:
+                        new_fac.domesticated_fauna.update(parent_fac.domesticated_fauna)
                 rel = get_or_create_relation(self.world, s.faction_id, new_fac.id)
                 rel.score = 18.0
                 fac_note = f" as the independent {new_fac.name}"

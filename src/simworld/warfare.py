@@ -7,6 +7,11 @@ import random
 from typing import Callable
 
 from simworld.diplomacy import get_or_create_relation, rel_key
+from simworld.ecology import (
+    deplete_zone_flora_from_disaster,
+    get_faction_domestication_military_bonus,
+    trigger_fleshwart_bloom,
+)
 from simworld.knowledge import burn_archive_and_check_loss, recompute_settlement_derived_stats
 from simworld.models import (
     Character,
@@ -71,6 +76,11 @@ def _side_military_strength(
         )
         if has_surge:
             total_strength *= 1.60
+
+    # Permanent Faction domesticated mounts & war-beasts (e.g., Griffon Cavalry, Dragon Riding)
+    dom_bonus = get_faction_domestication_military_bonus(leader)
+    if dom_bonus > 0.0:
+        total_strength *= 1.0 + dom_bonus
 
     # Commander traits modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5
@@ -149,16 +159,43 @@ def step_war_declarations(world: World, rng: random.Random, emit: EmitFn) -> Non
     if len(factions) < 2:
         return
 
+    towns_by_fid: dict[int, list[Settlement]] = {}
+    for s in world.living_settlements():
+        towns_by_fid.setdefault(s.faction_id, []).append(s)
+    pop_by_fid: dict[int, int] = {}
+    tech_by_fid: dict[int, float] = {}
+    for f in factions:
+        ft = towns_by_fid.get(f.id, ())
+        pop_by_fid[f.id] = sum(s.population for s in ft)
+        tech_by_fid[f.id] = (sum(s.tech_level for s in ft) / len(ft)) if ft else 1.0
+
     for atk in factions:
         if atk.id in busy_factions or len(active_wars) >= 3:
             continue
         ruler = world.characters.get(atk.ruler_id) if atk.ruler_id else None
         if not ruler or not ruler.alive:
             continue
-        atk_towns = world.faction_settlements(atk.id)
-        atk_pop = sum(s.population for s in atk_towns)
+        atk_pop = pop_by_fid[atk.id]
         if atk_pop < 160:
             continue
+        atk_tech = tech_by_fid[atk.id]
+        atk_power = atk_pop * (1.0 + 0.15 * atk_tech)
+        atk_bonded = atk.ruling_house in world.dragonbond_houses
+        atk_spec = get_race_spec(atk.subrace_id)
+        race_war_mod = 0.0
+        if atk_spec.has_trait("peaceful_nature"):
+            race_war_mod -= 0.55
+        if atk_spec.has_trait("chromatic_expansion"):
+            race_war_mod += 0.22
+        if atk_spec.has_trait("military_ferocity"):
+            race_war_mod += 0.25
+        base_ruler_util = (
+            0.75 * ruler.trait("ambition")
+            + 0.35 * ruler.trait("courage")
+            - 0.50 * ruler.trait("empathy")
+            - 0.45 * ruler.trait("caution")
+            + race_war_mod
+        )
 
         best_target: Faction | None = None
         best_utility = 0.0
@@ -171,32 +208,18 @@ def step_war_declarations(world: World, rng: random.Random, emit: EmitFn) -> Non
             if rel.status != DiplomacyStatus.NEUTRAL or rel.score > -40.0:
                 continue
 
-            dfn_towns = world.faction_settlements(dfn.id)
-            dfn_pop = max(1, sum(s.population for s in dfn_towns))
-            atk_tech = sum(s.tech_level for s in atk_towns) / max(1, len(atk_towns))
-            dfn_tech = sum(s.tech_level for s in dfn_towns) / max(1, len(dfn_towns))
+            dfn_pop = max(1, pop_by_fid[dfn.id])
+            dfn_tech = tech_by_fid[dfn.id]
 
-            power_adv = (atk_pop * (1.0 + 0.15 * atk_tech)) / (dfn_pop * (1.0 + 0.15 * dfn_tech))
-            if atk.ruling_house in world.dragonbond_houses and dfn.ruling_house not in world.dragonbond_houses:
+            power_adv = atk_power / (dfn_pop * (1.0 + 0.15 * dfn_tech))
+            if atk_bonded and dfn.ruling_house not in world.dragonbond_houses:
                 power_adv *= 1.65
 
             hostility = (-rel.score - 40.0) / 60.0
-            atk_spec = get_race_spec(atk.subrace_id)
-            race_war_mod = 0.0
-            if atk_spec.has_trait("peaceful_nature"):
-                race_war_mod -= 0.55
-            if atk_spec.has_trait("chromatic_expansion"):
-                race_war_mod += 0.22
-            if atk_spec.has_trait("military_ferocity"):
-                race_war_mod += 0.25
             utility = (
-                0.75 * ruler.trait("ambition")
-                + 0.35 * ruler.trait("courage")
-                - 0.50 * ruler.trait("empathy")
-                - 0.45 * ruler.trait("caution")
+                base_ruler_util
                 + 0.45 * clamp(power_adv - 0.85, -0.5, 1.4)
                 + 0.45 * hostility
-                + race_war_mod
             )
             if utility > best_utility:
                 best_utility = utility
@@ -371,11 +394,13 @@ def step_war_resolution(
                 [cid for cid in (win_cmd.id if win_cmd else None, lose_cmd.id if lose_cmd else None) if cid],
                 target_city.id,
             )
+            trigger_fleshwart_bloom(world, target_city)
 
         # Check Siege Breach -> CITY_SACKED + Archive Destruction check!
         city_fell = siege_attack_power > siege_defense_power * 1.18 and rng.random() < (0.48 if gate_betrayal else 0.36)
         if city_fell:
             target_city.fortification = round(max(0.0, target_city.fortification - 0.45), 3)
+            deplete_zone_flora_from_disaster(world, target_city, amount=14.0)
             loot = target_city.food * 0.35
             target_city.food = max(0.0, target_city.food - loot)
             lead_win_town.food += loot

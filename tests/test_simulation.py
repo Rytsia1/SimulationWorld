@@ -396,6 +396,101 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(compute_initial_relation_score(w, f_tief, f_hu), 5.0)
         self.assertIn("TIEFLING_STIGMA_CLEARED", [t for t, _, _ in ev_list])
 
+    def test_biome_ecology_flora_domestication_blight_and_extinction(self) -> None:
+        import random
+        from simworld.ecology import (
+            ECOLOGY_CONFIG,
+            deplete_zone_flora_from_disaster,
+            get_eco_zone,
+            get_faction_domestication_military_bonus,
+            get_firelichen_research_bonus,
+            get_fleshwart_growth_multiplier,
+            get_settlement_eco_defense_bonus,
+            has_bluecap_winter_immunity,
+            sync_settlement_eco_defense,
+            trigger_fleshwart_bloom,
+            update_ecology,
+        )
+        from simworld.fiends import _corrupt_tile
+        from simworld.knowledge import recompute_settlement_derived_stats
+        from simworld.models import Biome
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        # 1. Verify Spatial Eco-Zones across all 6 natural biomes
+        self.assertGreaterEqual(len(w.eco_zones), 18)
+        self.assertEqual(
+            set(ECOLOGY_CONFIG.keys()),
+            {"FOREST", "UNDERGROUND", "TUNDRA", "VOLCANIC", "COASTAL", "PLAINS", "CORRUPTED_WASTELAND"},
+        )
+
+        # 2. Verify Duskwood defense bonus & loss on fire/war depletion
+        forest_s = next((s for s in w.settlements.values() if s.biome == Biome.FOREST), None)
+        self.assertIsNotNone(forest_s)
+        assert forest_s is not None
+        self.assertGreaterEqual(get_settlement_eco_defense_bonus(w, forest_s), 1.4)
+        fz = get_eco_zone(w, forest_s.x, forest_s.y, Biome.FOREST)
+        assert fz is not None
+        deplete_zone_flora_from_disaster(w, forest_s, amount=100.0)
+        self.assertEqual(fz.resource_abundance, 0.0)
+        self.assertEqual(get_settlement_eco_defense_bonus(w, forest_s), 0.0)
+
+        # 3. Verify Bluecap immunity, Firelichen research bonus, & 10-year Fleshwart bloom
+        under_s = next((s for s in w.settlements.values() if s.biome == Biome.UNDERGROUND), None)
+        if under_s is not None:
+            self.assertTrue(has_bluecap_winter_immunity(w, under_s))
+
+        volc_s = next((s for s in w.settlements.values() if s.biome == Biome.VOLCANIC), None)
+        if volc_s is not None:
+            self.assertGreater(get_firelichen_research_bonus(w, volc_s, "gunpowder"), 0.0)
+
+        plains_s = next((s for s in w.settlements.values() if s.biome == Biome.PLAINS), None)
+        if plains_s is not None:
+            w.year = 50
+            self.assertEqual(get_fleshwart_growth_multiplier(w, plains_s), 1.0)
+            self.assertTrue(trigger_fleshwart_bloom(w, plains_s))
+            self.assertEqual(get_fleshwart_growth_multiplier(w, plains_s), 1.35)
+
+        # 4. Verify 7th trait animal_affinity + FAUNA_DOMESTICATED on Faction
+        s1 = w.settlements[1]
+        ruler1 = w.characters[s1.ruler_id]
+        self.assertIn("animal_affinity", ruler1.traits)
+        ruler1.traits["animal_affinity"] = 0.96
+        s1.tech_level = 5.0
+        fac1 = w.factions[s1.faction_id]
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+        w.year = 55
+        for try_seed in range(60):
+            update_ecology(w, random.Random(try_seed), emit, eng._destroy_settlement, recompute_settlement_derived_stats)
+            if fac1.domesticated_fauna:
+                break
+        self.assertTrue(fac1.domesticated_fauna)
+        self.assertIn("FAUNA_DOMESTICATED", [t for t, _, _ in ev_out])
+
+        # 5. Verify CORPSE_BOMB_OUTBREAK near CORRUPTED_WASTELAND tile
+        _corrupt_tile(w, int(round(s1.x)), int(round(s1.y)), heal_year=300)
+        s1.population = 400
+        s1.last_spore_outbreak_year = -100
+        w.year = 61
+        for try_seed in range(80):
+            update_ecology(w, random.Random(try_seed), emit, eng._destroy_settlement, recompute_settlement_derived_stats)
+            if any(t == "CORPSE_BOMB_OUTBREAK" for t, _, _ in ev_out):
+                break
+        self.assertIn("CORPSE_BOMB_OUTBREAK", [t for t, _, _ in ev_out])
+
+        # 6. Verify map-wide SPECIES_EXTINCT + Unified Dragon Ecology silencing migrations
+        for z in w.eco_zones.values():
+            if "True Dragons" in z.apex_populations:
+                z.apex_populations["True Dragons"] = 0.0
+        w.year = 65
+        update_ecology(w, random.Random(1), emit, eng._destroy_settlement, recompute_settlement_derived_stats)
+        self.assertIn("True Dragons", w.extinct_species)
+        self.assertIn("SPECIES_EXTINCT", [t for t, _, _ in ev_out])
+        self.assertEqual(w.dragon_population, 0)
+        w.year = 120
+        self.assertFalse(eng._phase_global_threats())
+
 
 if __name__ == "__main__":
     unittest.main()

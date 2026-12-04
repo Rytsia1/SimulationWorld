@@ -143,7 +143,11 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'VOLCANIC_ERUPTION' ||
     upper === 'TUNDRA_BLIZZARD' ||
     upper === 'COASTAL_STORM' ||
-    upper === 'ABYSSAL_RIFT_OPENED'
+    upper === 'ABYSSAL_RIFT_OPENED' ||
+    upper === 'APEX_RAMPAGE' ||
+    upper === 'TRADE_ROUTE_BLOCKED' ||
+    upper === 'CORPSE_BOMB_OUTBREAK' ||
+    upper === 'SPECIES_EXTINCT'
   ) {
     return 'CATASTROPHE';
   }
@@ -169,7 +173,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'EMERGENT_RACE_BORN' ||
     upper === 'HYBRID_SETTLEMENT_FOUNDED' ||
     upper === 'ABYSSAL_RIFT_CLOSED' ||
-    upper === 'TIEFLING_STIGMA_CLEARED'
+    upper === 'TIEFLING_STIGMA_CLEARED' ||
+    upper === 'FAUNA_DOMESTICATED'
   ) {
     return 'DISCOVERY';
   }

@@ -6,6 +6,7 @@ import random
 from dataclasses import dataclass
 from typing import Callable
 
+from simworld.ecology import get_firelichen_research_bonus
 from simworld.models import Biome, Character, DiplomacyStatus, Region, Settlement, World
 from simworld.races import get_race_spec
 from simworld.world_map import BIOME_PROFILES
@@ -69,7 +70,7 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
     if spec.has_trait("forest_defense") and s.biome == Biome.FOREST:
         race_def += 2.5
     biome_base_def = BIOME_PROFILES.get(s.biome, BIOME_PROFILES[Biome.PLAINS]).base_defense
-    s.defense_level = round(min(10.0, biome_base_def + s.fortification * 4.5 + tech_def + race_def), 2)
+    s.defense_level = round(min(10.0, biome_base_def + s.fortification * 4.5 + tech_def + race_def + s.eco_defense_bonus), 2)
 
 
 def research_settlement_knowledge(
@@ -147,9 +148,10 @@ def research_settlement_knowledge(
         race_research_mult += 0.25
     if race_spec.has_trait("fast_ironworking") and chosen_id == "ironworking":
         race_research_mult += 0.85
-    # VOLCANIC & UNDERGROUND high mineral_richness accelerates metallurgy & weapon techs
+    # VOLCANIC & UNDERGROUND high mineral_richness + Firelichen accelerate metallurgy & alchemy techs
     if region.relic_richness >= 1.8 and chosen_id in ("ironworking", "gunpowder", "siege_engineering", "runic_metallurgy"):
         race_research_mult += 0.45
+    race_research_mult += get_firelichen_research_bonus(world, s, chosen_id)
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))

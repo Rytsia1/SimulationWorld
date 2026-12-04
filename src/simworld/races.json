@@ -47,7 +47,8 @@
       "trait_biases": {
         "caution": 0.20,
         "empathy": 0.12,
-        "ambition": -0.18
+        "ambition": -0.18,
+        "animal_affinity": 0.22
       },
       "preferred_biomes": ["FOREST"],
       "disaster_resistances": { "blight": 0.35, "plague": 0.30 },
@@ -83,7 +84,8 @@
       "trait_biases": {
         "empathy": 0.12,
         "caution": 0.15,
-        "courage": 0.10
+        "courage": 0.10,
+        "animal_affinity": 0.12
       },
       "preferred_biomes": ["PLAINS", "COASTAL", "UNDERGROUND"],
       "disaster_resistances": { "plague": 0.72, "blight": 0.35 },
@@ -276,7 +278,7 @@
       "lifespan_min": 120,
       "lifespan_max": 150,
       "pop_growth_modifier": 1.22,
-      "trait_biases": { "empathy": 0.18, "caution": 0.18, "ambition": -0.22 },
+      "trait_biases": { "empathy": 0.18, "caution": 0.18, "ambition": -0.22, "animal_affinity": 0.16 },
       "preferred_biomes": ["COASTAL", "PLAINS"],
       "disaster_resistances": { "dragonfire": 0.20, "storm": 0.25 },
       "special_traits": ["fast_relocation", "peaceful_nature", "coastal_trade"],
@@ -290,7 +292,7 @@
       "lifespan_min": 120,
       "lifespan_max": 150,
       "pop_growth_modifier": 1.20,
-      "trait_biases": { "caution": 0.20, "empathy": 0.15, "ambition": -0.18 },
+      "trait_biases": { "caution": 0.20, "empathy": 0.15, "ambition": -0.18, "animal_affinity": 0.16 },
       "preferred_biomes": ["PLAINS", "FOREST"],
       "disaster_resistances": { "plague": 0.85, "blight": 0.35 },
       "special_traits": ["plague_resistance", "peaceful_nature"],
@@ -304,7 +306,7 @@
       "lifespan_min": 160,
       "lifespan_max": 180,
       "pop_growth_modifier": 0.94,
-      "trait_biases": { "empathy": 0.22, "cunning": 0.18, "curiosity": 0.12 },
+      "trait_biases": { "empathy": 0.22, "cunning": 0.18, "curiosity": 0.12, "animal_affinity": 0.10 },
       "preferred_biomes": ["COASTAL", "FOREST", "PLAINS"],
       "disaster_resistances": { "plague": 0.25 },
       "special_traits": ["diplomacy_mastery", "neutral_trade_haven", "coastal_trade"],

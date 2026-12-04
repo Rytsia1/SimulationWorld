@@ -38,6 +38,7 @@ TRAIT_NAMES: tuple[str, ...] = (
     "caution",
     "empathy",
     "curiosity",
+    "animal_affinity",
 )
 
 
@@ -128,6 +129,23 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class EcoZone:
+    """Spatial Biome Eco-Zone (macro-sector cluster on the 60x60 grid) tracking flora & apex fauna."""
+
+    id: str
+    sector_id: int
+    biome: Biome
+    center_x: float
+    center_y: float
+    tile_count: int
+    resource_abundance: float = 75.0  # 0..100
+    apex_populations: dict[str, float] = field(default_factory=dict)  # species -> 0..100
+    fleshwart_bloom_until: int = 0
+    trade_blocked_until: int = 0
+    last_rampage_year: int = -100
+
+
+@dataclass(slots=True)
 class Faction:
     """External political state (City-State, Kingdom, Empire, or Planar Fiend) ruled by a House."""
 
@@ -146,6 +164,7 @@ class Faction:
     pact_years: int = 0
     freed_from_pact: bool = False
     stigma_cleared: bool = False
+    domesticated_fauna: set[str] = field(default_factory=set)
     alive: bool = True
     collapsed_year: int | None = None
 
@@ -208,7 +227,6 @@ class Settlement:
     has_infernal_pact: bool = False
     pact_years: int = 0
     freed_from_pact: bool = False
-    stigma_cleared: bool = False
     alive: bool = True
     destroyed_year: int | None = None
     fortification: float = 0.0  # 0.0 to 1.0 fireproofing/walls
@@ -216,6 +234,8 @@ class Settlement:
     known_techs: set[str] = field(default_factory=set)
     has_archive: bool = False
     archive_level: int = 0  # 0=None, 1=Scribal Hall, 2=Great Library, 3=Grand Citadel Archive
+    eco_defense_bonus: float = 0.0
+    last_spore_outbreak_year: int = -100
     relics: int = 0
     allies: set[int] = field(default_factory=set)
     rivals: set[int] = field(default_factory=set)
@@ -289,6 +309,9 @@ class World:
     abyssal_rifts: dict[int, AbyssalRift] = field(default_factory=dict)
     infernal_pacts: dict[int, InfernalPact] = field(default_factory=dict)
     corrupted_tiles: dict[tuple[int, int], tuple[Biome, int]] = field(default_factory=dict)
+    eco_zones: dict[str, EcoZone] = field(default_factory=dict)
+    eco_zone_index: dict[tuple[int, Biome], EcoZone] = field(default_factory=dict)
+    extinct_species: set[str] = field(default_factory=set)
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0

@@ -117,6 +117,12 @@ def main(argv: list[str] | None = None) -> int:
             f"Rifts: {st.get('abyssal_rifts_opened', 0)} | Pacts: {st.get('infernal_pacts_signed', 0)} | "
             f"Blood War Clashes: {st.get('blood_war_clashes', 0)}"
         )
+        print(
+            f"  Ecology -> Domestications: {st.get('domestications', 0)} | "
+            f"Extinct Species: {st.get('extinct_species', 'none')} | "
+            f"Rampages/Blockades: {st.get('apex_rampages', 0)}/{st.get('trade_blockades', 0)} | "
+            f"Spore Outbreaks: {st.get('corpse_bomb_outbreaks', 0)}"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:

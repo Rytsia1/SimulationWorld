@@ -201,37 +201,58 @@ class WorldMap:
         spec = get_race_spec(subrace_id)
         candidates: list[MapTile] = []
 
-        # Gather preferred biome tiles first, then fallback to all habitable tiles
+        # Gather strided preferred biome tiles first, then fallback to other habitable biomes
         preferred_enums = [Biome(b) for b in spec.preferred_biomes if b in Biome._value2member_map_]
         for b in preferred_enums:
-            candidates.extend(self._habitable_by_biome.get(b, ()))
+            blst = self._habitable_by_biome.get(b, ())
+            if blst:
+                step = max(1, len(blst) // 110)
+                candidates.extend(blst[::step])
 
         # Always include a sampled slice of other habitable biomes so races aren't permanently boxed in
         all_hab = [t for b, lst in self._habitable_by_biome.items() if b not in preferred_enums for t in lst]
         if all_hab:
-            step = max(1, len(all_hab) // 160)
+            step = max(1, len(all_hab) // 100)
             candidates.extend(all_hab[::step])
 
         if not candidates:
             return None
+
+        # Precompute habitat fitness once per biome (instead of per tile)
+        fitness_by_biome: dict[Biome, float] = {}
+        for b, blst in self._habitable_by_biome.items():
+            if blst:
+                fitness_by_biome[b] = self.compute_habitat_fitness(subrace_id, blst[0])
+
+        pref_set = set(spec.preferred_biomes)
+        min_dist_sq = min_dist * min_dist
 
         # Filter by safety (for evacuation) and minimum spacing from existing living settlements
         scored: list[tuple[float, MapTile]] = []
         for t in candidates:
             if prefer_safe and (t.is_danger_zone or t.biome == Biome.VOLCANIC):
                 continue
-            if occupied_coords and any(math.hypot(t.x - ox, t.y - oy) < min_dist for ox, oy in occupied_coords):
+            tx = t.x
+            ty = t.y
+            too_close = False
+            for ox, oy in occupied_coords:
+                dx = tx - ox
+                dy = ty - oy
+                if dx * dx + dy * dy < min_dist_sq:
+                    too_close = True
+                    break
+            if too_close:
                 continue
 
-            fitness = self.compute_habitat_fitness(subrace_id, t)
-            dist = math.hypot(t.x - origin_x, t.y - origin_y)
+            fitness = fitness_by_biome.get(t.biome, 1.0)
+            dist = math.hypot(tx - origin_x, ty - origin_y)
             # Maritime routes allow COASTAL origins to reach distant COASTAL ports easily
             if maritime_range and t.biome == Biome.COASTAL:
                 dist_factor = 1.15 / (1.0 + dist / 45.0)
             else:
                 dist_factor = 1.0 / (1.0 + dist / 18.0)
 
-            pref_bonus = 0.70 if t.biome.value in spec.preferred_biomes else 0.0
+            pref_bonus = 0.70 if t.biome.value in pref_set else 0.0
             ruin_bonus = 0.55 if (prefer_ruins and t.buried_techs) else 0.0
             mineral_bonus = 0.14 * t.mineral_richness
             score = fitness * 1.4 + pref_bonus + dist_factor * 0.9 + ruin_bonus + mineral_bonus + rng.uniform(0.0, 0.25)

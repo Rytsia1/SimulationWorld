@@ -34,31 +34,41 @@ def _load_diplomacy_matrix() -> dict[str, dict[str, float]]:
 BASE_DIPLOMACY_MATRIX: dict[str, dict[str, float]] = _load_diplomacy_matrix()
 
 
+_DIPLO_GROUP_CACHE: dict[str, str] = {}
+
+
 def get_diplomacy_group(subrace_id: str) -> str:
-    """Map a subrace_id onto one of the 12 diplomacy matrix groups."""
+    """Map a subrace_id onto one of the 12 diplomacy matrix groups (cached O(1))."""
+    cached = _DIPLO_GROUP_CACHE.get(subrace_id)
+    if cached is not None:
+        return cached
     sid = (subrace_id or "").lower()
     if sid == "devil":
-        return "Devil"
-    if sid == "demon":
-        return "Demon"
-    spec = get_race_spec(subrace_id)
-    if spec.id == "dark_elf":
-        return "Dark_Elf"
-    if spec.race == "Elf":
-        return "Elf_HW"
-    if spec.race == "Dwarf":
-        return "Dwarf"
-    if spec.race == "Dragonborn":
-        return "Dragonborn_Metallic" if spec.alignment_group == "Metallic" else "Dragonborn_Chromatic"
-    if spec.race == "Halfling":
-        return "Halfling"
-    if spec.race == "Half-Elf":
-        return "Half_Elf"
-    if spec.race == "Half-Orc":
-        return "Half_Orc"
-    if spec.race == "Tiefling":
-        return "Tiefling"
-    return "Human"
+        res = "Devil"
+    elif sid == "demon":
+        res = "Demon"
+    else:
+        spec = get_race_spec(subrace_id)
+        if spec.id == "dark_elf":
+            res = "Dark_Elf"
+        elif spec.race == "Elf":
+            res = "Elf_HW"
+        elif spec.race == "Dwarf":
+            res = "Dwarf"
+        elif spec.race == "Dragonborn":
+            res = "Dragonborn_Metallic" if spec.alignment_group == "Metallic" else "Dragonborn_Chromatic"
+        elif spec.race == "Halfling":
+            res = "Halfling"
+        elif spec.race == "Half-Elf":
+            res = "Half_Elf"
+        elif spec.race == "Half-Orc":
+            res = "Half_Orc"
+        elif spec.race == "Tiefling":
+            res = "Tiefling"
+        else:
+            res = "Human"
+    _DIPLO_GROUP_CACHE[subrace_id] = res
+    return res
 
 IDEOLOGIES: tuple[str, ...] = (
     "Flamebound",
@@ -84,7 +94,12 @@ def rel_key(fa: int, fb: int) -> tuple[int, int]:
     return (fa, fb) if fa < fb else (fb, fa)
 
 
-def compute_initial_relation_score(world: World, fac_a: Faction, fac_b: Faction) -> float:
+def compute_initial_relation_score(
+    world: World,
+    fac_a: Faction,
+    fac_b: Faction,
+    towns_by_fid: dict[int, list[Settlement]] | None = None,
+) -> float:
     """Compute initial bilateral score from the 12x12 Base Matrix + Sub-race & Tiefling Redemption Offsets."""
     grp_a = get_diplomacy_group(fac_a.subrace_id)
     grp_b = get_diplomacy_group(fac_b.subrace_id)
@@ -104,8 +119,8 @@ def compute_initial_relation_score(world: World, fac_a: Faction, fac_b: Faction)
     ):
         score += 25.0
 
-    towns_a = world.faction_settlements(fac_a.id)
-    towns_b = world.faction_settlements(fac_b.id)
+    towns_a = towns_by_fid.get(fac_a.id, []) if towns_by_fid is not None else world.faction_settlements(fac_a.id)
+    towns_b = towns_by_fid.get(fac_b.id, []) if towns_by_fid is not None else world.faction_settlements(fac_b.id)
     avg_tech_a = sum(s.tech_level for s in towns_a) / len(towns_a) if towns_a else 1.0
     avg_tech_b = sum(s.tech_level for s in towns_b) / len(towns_b) if towns_b else 1.0
 
@@ -123,10 +138,10 @@ def compute_initial_relation_score(world: World, fac_a: Faction, fac_b: Faction)
 
     # 2. Wood Elf: -10 vs any faction expanding into FOREST settlements near them
     if fac_a.subrace_id == "wood_elf" and grp_b != "Elf_HW":
-        if any(s.biome == Biome.FOREST for s in towns_b) and _min_faction_distance(world, fac_a.id, fac_b.id) <= 28.0:
+        if any(s.biome == Biome.FOREST for s in towns_b) and _min_faction_distance(world, fac_a.id, fac_b.id, towns_by_fid) <= 28.0:
             score -= 10.0
     if fac_b.subrace_id == "wood_elf" and grp_a != "Elf_HW":
-        if any(s.biome == Biome.FOREST for s in towns_a) and _min_faction_distance(world, fac_a.id, fac_b.id) <= 28.0:
+        if any(s.biome == Biome.FOREST for s in towns_a) and _min_faction_distance(world, fac_a.id, fac_b.id, towns_by_fid) <= 28.0:
             score -= 10.0
 
     # 3. Mountain Dwarf: -15 vs all other races (isolationist), +10 extra vs fellow Dwarf
@@ -267,8 +282,12 @@ def sync_factions_and_tiers(world: World, emit: EmitFn) -> None:
                 )
 
 
-def _faction_power(world: World, faction: Faction) -> float:
-    towns = world.faction_settlements(faction.id)
+def _faction_power(
+    world: World,
+    faction: Faction,
+    towns_by_fid: dict[int, list[Settlement]] | None = None,
+) -> float:
+    towns = towns_by_fid.get(faction.id, []) if towns_by_fid is not None else world.faction_settlements(faction.id)
     if not towns:
         return 0.0
     pop = sum(s.population for s in towns)
@@ -277,18 +296,26 @@ def _faction_power(world: World, faction: Faction) -> float:
     return pop * (1.0 + 0.14 * avg_tech) * dragon_mult
 
 
-def _min_faction_distance(world: World, fa_id: int, fb_id: int) -> float:
-    ta = world.faction_settlements(fa_id)
-    tb = world.faction_settlements(fb_id)
+def _min_faction_distance(
+    world: World,
+    fa_id: int,
+    fb_id: int,
+    towns_by_fid: dict[int, list[Settlement]] | None = None,
+) -> float:
+    ta = towns_by_fid.get(fa_id, []) if towns_by_fid is not None else world.faction_settlements(fa_id)
+    tb = towns_by_fid.get(fb_id, []) if towns_by_fid is not None else world.faction_settlements(fb_id)
     if not ta or not tb:
         return 100.0
-    best = 140.0
+    best_sq = 19600.0
     for a in ta:
+        ax, ay = a.x, a.y
         for b in tb:
-            d = math.hypot(a.x - b.x, a.y - b.y)
-            if d < best:
-                best = d
-    return best
+            dx = ax - b.x
+            dy = ay - b.y
+            d2 = dx * dx + dy * dy
+            if d2 < best_sq:
+                best_sq = d2
+    return math.sqrt(best_sq)
 
 
 def _grudge_decay_rate(subrace_id: str) -> float:
@@ -348,11 +375,15 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
     if len(factions) < 2:
         return
 
-    powers = {f.id: _faction_power(world, f) for f in factions}
+    towns_by_fid: dict[int, list[Settlement]] = {}
+    for s in world.living_settlements():
+        towns_by_fid.setdefault(s.faction_id, []).append(s)
+
+    powers = {f.id: _faction_power(world, f, towns_by_fid) for f in factions}
     max_power = max(powers.values(), default=1.0)
     hegemon_id = max(powers, key=lambda fid: powers[fid])
     danger_factions = {
-        f.id for f in factions if any(s.is_danger_zone for s in world.faction_settlements(f.id))
+        f.id for f in factions if any(s.is_danger_zone for s in towns_by_fid.get(f.id, ()))
     }
 
     # Precompute Half-Elf mediation pairs: any (A, B) both ALLIED with the same Half-Elf faction
@@ -370,18 +401,68 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             for y in range(x + 1, len(allied_ids)):
                 mediated_pairs.setdefault(rel_key(allied_ids[x], allied_ids[y]), he_fac)
 
-    # Precompute biome sets per faction for border-sharing friction
-    faction_biomes: dict[int, set[Biome]] = {
-        f.id: {s.biome for s in world.faction_settlements(f.id)} for f in factions
-    }
+    # Precompute per-faction attributes once before the O(F^2) bilateral loop
+    faction_biomes: dict[int, set[Biome]] = {}
+    fac_specs: dict[int, object] = {}
+    fac_groups: dict[int, str] = {}
+    fac_avg_tech: dict[int, float] = {}
+    fac_grudge_rate: dict[int, float] = {}
+    fac_traits: dict[int, tuple[float, float, float]] = {}
+    fac_flags: dict[int, tuple[bool, bool, bool]] = {}  # (diplomacy_mastery, metallic_diplomacy, isolationist)
+    fac_centroids: dict[int, tuple[float, float] | None] = {}
+
+    for f in factions:
+        fid = f.id
+        ftowns = towns_by_fid.get(fid, ())
+        faction_biomes[fid] = {s.biome for s in ftowns}
+        fac_avg_tech[fid] = sum(s.tech_level for s in ftowns) / len(ftowns) if ftowns else 1.0
+        fac_centroids[fid] = (
+            (sum(s.x for s in ftowns) / len(ftowns), sum(s.y for s in ftowns) / len(ftowns))
+            if ftowns
+            else None
+        )
+        sp = get_race_spec(f.subrace_id)
+        fac_specs[fid] = sp
+        fac_groups[fid] = get_diplomacy_group(f.subrace_id)
+        fac_grudge_rate[fid] = _grudge_decay_rate(f.subrace_id)
+        fac_flags[fid] = (
+            sp.has_trait("diplomacy_mastery"),
+            sp.has_trait("metallic_diplomacy"),
+            sp.has_trait("isolationist"),
+        )
+        r = world.characters.get(f.ruler_id) if f.ruler_id else None
+        if r is not None:
+            rt = r.traits
+            fac_traits[fid] = (rt.get("ambition", 0.5), rt.get("empathy", 0.5), rt.get("cunning", 0.5))
+        else:
+            fac_traits[fid] = (0.5, 0.5, 0.5)
+
+    friction_dist = world.map_width * 0.36
+    friction_dist_shared = friction_dist * 1.25
+    cur_year = world.year
+    diplomacy_map = world.diplomacy
 
     for i in range(len(factions)):
         fa = factions[i]
-        ra = world.characters.get(fa.ruler_id) if fa.ruler_id else None
+        fa_id = fa.id
+        amb_a, emp_a, cun_a = fac_traits[fa_id]
+        biomes_a = faction_biomes[fa_id]
+        dm_a, md_a, iso_a = fac_flags[fa_id]
+        grp_a = fac_groups[fa_id]
+        base_row_a = BASE_DIPLOMACY_MATRIX.get(grp_a, {})
+        tech_a = fac_avg_tech[fa_id]
+        has_forest_a = Biome.FOREST in biomes_a
+        has_coastal_a = Biome.COASTAL in biomes_a
+        decay_a = fac_grudge_rate[fa_id]
+        sub_a = fa.subrace_id
+
         for j in range(i + 1, len(factions)):
             fb = factions[j]
-            rb = world.characters.get(fb.ruler_id) if fb.ruler_id else None
-            rel = get_or_create_relation(world, fa.id, fb.id)
+            fb_id = fb.id
+            key = (fa_id, fb_id) if fa_id < fb_id else (fb_id, fa_id)
+            rel = diplomacy_map.get(key)
+            if rel is None:
+                rel = get_or_create_relation(world, fa_id, fb_id)
 
             if fa.race == "Demon" or fb.race == "Demon":
                 rel.score = -50.0 if (fa.race == "Demon" and fb.race == "Demon") else -100.0
@@ -394,32 +475,39 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                 continue
 
             # 1. Truce expiration
-            if rel.status == DiplomacyStatus.TRUCE and world.year >= rel.truce_until_year:
+            if rel.status == DiplomacyStatus.TRUCE and cur_year >= rel.truce_until_year:
                 rel.status = DiplomacyStatus.NEUTRAL
 
             if rel.status == DiplomacyStatus.AT_WAR:
-                rel.score = clamp(rel.score - 2.0, -100.0, 100.0)
+                rel.score = max(-100.0, rel.score - 2.0)
                 continue
 
-            # 2. Compute annual relation drift
-            dist = _min_faction_distance(world, fa.id, fb.id)
-            amb_a = ra.trait("ambition") if ra else 0.5
-            amb_b = rb.trait("ambition") if rb else 0.5
-            avg_emp = 0.5 * ((ra.trait("empathy") if ra else 0.5) + (rb.trait("empathy") if rb else 0.5))
-            avg_cun = 0.5 * ((ra.trait("cunning") if ra else 0.5) + (rb.trait("cunning") if rb else 0.5))
-            max_amb = max(amb_a, amb_b)
+            # 2. Compute annual relation drift (fast centroid distance)
+            ca = fac_centroids[fa_id]
+            cb = fac_centroids[fb_id]
+            if ca is not None and cb is not None:
+                dx = ca[0] - cb[0]
+                dy = ca[1] - cb[1]
+                dist = math.sqrt(dx * dx + dy * dy)
+            else:
+                dist = 100.0
+            amb_b, emp_b, cun_b = fac_traits[fb_id]
+            avg_emp = 0.5 * (emp_a + emp_b)
+            avg_cun = 0.5 * (cun_a + cun_b)
+            max_amb = amb_a if amb_a >= amb_b else amb_b
+            biomes_b = faction_biomes[fb_id]
 
             drift = 0.0
             # Border Friction (-1 to -3 per year when sharing a biome border / close frontier, amplified by high ambition)
-            friction_dist = world.map_width * 0.36
-            shared_biome = bool(faction_biomes[fa.id] & faction_biomes[fb.id])
-            if dist < friction_dist or (shared_biome and dist < friction_dist * 1.25):
+            shared_biome = bool(biomes_a & biomes_b)
+            if dist < friction_dist or (shared_biome and dist < friction_dist_shared):
                 amb_factor = clamp(0.5 * (amb_a + amb_b), 0.2, 1.0)
                 friction_mag = 1.0 + 2.0 * amb_factor * (0.6 if shared_biome else 0.4)
                 drift -= clamp(friction_mag - avg_emp * 0.6, 0.8, 3.0)
 
             # Maritime COASTAL trade synergy
-            if Biome.COASTAL in faction_biomes[fa.id] and Biome.COASTAL in faction_biomes[fb.id]:
+            has_coastal_b = Biome.COASTAL in biomes_b
+            if has_coastal_a and has_coastal_b:
                 drift += 0.55
 
             # Ideology alignment / clash
@@ -429,32 +517,34 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                 drift -= 1.20
 
             # Shared global dragon threat solidarity
-            if fa.id in danger_factions and fb.id in danger_factions:
+            if fa_id in danger_factions and fb_id in danger_factions:
                 drift += 0.90
 
             # Balance-of-power solidarity against a dominant hegemon
-            if fa.id != hegemon_id and fb.id != hegemon_id and max_power > 2.2 * max(powers[fa.id], powers[fb.id], 1.0):
+            if fa_id != hegemon_id and fb_id != hegemon_id and max_power > 2.2 * max(powers[fa_id], powers[fb_id], 1.0):
                 drift += 1.05 * (0.5 + avg_cun)
 
             # Racial & ruler trait modifiers
-            sp_a = get_race_spec(fa.subrace_id)
-            sp_b = get_race_spec(fb.subrace_id)
-            if sp_a.has_trait("diplomacy_mastery") or sp_b.has_trait("diplomacy_mastery"):
+            dm_b, md_b, iso_b = fac_flags[fb_id]
+            has_dm = dm_a or dm_b
+            has_md = md_a or md_b
+            has_iso = iso_a or iso_b
+            if has_dm:
                 drift += 1.25
-            if sp_a.has_trait("metallic_diplomacy") or sp_b.has_trait("metallic_diplomacy"):
+            if has_md:
                 drift += 0.70
-            if sp_a.has_trait("isolationist") or sp_b.has_trait("isolationist"):
+            if has_iso:
                 drift -= 0.70
 
             drift += 1.35 * (avg_emp - 0.45) - 1.45 * (max_amb - 0.50)
 
             # 3. Grudge Decay (+2.0/yr for Human/Half-Orc; +0.2/yr for Elf/Dwarf)
-            mediator = mediated_pairs.get(rel_key(fa.id, fb.id))
+            mediator = mediated_pairs.get(key)
             if rel.grudge > 0.0:
-                decay_rate = min(_grudge_decay_rate(fa.subrace_id), _grudge_decay_rate(fb.subrace_id))
+                decay_rate = decay_a if decay_a <= fac_grudge_rate[fb_id] else fac_grudge_rate[fb_id]
                 if mediator is not None:
                     decay_rate *= 2.0
-                recovered = min(rel.grudge, decay_rate)
+                recovered = rel.grudge if rel.grudge <= decay_rate else decay_rate
                 rel.grudge = round(max(0.0, rel.grudge - recovered), 2)
                 drift += recovered
 
@@ -462,8 +552,8 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             if mediator is not None and (rel.score < 0.0 or rel.grudge > 0.0):
                 prev_s = rel.score
                 drift += 4.0
-                if prev_s < -5.0 and (world.year - rel.last_mediation_log_year >= 40):
-                    rel.last_mediation_log_year = world.year
+                if prev_s < -5.0 and (cur_year - rel.last_mediation_log_year >= 40):
+                    rel.last_mediation_log_year = cur_year
                     emit(
                         "DIPLOMATIC_MEDIATION",
                         6,
@@ -473,16 +563,49 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                         mediator.capital_settlement_id,
                     )
 
-            # Gentle mean reversion toward race baseline + deterministic noise
-            baseline = compute_initial_relation_score(world, fa, fb)
+            # Fast exact baseline lookup reusing precomputed traits & dist
+            grp_b = fac_groups[fb_id]
+            sub_b = fb.subrace_id
+            baseline = base_row_a.get(grp_b, 0.0)
+            if (grp_a == "Tiefling" and fa.stigma_cleared and grp_b != "Tiefling") or (
+                grp_b == "Tiefling" and fb.stigma_cleared and grp_a != "Tiefling"
+            ):
+                baseline += 25.0
+            if sub_a == "high_elf":
+                if grp_b in ("Human", "Half_Orc", "Dragonborn_Metallic", "Dragonborn_Chromatic"):
+                    baseline -= 15.0
+                if fac_avg_tech[fb_id] >= 4.0:
+                    baseline += 10.0
+            if sub_b == "high_elf":
+                if grp_a in ("Human", "Half_Orc", "Dragonborn_Metallic", "Dragonborn_Chromatic"):
+                    baseline -= 15.0
+                if tech_a >= 4.0:
+                    baseline += 10.0
+            if sub_a == "wood_elf" and grp_b != "Elf_HW" and (Biome.FOREST in biomes_b) and dist <= 28.0:
+                baseline -= 10.0
+            if sub_b == "wood_elf" and grp_a != "Elf_HW" and has_forest_a and dist <= 28.0:
+                baseline -= 10.0
+            if sub_a == "mountain_dwarf":
+                baseline += 10.0 if grp_b == "Dwarf" else -15.0
+            if sub_b == "mountain_dwarf":
+                baseline += 10.0 if grp_a == "Dwarf" else -15.0
+            if sub_a == "hill_dwarf" and grp_b in ("Human", "Halfling"):
+                baseline += 15.0
+            if sub_b == "hill_dwarf" and grp_a in ("Human", "Halfling"):
+                baseline += 15.0
+            if sub_a == "lightfoot_halfling" and has_coastal_b:
+                baseline += 10.0
+            if sub_b == "lightfoot_halfling" and has_coastal_a:
+                baseline += 10.0
+            baseline = clamp(baseline, -100.0, 100.0)
+
             drift += (baseline - rel.score) * 0.015 + rng.uniform(-1.2, 1.2)
             rel.score = round(clamp(rel.score + drift, -100.0, 100.0), 2)
 
             # 3. Alliance formation (empathy/cunning, shared threat, or Half-Elf/Metallic bonus)
             if rel.status == DiplomacyStatus.NEUTRAL and rel.score >= 36.0:
-                diplo_bonus = (0.14 if (sp_a.has_trait("diplomacy_mastery") or sp_b.has_trait("diplomacy_mastery")) else 0.0)
-                diplo_bonus += (0.08 if (sp_a.has_trait("metallic_diplomacy") or sp_b.has_trait("metallic_diplomacy")) else 0.0)
-                diplo_penalty = (0.12 if (sp_a.has_trait("isolationist") or sp_b.has_trait("isolationist")) else 0.0)
+                diplo_bonus = (0.14 if has_dm else 0.0) + (0.08 if has_md else 0.0)
+                diplo_penalty = 0.12 if has_iso else 0.0
                 ally_chance = clamp(
                     0.08 + 0.22 * avg_emp + 0.16 * avg_cun + (rel.score - 36.0) * 0.008 + diplo_bonus - diplo_penalty,
                     0.04,
@@ -491,7 +614,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                 if rng.random() < ally_chance:
                     rel.status = DiplomacyStatus.ALLIED
                     rel.score = min(100.0, rel.score + 12.0)
-                    _sync_settlement_ally_links(world, fa.id, fb.id, add=True)
+                    _sync_settlement_ally_links(world, fa_id, fb_id, add=True)
                     emit(
                         "ALLIANCE_FORMED",
                         6 if (fa.tier != FactionTier.CITY_STATE or fb.tier != FactionTier.CITY_STATE) else 5,
@@ -508,7 +631,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                     rel.status = DiplomacyStatus.NEUTRAL
                     rel.score = clamp(rel.score - (28.0 if betrayal else 15.0), -100.0, 100.0)
                     rel.grudge += 18.0 if betrayal else 8.0
-                    _sync_settlement_ally_links(world, fa.id, fb.id, add=False)
+                    _sync_settlement_ally_links(world, fa_id, fb_id, add=False)
                     reason = "ambitious betrayal" if betrayal else "estrangement and border friction"
                     emit(
                         "ALLIANCE_BROKEN",
