@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 
 from simworld.models import Biome, Character, Settlement, World
+from simworld.races import get_race_spec
 
 ACTIONS: tuple[str, ...] = (
     "FARM_STOCKPILE",
@@ -80,17 +81,20 @@ def choose_ruler_action(
     else:
         scores["FORTIFY_SHELTER"] = -1.0
 
-    # 4. EVACUATE_RELOCATE: only when in unshielded danger zone, migration imminent, weak walls, high caution
+    # 4. EVACUATE_RELOCATE: Lightfoot Halflings excel at quick relocation out of danger zones
+    spec = get_race_spec(settlement.subrace_id)
+    reloc_bonus = 0.45 if spec.has_trait("fast_relocation") else 0.0
     if (
         settlement.is_danger_zone
         and not shielded
-        and years_to_migration <= 6
-        and settlement.fortification < 0.38
+        and years_to_migration <= (10 if spec.has_trait("fast_relocation") else 6)
+        and settlement.fortification < (0.55 if spec.has_trait("fast_relocation") else 0.38)
         and safe_unsettled
-        and settlement.population < 450
+        and settlement.population < 550
     ):
         scores["EVACUATE_RELOCATE"] = (
             0.35
+            + reloc_bonus
             + 1.10 * caution
             - 0.70 * courage
             - 0.30 * ambition
@@ -103,8 +107,9 @@ def choose_ruler_action(
     if unsettled_regions and settlement.population >= 130 and food_ratio >= 1.15:
         crowd_ratio = settlement.population / max(region.carrying_capacity * (1.0 + 0.25 * settlement.tech_level), 100.0)
         slot_factor = 1.0 if active_count < max_active_settlements else 0.35
+        exp_race_mod = -0.32 if spec.has_trait("low_expansion") else (0.25 if spec.has_trait("rapid_reconstruction") else 0.0)
         scores["LAUNCH_EXPEDITION"] = (
-            (0.28 + 0.55 * curiosity + 0.42 * courage + 0.35 * ambition + 0.55 * min(crowd_ratio, 1.3))
+            (0.28 + 0.55 * curiosity + 0.42 * courage + 0.35 * ambition + 0.55 * min(crowd_ratio, 1.3) + exp_race_mod)
             * slot_factor
             - 0.28 * caution
         )

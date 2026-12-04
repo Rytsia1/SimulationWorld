@@ -59,7 +59,7 @@ class SimulationTests(unittest.TestCase):
             jsonl_lines = saved_jsonl.read_text(encoding="utf-8").strip().splitlines()
             self.assertEqual(len(jsonl_lines), len(res.events))
             first_obj = json.loads(jsonl_lines[0])
-            self.assertEqual(first_obj["event_type"], "LANDING_FOUNDED")
+            self.assertEqual(first_obj["event_type"], "HUMAN_ARRIVAL")
 
             chronicle = format_chronicle(saved_db, min_impact=7)
             self.assertIn("CHRONICLE OF THE DRAGON CONTINENT", chronicle)
@@ -126,6 +126,24 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(recovered)
         self.assertNotIn("gunpowder", world.lost_techs)
         self.assertIn("TECH_REDISCOVERED", [t for t, _, _ in emitted])
+
+    def test_no_emergent_races_at_year_zero_and_lifespan_contrast(self) -> None:
+        from simworld.races import RACE_CATALOG
+
+        engine = SimulationEngine(SimulationConfig(seed=42, years=1500))
+        # Year 0 invariant: all 5 base races present, strictly zero Half-Elf or Half-Orc
+        year0_races = {s.race for s in engine.world.settlements.values()}
+        self.assertEqual(year0_races, {"Human", "Elf", "Dwarf", "Dragonborn", "Halfling"})
+        self.assertNotIn("Half-Elf", year0_races)
+        self.assertNotIn("Half-Orc", year0_races)
+        self.assertGreaterEqual(len(RACE_CATALOG), 18)
+
+        res = engine.run()
+        elf_ages = [c.age for c in res.world.characters.values() if c.race == "Elf" and not c.alive and c.death_cause == "old age"]
+        human_ages = [c.age for c in res.world.characters.values() if c.race == "Human" and not c.alive and c.death_cause == "old age"]
+        self.assertTrue(elf_ages and human_ages)
+        self.assertGreater(max(elf_ages), max(human_ages) * 4)
+        self.assertGreater(len(res.world.emerged_races), 0)
 
 
 if __name__ == "__main__":

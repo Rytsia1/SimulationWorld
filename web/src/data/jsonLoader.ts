@@ -59,6 +59,8 @@ interface RawJsonBundle {
       status?: string;
       hasArchive?: boolean;
       knownTechsCount?: number;
+      race?: string;
+      subrace?: string;
     }>;
   }>;
   events?: Array<{
@@ -241,6 +243,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       faction: s.faction,
       hasArchive: s.hasArchive,
       knownTechsCount: s.knownTechsCount,
+      race: s.race,
+      subrace: s.subrace,
     })),
   }));
 

@@ -6,7 +6,8 @@ import random
 from dataclasses import dataclass
 from typing import Callable
 
-from simworld.models import Character, DiplomacyStatus, Region, Settlement, World
+from simworld.models import Biome, Character, DiplomacyStatus, Region, Settlement, World
+from simworld.races import get_race_spec
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,8 +48,13 @@ def compute_tech_level(known_techs: set[str], relics: int = 0) -> float:
 
 
 def recompute_settlement_derived_stats(s: Settlement) -> None:
-    """Sync settlement tech_level and defense_level from known_techs + fortification."""
-    s.tech_level = compute_tech_level(s.known_techs, s.relics)
+    """Sync settlement tech_level and defense_level from known_techs + fortification + race traits."""
+    spec = get_race_spec(s.subrace_id)
+    base_tech = compute_tech_level(s.known_techs, s.relics)
+    if spec.has_trait("archive_mastery") and s.has_archive:
+        base_tech = round(min(10.0, base_tech + 0.35), 3)
+    s.tech_level = base_tech
+
     tech_def = 0.0
     if "stone_vaults" in s.known_techs:
         tech_def += 1.8
@@ -56,7 +62,12 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
         tech_def += 1.0
     if "runic_metallurgy" in s.known_techs:
         tech_def += 2.2
-    s.defense_level = round(min(10.0, 1.0 + s.fortification * 4.5 + tech_def), 2)
+    race_def = 0.0
+    if spec.has_trait("fortress_mastery"):
+        race_def += 2.2
+    if spec.has_trait("forest_defense") and s.biome == Biome.ANCIENT_FOREST:
+        race_def += 2.5
+    s.defense_level = round(min(10.0, 1.0 + s.fortification * 4.5 + tech_def + race_def), 2)
 
 
 def research_settlement_knowledge(
@@ -120,10 +131,28 @@ def research_settlement_knowledge(
     if not eligible:
         return
 
-    # Slight preference for lower-tier or lost techs when qualified
-    chosen_id = rng.choice(eligible)
+    # Slight preference for lower-tier or lost techs when qualified; apply racial research bonuses
+    race_spec = get_race_spec(s.subrace_id)
+    if race_spec.has_trait("fast_ironworking") and "ironworking" in eligible and rng.random() < 0.55:
+        chosen_id = "ironworking"
+    else:
+        chosen_id = rng.choice(eligible)
     spec = TECH_CATALOG[chosen_id]
-    base_prob = (0.022 / max(1.0, spec.tier * 0.72)) * (0.65 + scholar_skill) * archive_mult * (0.65 + 0.25 * region.relic_richness)
+    race_research_mult = 1.0
+    if race_spec.has_trait("fast_research"):
+        race_research_mult += 0.25
+    if race_spec.has_trait("archive_mastery"):
+        race_research_mult += 0.25
+    if race_spec.has_trait("fast_ironworking") and chosen_id == "ironworking":
+        race_research_mult += 0.85
+
+    base_prob = (
+        (0.022 / max(1.0, spec.tier * 0.72))
+        * (0.65 + scholar_skill)
+        * archive_mult
+        * (0.65 + 0.25 * region.relic_richness)
+        * race_research_mult
+    )
 
     if rng.random() < min(0.28, base_prob):
         s.known_techs.add(chosen_id)
@@ -258,9 +287,14 @@ def burn_archive_and_check_loss(
     if not s.has_archive and not s.known_techs:
         return []
 
-    # Printing press & archival ink lower total burn risk slightly, but severe sacks/dragonfire still destroy archives
-    resilience = (0.14 if "printing_press" in s.known_techs else 0.0) + (0.08 if "archival_ink" in s.known_techs else 0.0)
-    burn_chance = max(0.18, min(0.92, severity - resilience))
+    # Printing press, archival ink & Dwarven archive_protection strongly resist archive burning
+    race_spec = get_race_spec(s.subrace_id)
+    resilience = (
+        (0.14 if "printing_press" in s.known_techs else 0.0)
+        + (0.08 if "archival_ink" in s.known_techs else 0.0)
+        + (0.42 if race_spec.has_trait("archive_protection") else 0.0)
+    )
+    burn_chance = max(0.08, min(0.92, severity - resilience))
     if rng.random() > burn_chance:
         return []
 

@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS settlements (
     biome TEXT NOT NULL,
     region_id INTEGER NOT NULL,
     faction_id INTEGER NOT NULL DEFAULT 1,
+    race TEXT NOT NULL DEFAULT 'Human',
+    subrace_id TEXT NOT NULL DEFAULT 'human',
     founded_year INTEGER NOT NULL,
     destroyed_year INTEGER,
     alive INTEGER NOT NULL,
@@ -61,6 +63,8 @@ CREATE TABLE IF NOT EXISTS factions (
     capital_settlement_id INTEGER NOT NULL,
     ruler_id INTEGER,
     ideology TEXT NOT NULL,
+    race TEXT NOT NULL DEFAULT 'Human',
+    subrace_id TEXT NOT NULL DEFAULT 'human',
     founded_year INTEGER NOT NULL,
     collapsed_year INTEGER,
     alive INTEGER NOT NULL
@@ -95,6 +99,8 @@ CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     house TEXT NOT NULL,
+    race TEXT NOT NULL DEFAULT 'Human',
+    subrace_id TEXT NOT NULL DEFAULT 'human',
     age INTEGER NOT NULL,
     parent_id INTEGER,
     alive INTEGER NOT NULL,
@@ -145,6 +151,8 @@ CREATE TABLE IF NOT EXISTS settlement_snapshots (
     faction_name TEXT NOT NULL DEFAULT '',
     has_archive INTEGER NOT NULL DEFAULT 0,
     known_techs_count INTEGER NOT NULL DEFAULT 0,
+    race TEXT NOT NULL DEFAULT 'Human',
+    subrace_id TEXT NOT NULL DEFAULT 'human',
     PRIMARY KEY (year, settlement_id)
 );
 
@@ -216,10 +224,10 @@ def save_simulation(
                 """
                 INSERT INTO settlements (
                     id, name, population, food, x, y, tech_level, ruler_id,
-                    is_danger_zone, biome, region_id, faction_id, founded_year, destroyed_year,
-                    alive, fortification, defense_level, has_archive, archive_level,
-                    known_techs_json, relics
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    is_danger_zone, biome, region_id, faction_id, race, subrace_id,
+                    founded_year, destroyed_year, alive, fortification, defense_level,
+                    has_archive, archive_level, known_techs_json, relics
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -235,6 +243,8 @@ def save_simulation(
                         s.biome.value,
                         s.region_id,
                         s.faction_id,
+                        s.race,
+                        s.subrace_id,
                         s.founded_year,
                         s.destroyed_year,
                         int(s.alive),
@@ -253,8 +263,8 @@ def save_simulation(
                 """
                 INSERT INTO factions (
                     id, name, tier, ruling_house, capital_settlement_id, ruler_id,
-                    ideology, founded_year, collapsed_year, alive
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ideology, race, subrace_id, founded_year, collapsed_year, alive
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -265,6 +275,8 @@ def save_simulation(
                         f.capital_settlement_id,
                         f.ruler_id,
                         f.ideology,
+                        f.race,
+                        f.subrace_id,
                         f.founded_year,
                         f.collapsed_year,
                         int(f.alive),
@@ -322,16 +334,18 @@ def save_simulation(
             conn.executemany(
                 """
                 INSERT INTO characters (
-                    id, name, house, age, parent_id, alive, birth_year,
+                    id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
                     is_dragon_tamer, traits_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
                         c.id,
                         c.name,
                         c.house,
+                        c.race,
+                        c.subrace_id,
                         c.age,
                         c.parent_id,
                         int(c.alive),
@@ -393,8 +407,8 @@ def save_simulation(
                 INSERT INTO settlement_snapshots (
                     year, settlement_id, name, x, y, population, house, ruler_name,
                     tech_level, biome, is_danger_zone, dragon_shielded, status,
-                    faction_name, has_archive, known_techs_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    faction_name, has_archive, known_techs_count, race, subrace_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -414,6 +428,8 @@ def save_simulation(
                         ss.faction_name,
                         int(ss.has_archive),
                         ss.known_techs_count,
+                        ss.race,
+                        ss.subrace_id,
                     )
                     for ss in result.settlement_snapshots
                 ],
@@ -553,6 +569,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "faction": ss.faction_name,
                 "hasArchive": ss.has_archive,
                 "knownTechsCount": ss.known_techs_count,
+                "race": ss.race,
+                "subrace": ss.subrace_id,
             }
         )
 

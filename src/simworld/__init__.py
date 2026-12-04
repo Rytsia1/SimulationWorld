@@ -2,6 +2,7 @@
 
 from simworld.engine import SimulationConfig, SimulationEngine, SimulationResult
 from simworld.knowledge import TECH_CATALOG
+from simworld.races import RACE_CATALOG, RaceSpec, get_race_spec
 from simworld.models import (
     Biome,
     Character,

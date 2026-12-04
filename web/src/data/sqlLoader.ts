@@ -93,11 +93,13 @@ export async function loadSqliteDatabase(
         queryObjects(db, 'PRAGMA table_info(settlement_snapshots)').map((r) => String(r.name)),
       );
       const hasGrandCols = ssCols.has('faction_name') && ssCols.has('has_archive');
+      const hasRaceCols = ssCols.has('race') && ssCols.has('subrace_id');
       const sRows = queryObjects(
         db,
         `SELECT year, settlement_id, name, x, y, population, house, ruler_name,
                 tech_level, biome, is_danger_zone, dragon_shielded, status
                 ${hasGrandCols ? ', faction_name, has_archive, known_techs_count' : ''}
+                ${hasRaceCols ? ', race, subrace_id' : ''}
          FROM settlement_snapshots
          ORDER BY year ASC, settlement_id ASC`,
       );
@@ -124,6 +126,8 @@ export async function loadSqliteDatabase(
           faction: hasGrandCols ? String(r.faction_name ?? '') : undefined,
           hasArchive: hasGrandCols ? Number(r.has_archive ?? 0) === 1 : undefined,
           knownTechsCount: hasGrandCols ? Number(r.known_techs_count ?? 0) : undefined,
+          race: hasRaceCols ? String(r.race ?? 'Human') : undefined,
+          subrace: hasRaceCols ? String(r.subrace_id ?? 'human') : undefined,
         });
       }
     }

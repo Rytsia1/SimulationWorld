@@ -16,7 +16,8 @@ from simworld.models import (
     War,
     World,
 )
-from simworld.worldgen import clamp, generate_person_name, inherit_traits
+from simworld.races import get_race_spec
+from simworld.worldgen import clamp, spawn_character
 
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
 KillCharFn = Callable[[Character, str], None]
@@ -56,6 +57,8 @@ def _side_military_strength(
         if "alchemical_fire" in s.known_techs:
             tech_mult += 0.15
         if "runic_metallurgy" in s.known_techs:
+            tech_mult += 0.25
+        if get_race_spec(s.subrace_id).has_trait("military_ferocity"):
             tech_mult += 0.25
         dragon_mult = 1.75 if world.settlement_is_dragon_shielded(s) else 1.0
         total_strength += troops * tech_mult * dragon_mult
@@ -169,6 +172,14 @@ def step_war_declarations(world: World, rng: random.Random, emit: EmitFn) -> Non
                 power_adv *= 1.65
 
             hostility = (-rel.score - 40.0) / 60.0
+            atk_spec = get_race_spec(atk.subrace_id)
+            race_war_mod = 0.0
+            if atk_spec.has_trait("peaceful_nature"):
+                race_war_mod -= 0.55
+            if atk_spec.has_trait("chromatic_expansion"):
+                race_war_mod += 0.22
+            if atk_spec.has_trait("military_ferocity"):
+                race_war_mod += 0.25
             utility = (
                 0.75 * ruler.trait("ambition")
                 + 0.35 * ruler.trait("courage")
@@ -176,6 +187,7 @@ def step_war_declarations(world: World, rng: random.Random, emit: EmitFn) -> Non
                 - 0.45 * ruler.trait("caution")
                 + 0.45 * clamp(power_adv - 0.85, -0.5, 1.4)
                 + 0.45 * hostility
+                + race_war_mod
             )
             if utility > best_utility:
                 best_utility = utility
@@ -292,10 +304,17 @@ def step_war_resolution(
         win_courage = win_cmd.trait("courage") if (win_cmd and win_cmd.alive) else 0.5
         win_cunning = win_cmd.trait("cunning") if (win_cmd and win_cmd.alive) else 0.5
 
-        # Siege power vs. city defense_level (cunning enables ambush/gate betrayal bypassing walls!)
+        # Siege power vs. city defense_level (cunning & Dark Elf siege_sabotage bypass walls!)
         has_siege_tech = any("siege_engineering" in s.known_techs for s in win_towns)
         has_gunpowder = any("gunpowder" in s.known_techs for s in win_towns)
-        gate_betrayal = win_cunning >= 0.68 and rng.random() < (0.20 + 0.25 * (win_cunning - 0.5))
+        has_sabotage = get_race_spec(winner_faction.subrace_id).has_trait("siege_sabotage")
+        sabotage_bonus = 0.25 if has_sabotage else 0.0
+        gate_betrayal = (win_cunning >= 0.64 or has_sabotage) and rng.random() < (
+            0.18 + 0.24 * max(0.0, win_cunning - 0.45) + sabotage_bonus
+        )
+
+        # Increment border conflict heat (feeds Half-Orc emergence!)
+        target_city.conflict_heat += 1
 
         effective_defense = target_city.defense_level * (0.50 if gate_betrayal else 1.0)
         siege_attack_power = (
@@ -382,23 +401,23 @@ def step_war_resolution(
                 if old_ruler and old_ruler.alive and rng.random() < 0.65:
                     kill_char_fn(old_ruler, f"executed during the sack of {target_city.name}")
 
+                target_city.conflict_heat += 2
                 target_city.faction_id = winner_faction.id
                 if win_cmd and rng.random() < 0.72:
-                    gov_age = rng.randint(22, 36)
-                    gov = Character(
-                        id=world.allocate_character_id(),
-                        name=generate_person_name(rng),
+                    gov_spec = get_race_spec(winner_faction.subrace_id)
+                    gov_age = max(20, int(gov_spec.lifespan_min * rng.uniform(0.26, 0.40)))
+                    gov = spawn_character(
+                        world,
                         house=winner_faction.ruling_house,
+                        subrace_id=winner_faction.subrace_id,
                         age=gov_age,
                         parent_id=win_cmd.id,
-                        alive=True,
-                        traits=inherit_traits(win_cmd.traits, rng),
-                        birth_year=world.year - gov_age,
                         settlement_id=target_city.id,
                         role="RULER",
+                        rng=rng,
+                        parent_traits=win_cmd.traits,
                     )
                     win_cmd.children_count += 1
-                    world.characters[gov.id] = gov
                     register_char_fn(gov)
                     target_city.ruler_id = gov.id
 

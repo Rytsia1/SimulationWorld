@@ -51,6 +51,8 @@ export interface SettlementFrame {
   faction?: string;
   hasArchive?: boolean;
   knownTechsCount?: number;
+  race?: string;
+  subrace?: string;
 }
 
 export interface SnapshotFrame {
@@ -119,7 +121,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'DRAGONBOND_LOST' ||
     upper === 'ARCHIVE_BURNED' ||
     upper === 'TECH_LOST' ||
-    upper === 'FACTION_COLLAPSED'
+    upper === 'FACTION_COLLAPSED' ||
+    upper.includes('PLAGUE')
   ) {
     return 'CATASTROPHE';
   }
@@ -138,8 +141,11 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('BREAKTHROUGH') ||
     upper.includes('RELIC') ||
     upper.includes('FOUNDED') ||
+    upper === 'HUMAN_ARRIVAL' ||
     upper === 'TECH_REDISCOVERED' ||
-    upper === 'ARCHIVE_BUILT'
+    upper === 'ARCHIVE_BUILT' ||
+    upper === 'EMERGENT_RACE_BORN' ||
+    upper === 'HYBRID_SETTLEMENT_FOUNDED'
   ) {
     return 'DISCOVERY';
   }

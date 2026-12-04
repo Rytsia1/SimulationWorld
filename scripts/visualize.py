@@ -21,6 +21,9 @@ BIOME_COLORS: dict[str, str] = {
     "Safe Coast": "#38bdf8",
     "Ancient Forest": "#22c55e",
     "Mystic Highlands": "#a78bfa",
+    "Frozen Tundra": "#e2e8f0",
+    "Mire Swamp": "#65a30d",
+    "Underdark Caverns": "#6366f1",
     "Sunken Ruins": "#f59e0b",
     "Dragon Peaks": "#ef4444",
 }

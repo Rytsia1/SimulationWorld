@@ -674,6 +674,7 @@ export function WorldMapCanvas({
               House <strong style={{ color: 'var(--text-primary)' }}>{hoverInfo.settlement.house}</strong> ({hoverInfo.settlement.ruler})
             </div>
             <div>
+              {hoverInfo.settlement.race ? `${hoverInfo.settlement.race} · ` : ''}
               {hoverInfo.settlement.biome}
               {hoverInfo.settlement.shielded ? ' · Dragonbond Shield' : hoverInfo.settlement.danger ? ' · Danger Zone' : ''}
             </div>

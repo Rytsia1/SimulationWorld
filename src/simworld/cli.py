@@ -106,6 +106,10 @@ def main(argv: list[str] | None = None) -> int:
             f"Wars: {st['wars_fought']} | Archives Burned: {st.get('archives_burned', 0)} | "
             f"Tech Lost/Rediscovered: {st.get('techs_lost', 0)}/{st.get('techs_rediscovered', 0)}"
         )
+        print(
+            f"  Emergent Races: {st.get('emerged_races', 'none')} "
+            f"(Events: {st.get('emergent_events', 0)})"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:

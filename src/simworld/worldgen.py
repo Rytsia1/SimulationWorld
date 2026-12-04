@@ -1,4 +1,4 @@
-"""Deterministic fantasy continent, name, and dynasty generator."""
+"""Deterministic 8-biome fantasy continent, multi-race Year 0 setup, and character spawner."""
 
 from __future__ import annotations
 
@@ -15,6 +15,12 @@ from simworld.models import (
     Settlement,
     TRAIT_NAMES,
     World,
+)
+from simworld.races import (
+    CHROMATIC_DRAGONBORN_IDS,
+    METALLIC_DRAGONBORN_IDS,
+    apply_race_trait_biases,
+    get_race_spec,
 )
 
 GIVEN_NAMES: tuple[str, ...] = (
@@ -42,6 +48,9 @@ BIOME_PREFIXES: dict[Biome, tuple[str, ...]] = {
     Biome.SAFE_COAST: ("Drift", "Salt", "Tide", "Harbor", "Gull", "Shell", "Cove", "Breaker"),
     Biome.ANCIENT_FOREST: ("Elder", "Moss", "Verdant", "Whisper", "Sylvan", "Briar", "Oaken", "Fern"),
     Biome.MYSTIC_HIGHLANDS: ("Mist", "Aether", "Star", "Cloud", "Rune", "Silver", "Sky", "Glimmer"),
+    Biome.FROZEN_TUNDRA: ("Frost", "Glacier", "Rime", "Winter", "Bleak", "Ice", "Tundra", "Snow"),
+    Biome.MIRE_SWAMP: ("Mire", "Fen", "Bog", "Murk", "Silt", "Reed", "Venom", "Marsh"),
+    Biome.UNDERDARK_CAVERNS: ("Deep", "Umbra", "Onyx", "Gloom", "Cavern", "Dusk", "Basalt", "Delve"),
     Biome.SUNKEN_RUINS: ("Sunken", "Lost", "Obsidian", "Hollow", "Relic", "Crumbling", "Mire", "Forgotten"),
     Biome.DRAGON_PEAKS: ("Cinder", "Scorch", "Wyrm", "Ash", "Brimstone", "Scald", "Pyre", "Obsidian"),
 }
@@ -50,17 +59,23 @@ BIOME_SUFFIXES: dict[Biome, tuple[str, ...]] = {
     Biome.SAFE_COAST: ("landing", "haven", "port", "reach", "bay", "shore"),
     Biome.ANCIENT_FOREST: ("glade", "hold", "wood", "hollow", "grove", "bough"),
     Biome.MYSTIC_HIGHLANDS: ("crag", "spire", "ridge", "tor", "heights", "watch"),
+    Biome.FROZEN_TUNDRA: ("frost", "drift", "reach", "steppe", "barrens", "watch"),
+    Biome.MIRE_SWAMP: ("fen", "mire", "marsh", "bog", "sink", "hollow"),
+    Biome.UNDERDARK_CAVERNS: ("delve", "vault", "abyss", "hall", "depths", "chasm"),
     Biome.SUNKEN_RUINS: ("vault", "sanctum", "citadel", "crypt", "ruin", "arch"),
     Biome.DRAGON_PEAKS: ("peak", "caldera", "roost", "ridge", "maw", "crucible"),
 }
 
 BIOME_PROFILES: dict[Biome, tuple[float, float, int]] = {
     # (fertility, relic_richness, base_carrying_capacity)
-    Biome.SAFE_COAST: (1.08, 0.65, 1800),
-    Biome.ANCIENT_FOREST: (1.30, 0.95, 2600),
-    Biome.MYSTIC_HIGHLANDS: (1.00, 1.45, 2000),
-    Biome.SUNKEN_RUINS: (0.92, 1.95, 2200),
-    Biome.DRAGON_PEAKS: (0.78, 2.30, 1700),
+    Biome.SAFE_COAST: (1.12, 0.65, 2000),
+    Biome.ANCIENT_FOREST: (1.30, 0.95, 2500),
+    Biome.MYSTIC_HIGHLANDS: (1.02, 1.50, 2100),
+    Biome.FROZEN_TUNDRA: (0.84, 1.15, 1650),
+    Biome.MIRE_SWAMP: (0.96, 1.20, 1750),
+    Biome.UNDERDARK_CAVERNS: (0.86, 1.65, 1950),
+    Biome.SUNKEN_RUINS: (0.92, 1.95, 2100),
+    Biome.DRAGON_PEAKS: (0.80, 2.30, 1750),
 }
 
 
@@ -90,15 +105,67 @@ def generate_region_name(biome: Biome, rng: random.Random, existing: set[str]) -
     return f"{rng.choice(prefixes)}{rng.choice(suffixes)} {len(existing) + 1}"
 
 
-def random_traits(rng: random.Random) -> dict[str, float]:
-    return {t: round(clamp(rng.gauss(0.5, 0.22), 0.05, 0.98), 3) for t in TRAIT_NAMES}
+def random_traits(rng: random.Random, subrace_id: str = "human") -> dict[str, float]:
+    raw = {t: clamp(rng.gauss(0.5, 0.20), 0.05, 0.98) for t in TRAIT_NAMES}
+    return apply_race_trait_biases(raw, subrace_id)
 
 
-def inherit_traits(parent_traits: dict[str, float], rng: random.Random) -> dict[str, float]:
-    return {
-        t: round(clamp(parent_traits.get(t, 0.5) + rng.gauss(0.0, 0.14), 0.05, 0.98), 3)
-        for t in TRAIT_NAMES
-    }
+def inherit_traits(
+    parent_traits: dict[str, float],
+    rng: random.Random,
+    subrace_id: str = "human",
+) -> dict[str, float]:
+    spec = get_race_spec(subrace_id)
+    out: dict[str, float] = {}
+    for t in TRAIT_NAMES:
+        # Gentle regression toward race bias + heritable parent variance
+        bias_pull = spec.trait_biases.get(t, 0.0) * 0.22
+        val = parent_traits.get(t, 0.5) + bias_pull + rng.gauss(0.0, 0.13)
+        out[t] = round(clamp(val, 0.05, 0.98), 3)
+    return out
+
+
+def spawn_character(
+    world: World,
+    house: str,
+    subrace_id: str,
+    age: int,
+    parent_id: int | None,
+    settlement_id: int | None,
+    role: str,
+    rng: random.Random,
+    parent_traits: dict[str, float] | None = None,
+    existing_houses: set[str] | None = None,
+) -> Character:
+    """Create a race-aware Character applying race trait_biases and registering its House."""
+    spec = get_race_spec(subrace_id)
+    if not house:
+        known = existing_houses if existing_houses is not None else set(world.house_founding_years.keys())
+        house = generate_house_name(rng, known)
+        known.add(house)
+    world.house_founding_years.setdefault(house, max(1, world.year))
+
+    traits = (
+        inherit_traits(parent_traits, rng, subrace_id)
+        if parent_traits is not None
+        else random_traits(rng, subrace_id)
+    )
+    char = Character(
+        id=world.allocate_character_id(),
+        name=generate_person_name(rng),
+        house=house,
+        age=age,
+        parent_id=parent_id,
+        alive=True,
+        traits=traits,
+        birth_year=max(1, world.year) - age,
+        race=spec.race,
+        subrace_id=spec.id,
+        settlement_id=settlement_id,
+        role=role,
+    )
+    world.characters[char.id] = char
+    return char
 
 
 def _place_point(
@@ -125,10 +192,15 @@ def _place_point(
 
 
 def create_initial_world(seed: int, rng: random.Random) -> World:
-    """Create the Year 0 fantasy continent with 100 shipwreck survivors on the western coast."""
-    danger_corridor_x = 52.0
+    """
+    Create the Year 0 8-biome fantasy continent:
+    100 Outsider Humans cast into the western shore of a world already inhabited by native
+    Elves (High, Wood, Dark), Dwarves (Hill/Mountain), Dragonborn (Chromatic & Metallic),
+    and Halflings (Lightfoot/Stout). Strictly ZERO Half-Elves or Half-Orcs exist at Year 0.
+    """
+    danger_corridor_x = 54.0
     world = World(
-        year=0,
+        year=1,
         seed=seed,
         danger_corridor_x=danger_corridor_x,
         global_threats=[
@@ -138,6 +210,13 @@ def create_initial_world(seed: int, rng: random.Random) -> World:
                 next_trigger_year=60,
                 severity=1.0,
                 description="Every 60 years, migrating wyrms sweep across the eastern Ash Corridor, burning unprotected settlements.",
+            ),
+            GlobalThreat(
+                name="Continental Plague",
+                interval_years=135,
+                next_trigger_year=135,
+                severity=0.70,
+                description="Every 135 years, pestilence strikes dense urban centers, heavily resisted by Stout Halflings and Hill Dwarves.",
             ),
             GlobalThreat(
                 name="Ash Winter Blight",
@@ -152,11 +231,11 @@ def create_initial_world(seed: int, rng: random.Random) -> World:
     placed: list[tuple[float, float]] = []
     used_names: set[str] = set()
 
-    # 1. Starting Coastal Landing Camp
+    # 1. Human Outsider Arrival Site (Western Shore)
     start_x = round(rng.uniform(10.0, 16.0), 1)
-    start_y = round(rng.uniform(42.0, 58.0), 1)
+    start_y = round(rng.uniform(42.0, 56.0), 1)
     placed.append((start_x, start_y))
-    start_region_name = "Wreckfall Haven"
+    start_region_name = "Riftfall Haven"
     used_names.add(start_region_name)
 
     fert, relics, cap = BIOME_PROFILES[Biome.SAFE_COAST]
@@ -175,19 +254,22 @@ def create_initial_world(seed: int, rng: random.Random) -> World:
     )
     world.regions[start_region.id] = start_region
 
-    # 2. Populate remaining 23 fantasy regions across 5 biomes (West -> East gradient)
+    # 2. Populate remaining 27 regions across all 8 fantasy biomes
     biome_layout: list[tuple[Biome, int, tuple[float, float], tuple[float, float]]] = [
-        (Biome.SAFE_COAST, 3, (8.0, 24.0), (10.0, 90.0)),
-        (Biome.ANCIENT_FOREST, 5, (24.0, 48.0), (10.0, 90.0)),
-        (Biome.MYSTIC_HIGHLANDS, 5, (32.0, 56.0), (8.0, 92.0)),
-        (Biome.SUNKEN_RUINS, 5, (53.0, 76.0), (10.0, 90.0)),
-        (Biome.DRAGON_PEAKS, 5, (74.0, 94.0), (10.0, 90.0)),
+        (Biome.SAFE_COAST, 3, (8.0, 23.0), (10.0, 90.0)),
+        (Biome.ANCIENT_FOREST, 4, (22.0, 44.0), (20.0, 82.0)),
+        (Biome.FROZEN_TUNDRA, 3, (22.0, 68.0), (6.0, 20.0)),
+        (Biome.MIRE_SWAMP, 3, (22.0, 66.0), (78.0, 94.0)),
+        (Biome.MYSTIC_HIGHLANDS, 4, (32.0, 52.0), (22.0, 78.0)),
+        (Biome.UNDERDARK_CAVERNS, 3, (46.0, 74.0), (20.0, 80.0)),
+        (Biome.SUNKEN_RUINS, 3, (56.0, 78.0), (22.0, 78.0)),
+        (Biome.DRAGON_PEAKS, 4, (76.0, 94.0), (14.0, 88.0)),
     ]
 
     for biome, count, x_range, y_range in biome_layout:
         b_fert, b_relics, b_cap = BIOME_PROFILES[biome]
         for _ in range(count):
-            rx, ry = _place_point(x_range, y_range, placed, min_dist=11.0, rng=rng)
+            rx, ry = _place_point(x_range, y_range, placed, min_dist=9.5, rng=rng)
             placed.append((rx, ry))
             rname = generate_region_name(biome, rng, used_names)
             used_names.add(rname)
@@ -199,85 +281,124 @@ def create_initial_world(seed: int, rng: random.Random) -> World:
                 x=rx,
                 y=ry,
                 is_danger_zone=is_danger,
-                fertility=round(b_fert * rng.uniform(0.9, 1.12), 2),
-                relic_richness=round(b_relics * rng.uniform(0.9, 1.15), 2),
+                fertility=round(b_fert * rng.uniform(0.90, 1.12), 2),
+                relic_richness=round(b_relics * rng.uniform(0.90, 1.15), 2),
                 carrying_capacity=int(b_cap * rng.uniform(0.88, 1.15)),
                 discovered=False,
                 settled_by=None,
             )
             world.regions[region.id] = region
 
-    # 3. Create Founding Settlement (100 Shipwreck Survivors) & Founding Dynasty
+    # 3. Seed Starting Multi-Race Settlements (5 Base Races; NO Half-Elf / Half-Orc at Year 0!)
     existing_houses: set[str] = set()
-    founding_house = generate_house_name(rng, existing_houses)
-    existing_houses.add(founding_house)
-    world.house_founding_years[founding_house] = 1
 
-    settlement_id = world.allocate_settlement_id()
-    founder = Character(
-        id=world.allocate_character_id(),
-        name=generate_person_name(rng),
-        house=founding_house,
-        age=rng.randint(24, 34),
-        parent_id=None,
-        alive=True,
-        traits=random_traits(rng),
-        birth_year=1 - 28,
-        settlement_id=settlement_id,
-        role="FOUNDER",
-        children_count=1,
-    )
-    founder.birth_year = 1 - founder.age
-    world.characters[founder.id] = founder
+    def seed_enclave(region: Region, subrace_id: str, pop: int, start_archive: bool = False) -> Settlement:
+        spec = get_race_spec(subrace_id)
+        sid = world.allocate_settlement_id()
+        # Scale starting founder age proportionally to species lifespan
+        founder_age = max(22, int(spec.lifespan_min * rng.uniform(0.28, 0.42)))
+        founder = spawn_character(
+            world,
+            house="",
+            subrace_id=subrace_id,
+            age=founder_age,
+            parent_id=None,
+            settlement_id=sid,
+            role="FOUNDER",
+            rng=rng,
+            existing_houses=existing_houses,
+        )
+        # Give each founding leader one heir scaled to species youth
+        heir_age = max(4, int(spec.lifespan_min * rng.uniform(0.06, 0.14)))
+        spawn_character(
+            world,
+            house=founder.house,
+            subrace_id=subrace_id,
+            age=heir_age,
+            parent_id=founder.id,
+            settlement_id=sid,
+            role="HEIR",
+            rng=rng,
+            parent_traits=founder.traits,
+            existing_houses=existing_houses,
+        )
+        founder.children_count = 1
 
-    # Give the founding captain one young heir so the initial lineage has momentum
-    heir_age = rng.randint(4, 11)
-    heir = Character(
-        id=world.allocate_character_id(),
-        name=generate_person_name(rng),
-        house=founding_house,
-        age=heir_age,
-        parent_id=founder.id,
-        alive=True,
-        traits=inherit_traits(founder.traits, rng),
-        birth_year=1 - heir_age,
-        settlement_id=settlement_id,
-        role="HEIR",
-    )
-    world.characters[heir.id] = heir
+        fid = world.allocate_faction_id()
+        faction = Faction(
+            id=fid,
+            name=f"Free City of {region.name}",
+            ruling_house=founder.house,
+            capital_settlement_id=sid,
+            ruler_id=founder.id,
+            ideology=spec.ideology_bias,
+            founded_year=1,
+            race=spec.race,
+            subrace_id=spec.id,
+            tier=FactionTier.CITY_STATE,
+            alive=True,
+        )
+        world.factions[fid] = faction
 
-    first_faction_id = world.allocate_faction_id()
-    first_faction = Faction(
-        id=first_faction_id,
-        name=f"Free City of {start_region.name}",
-        ruling_house=founding_house,
-        capital_settlement_id=settlement_id,
-        ruler_id=founder.id,
-        ideology=rng.choice(("Flamebound", "Archivist", "Mercantile", "Expansionist", "Traditionalist")),
-        founded_year=1,
-        tier=FactionTier.CITY_STATE,
-        alive=True,
-    )
-    world.factions[first_faction_id] = first_faction
+        base_fort = 0.28 if spec.has_trait("fortress_mastery") else (0.18 if region.is_danger_zone else 0.10)
+        base_def = 1.0 + base_fort * 4.5 + (2.2 if spec.has_trait("fortress_mastery") else 0.0)
+        if spec.has_trait("forest_defense") and region.biome == Biome.ANCIENT_FOREST:
+            base_def += 2.5
 
-    first_settlement = Settlement(
-        id=settlement_id,
-        name=start_region.name,
-        population=100,
-        food=280.0,
-        x=start_region.x,
-        y=start_region.y,
-        tech_level=1.0,
-        ruler_id=founder.id,
-        is_danger_zone=start_region.is_danger_zone,
-        biome=start_region.biome,
-        region_id=start_region.id,
-        founded_year=1,
-        faction_id=first_faction_id,
-        fortification=0.10,
-        defense_level=1.45,
-    )
-    world.settlements[first_settlement.id] = first_settlement
-    start_region.settled_by = first_settlement.id
+        settlement = Settlement(
+            id=sid,
+            name=region.name,
+            population=pop,
+            food=float(pop) * 2.8,
+            x=region.x,
+            y=region.y,
+            tech_level=1.0,
+            ruler_id=founder.id,
+            is_danger_zone=region.is_danger_zone,
+            biome=region.biome,
+            region_id=region.id,
+            founded_year=1,
+            faction_id=fid,
+            race=spec.race,
+            subrace_id=spec.id,
+            fortification=base_fort,
+            defense_level=round(min(10.0, base_def), 2),
+            has_archive=start_archive,
+            archive_level=1 if start_archive else 0,
+        )
+        world.settlements[sid] = settlement
+        region.discovered = True
+        region.settled_by = sid
+        return settlement
+
+    def pick_unsettled_region(preferred_biomes: tuple[str, ...]) -> Region:
+        unsettled = [r for r in world.regions.values() if r.settled_by is None]
+        for bname in preferred_biomes:
+            matches = [r for r in unsettled if r.biome.value == bname]
+            if matches:
+                return matches[0]
+        return unsettled[0]
+
+    # (a) 100 Outsider Humans cast into Riftfall Haven
+    seed_enclave(start_region, "human", pop=100, start_archive=False)
+
+    # (b) Native Elf Enclaves: High Elf, Wood Elf, Dark Elf
+    seed_enclave(pick_unsettled_region(("Mystic Highlands", "Sunken Ruins")), "high_elf", pop=120, start_archive=True)
+    seed_enclave(pick_unsettled_region(("Ancient Forest",)), "wood_elf", pop=120, start_archive=False)
+    seed_enclave(pick_unsettled_region(("Underdark Caverns", "Sunken Ruins")), "dark_elf", pop=120, start_archive=False)
+
+    # (c) Native Dwarf Stronghold (Hill or Mountain Dwarf)
+    dwarf_sub = rng.choice(("mountain_dwarf", "hill_dwarf"))
+    seed_enclave(pick_unsettled_region(get_race_spec(dwarf_sub).preferred_biomes), dwarf_sub, pop=130, start_archive=True)
+
+    # (d) Native Dragonborn Clans: 1 Chromatic + 1 Metallic (drawn from the 10 elemental lineages)
+    chrom_id = rng.choice(CHROMATIC_DRAGONBORN_IDS)
+    metal_id = rng.choice(METALLIC_DRAGONBORN_IDS)
+    seed_enclave(pick_unsettled_region(get_race_spec(chrom_id).preferred_biomes), chrom_id, pop=115, start_archive=False)
+    seed_enclave(pick_unsettled_region(get_race_spec(metal_id).preferred_biomes), metal_id, pop=115, start_archive=False)
+
+    # (e) Native Halfling Shire (Lightfoot or Stout Halfling)
+    half_sub = rng.choice(("lightfoot_halfling", "stout_halfling"))
+    seed_enclave(pick_unsettled_region(get_race_spec(half_sub).preferred_biomes), half_sub, pop=115, start_archive=False)
 
     return world

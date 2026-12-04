@@ -34,6 +34,11 @@ from simworld.models import (
     World,
     YearlySnapshot,
 )
+from simworld.races import (
+    compute_annual_mortality,
+    get_race_spec,
+    step_emergent_races_decadal,
+)
 from simworld.warfare import declare_war, step_war_declarations, step_war_resolution
 from simworld.worldgen import (
     clamp,
@@ -42,6 +47,7 @@ from simworld.worldgen import (
     generate_person_name,
     inherit_traits,
     random_traits,
+    spawn_character,
 )
 
 
@@ -50,7 +56,7 @@ class SimulationConfig:
     seed: int = 42
     years: int = 10_000
     snapshot_interval: int = 10
-    max_active_settlements: int = 16
+    max_active_settlements: int = 20
 
 
 @dataclass
@@ -118,18 +124,24 @@ class SimulationEngine:
         """Execute the full simulation up to config.years or early continent extinction."""
         t0 = time.perf_counter()
 
-        # Log Year 1 shipwreck landing
+        # Log Year 1 arrival of Outsider Humans onto the native multi-race continent
         self.world.year = 1
         first_settlement = self.world.settlements[1]
         founder = self.world.characters[first_settlement.ruler_id]
+        native_summary = ", ".join(
+            f"{s.name} ({get_race_spec(s.subrace_id).subrace})"
+            for s in self.world.settlements.values()
+            if s.id != 1
+        )
         self._emit(
-            event_type="LANDING_FOUNDED",
+            event_type="HUMAN_ARRIVAL",
             impact_score=9,
             actor_ids=[founder.id],
             settlement_id=first_settlement.id,
             summary=(
-                f"100 shipwreck survivors led by {founder.name} of House {founder.house} "
-                f"founded {first_settlement.name} along the uncharted western coast."
+                f"100 Outsider Humans led by {founder.name} of House {founder.house} were cast into "
+                f"this world at {first_settlement.name}, entering a continent already inhabited by "
+                f"{native_summary}."
             ),
         )
         self._record_snapshot(migration_year=False)
@@ -188,6 +200,10 @@ class SimulationEngine:
             "techs_lost": sum(1 for e in self.events if e.event_type == "TECH_LOST"),
             "techs_rediscovered": sum(1 for e in self.events if e.event_type == "TECH_REDISCOVERED"),
             "currently_lost_techs": len(self.world.lost_techs),
+            "emerged_races": ",".join(sorted(self.world.emerged_races)) or "none",
+            "emergent_events": sum(
+                1 for e in self.events if e.event_type in ("EMERGENT_RACE_BORN", "HYBRID_SETTLEMENT_FOUNDED")
+            ),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -248,6 +264,8 @@ class SimulationEngine:
                     faction_name=fac.name if fac else "Independent",
                     has_archive=s.has_archive if s.alive else False,
                     known_techs_count=len(s.known_techs) if s.alive else 0,
+                    race=s.race,
+                    subrace_id=s.subrace_id,
                 )
             )
 
@@ -291,9 +309,48 @@ class SimulationEngine:
 
         # Phase 5: Aging, death, succession, lineage & faction tier sync
         self._phase_aging_and_succession()
+
+        # Phase 6 (Decadal): Check Emergent Hybrid Races (Half-Elf & Half-Orc) every 10 years
+        if self.world.year % 10 == 0:
+            step_emergent_races_decadal(
+                world=self.world,
+                rng=self.rng,
+                emit=self._emit,
+                create_faction_fn=create_faction_for_settlement,
+                spawn_char_fn=self._spawn_and_register_char,
+                recompute_stats_fn=recompute_settlement_derived_stats,
+                get_rel_fn=get_or_create_relation,
+                max_active_settlements=self.config.max_active_settlements,
+            )
+
         sync_factions_and_tiers(self.world, self._emit)
         self._check_continent_extinction()
         return migration_year
+
+    def _spawn_and_register_char(
+        self,
+        world: World,
+        house: str,
+        subrace_id: str,
+        age: int,
+        parent_id: int | None,
+        settlement_id: int,
+        role: str,
+        rng: random.Random,
+    ) -> Character:
+        c = spawn_character(
+            world,
+            house=house,
+            subrace_id=subrace_id,
+            age=age,
+            parent_id=parent_id,
+            settlement_id=settlement_id,
+            role=role,
+            rng=rng,
+            existing_houses=self._existing_houses,
+        )
+        self._register_character(c)
+        return c
 
     def _tick_year(self) -> bool:
         return self.step_year()
@@ -318,14 +375,53 @@ class SimulationEngine:
                 ),
             )
 
+        # Periodic Continental Plague every 135 years striking dense cities (resisted by Stout Halfling / Hill Dwarf)
+        plague_active = (year >= 135) and (year % 135 == 0)
+        if plague_active and self.world.living_settlements():
+            self._emit(
+                event_type="CONTINENTAL_PLAGUE",
+                impact_score=7,
+                summary=(
+                    f"A virulent plague swept across dense cities in year {year}, testing each people's resilience."
+                ),
+            )
+
         for s in self.world.living_settlements():
             region = self.world.regions[s.region_id]
             ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
+            spec = get_race_spec(s.subrace_id)
+
+            # Plague impact on dense settlements (heavily mitigated by plague_resistance)
+            if plague_active and s.population >= 380:
+                p_res = spec.resistance("plague")
+                plague_frac = clamp((0.26 - 0.22 * p_res) * self.rng.uniform(0.8, 1.2), 0.02, 0.34)
+                plague_dead = max(5, int(s.population * plague_frac))
+                s.population = max(25, s.population - plague_dead)
+                if plague_dead >= 120:
+                    self._emit(
+                        event_type="PLAGUE_OUTBREAK",
+                        impact_score=7 if plague_dead >= 400 else 5,
+                        actor_ids=[s.ruler_id] if s.ruler_id else [],
+                        settlement_id=s.id,
+                        summary=(
+                            f"Plague struck {s.name} ({spec.subrace}), claiming {plague_dead:,} lives."
+                        ),
+                    )
+
             empathy_bonus = 0.05 * ruler.trait("empathy") if (ruler and ruler.alive) else 0.0
             ally_bonus = min(0.12, 0.03 * sum(1 for aid in s.allies if self.world.settlements[aid].alive))
 
             crop_bonus = 0.12 if "crop_rotation" in s.known_techs else 0.0
             ship_bonus = 0.04 if "shipwrighting" in s.known_techs else 0.0
+            biome_bonus = 0.12 if s.biome.value in spec.preferred_biomes else 0.0
+            trade_bonus = 0.06 if spec.has_trait("trade_bonus") else 0.0
+
+            # Blight resistance mitigates Ash Winter harvest loss
+            eff_harvest = (
+                1.0 - (1.0 - harvest_mod) * (1.0 - spec.resistance("blight"))
+                if blight_active
+                else 1.0
+            )
 
             # Food production & consumption
             yield_per_capita = (
@@ -336,7 +432,9 @@ class SimulationEngine:
                 + empathy_bonus
                 + ally_bonus
                 + ship_bonus
-            ) * harvest_mod * self.rng.uniform(0.90, 1.10)
+                + biome_bonus
+                + trade_bonus
+            ) * eff_harvest * self.rng.uniform(0.90, 1.10)
 
             produced = s.population * yield_per_capita
             consumed = s.population * 1.0
@@ -352,9 +450,15 @@ class SimulationEngine:
             food_ratio = s.food / max(s.population, 1)
 
             if food_ratio >= 0.45:
-                # Logistic growth when fed
+                # Logistic growth scaled by race pop_growth_modifier (Humans/Half-Orcs fast, Elves slow)
                 headroom = max(0.0, 1.0 - (s.population / max(cap, 1)))
-                growth_rate = (0.010 + 0.020 * headroom + 0.004 * empathy_bonus) * self.rng.uniform(0.85, 1.15)
+                rebound_boost = 1.30 if (spec.has_trait("rapid_reconstruction") and s.population < cap * 0.45) else 1.0
+                growth_rate = (
+                    (0.010 + 0.020 * headroom + 0.004 * empathy_bonus)
+                    * spec.pop_growth_modifier
+                    * rebound_boost
+                    * self.rng.uniform(0.85, 1.15)
+                )
                 delta = max(1, int(s.population * growth_rate)) if headroom > 0.02 else 0
                 s.population = min(cap, s.population + delta)
             else:
@@ -461,11 +565,16 @@ class SimulationEngine:
                 )
                 continue
 
-            # Unshielded settlement takes severe dragonfire damage
+            # Unshielded settlement takes severe dragonfire damage (mitigated by fire-aligned Dragonborn!)
             in_corridor = s.is_danger_zone
             base_intensity = 0.78 if in_corridor else 0.46
             vault_bonus = 0.12 if "stone_vaults" in s.known_techs else 0.0
-            protection = clamp(s.fortification * 0.56 + vault_bonus + min(s.tech_level, 8.0) * 0.022, 0.0, 0.76)
+            fire_res = get_race_spec(s.subrace_id).resistance("dragonfire")
+            protection = clamp(
+                s.fortification * 0.56 + vault_bonus + fire_res * 0.45 + min(s.tech_level, 8.0) * 0.022,
+                0.0,
+                0.86,
+            )
             burn_fraction = clamp((base_intensity - 0.55 * protection) * self.rng.uniform(0.85, 1.25), 0.14, 0.95)
             casualties = max(12, int(s.population * burn_fraction))
             s.population = max(0, s.population - casualties)
@@ -605,7 +714,8 @@ class SimulationEngine:
         s.biome = dest.biome
         s.is_danger_zone = dest.is_danger_zone
         s.fortification = round(s.fortification * 0.25, 3)
-        s.population = max(25, int(s.population * 0.86))
+        retain = 0.96 if get_race_spec(s.subrace_id).has_trait("fast_relocation") else 0.86
+        s.population = max(25, int(s.population * retain))
 
         self._emit(
             event_type="SETTLEMENT_EVACUATED",
@@ -671,35 +781,36 @@ class SimulationEngine:
             s.food = max(0.0, s.food - food_share)
 
             new_sid = self.world.allocate_settlement_id()
-            # Either a cadet heir of the ruler's house or a new explorer dynasty leads the colony
+            col_spec = get_race_spec(s.subrace_id)
+            col_age = max(20, int(col_spec.lifespan_min * self.rng.uniform(0.25, 0.40)))
             if self.rng.random() < 0.65:
-                col_house = ruler.house
-                parent_id = ruler.id
-                col_traits = inherit_traits(ruler.traits, self.rng)
+                founder = spawn_character(
+                    self.world,
+                    house=ruler.house,
+                    subrace_id=s.subrace_id,
+                    age=col_age,
+                    parent_id=ruler.id,
+                    settlement_id=new_sid,
+                    role="FOUNDER",
+                    rng=self.rng,
+                    parent_traits=ruler.traits,
+                    existing_houses=self._existing_houses,
+                )
                 ruler.children_count += 1
             else:
-                col_house = generate_house_name(self.rng, self._existing_houses)
-                self._existing_houses.add(col_house)
-                self.world.house_founding_years[col_house] = self.world.year
-                parent_id = None
-                col_traits = random_traits(self.rng)
-
-            col_age = self.rng.randint(20, 32)
-            founder = Character(
-                id=self.world.allocate_character_id(),
-                name=generate_person_name(self.rng),
-                house=col_house,
-                age=col_age,
-                parent_id=parent_id,
-                alive=True,
-                traits=col_traits,
-                birth_year=self.world.year - col_age,
-                settlement_id=new_sid,
-                role="FOUNDER",
-            )
-            self.world.characters[founder.id] = founder
-            self._living_char_ids.add(founder.id)
-            self._active_houses.add(col_house)
+                founder = spawn_character(
+                    self.world,
+                    house="",
+                    subrace_id=s.subrace_id,
+                    age=col_age,
+                    parent_id=None,
+                    settlement_id=new_sid,
+                    role="FOUNDER",
+                    rng=self.rng,
+                    existing_houses=self._existing_houses,
+                )
+            col_house = founder.house
+            self._register_character(founder)
 
             # Inherit a subset of parent's known technologies
             inherited_techs = {t for t in s.known_techs if self.rng.random() < 0.78}
@@ -717,6 +828,8 @@ class SimulationEngine:
                 region_id=target.id,
                 founded_year=self.world.year,
                 faction_id=s.faction_id,
+                race=col_spec.race,
+                subrace_id=col_spec.id,
                 fortification=0.12 if target.is_danger_zone else 0.05,
                 known_techs=inherited_techs,
                 allies={s.id},
@@ -782,7 +895,12 @@ class SimulationEngine:
         peak_bonus = 0.015 if s.biome == Biome.DRAGON_PEAKS else 0.0
         tech_bonus = min(0.015, max(0.0, (s.tech_level - 1.8) * 0.003))
         wyrm_lore_mult = 1.45 if "wyrm_lore" in s.known_techs else 1.0
-        success_prob = clamp((0.004 + 0.024 * skill + peak_bonus + tech_bonus) * wyrm_lore_mult, 0.005, 0.065)
+        dragonborn_mult = 1.45 if get_race_spec(ruler.subrace_id).has_trait("dragonbond_affinity") else 1.0
+        success_prob = clamp(
+            (0.004 + 0.024 * skill + peak_bonus + tech_bonus) * wyrm_lore_mult * dragonborn_mult,
+            0.005,
+            0.095,
+        )
 
         if self.rng.random() < success_prob:
             self.world.dragonbond_houses.add(ruler.house)
@@ -867,9 +985,10 @@ class SimulationEngine:
             return
 
         self._war_cd[s.id] = self.world.year + 14
-        # Border skirmish stokes diplomatic hostility & grievances that trigger formal multi-year Wars
+        # Border skirmish stokes diplomatic hostility & conflict_heat (feeds Half-Orc emergence!)
         rel.score = round(clamp(rel.score - 14.0, -100.0, 100.0), 2)
         rel.grudge += 10.0
+        defender.conflict_heat += 1
         s.allies.discard(defender.id)
         defender.allies.discard(s.id)
         s.rivals.add(defender.id)
@@ -899,26 +1018,19 @@ class SimulationEngine:
     def _phase_aging_and_succession(self) -> None:
         living_chars = [self.world.characters[cid] for cid in sorted(self._living_char_ids)]
 
-        # 1. Age characters & evaluate mortality
+        # 1. Age characters & evaluate race-specific lifespan mortality
         for c in living_chars:
             c.age += 1
             s = self.world.settlements.get(c.settlement_id) if c.settlement_id else None
-            tech_bonus = min(14.0, s.tech_level * 1.4) if (s and s.alive) else 0.0
+            tech = s.tech_level if (s and s.alive) else 1.0
+            spec = get_race_spec(c.subrace_id)
+            death_prob = compute_annual_mortality(c.age, c.subrace_id, tech)
 
-            # Annual mortality hazard
-            if c.age < 42:
-                death_prob = 0.004
-            elif c.age < 60:
-                death_prob = 0.012 + (c.age - 42) * 0.0018
-            else:
-                effective_age = max(55.0, c.age - tech_bonus)
-                death_prob = 0.045 + ((effective_age - 55.0) ** 1.55) * 0.0045
-
-            if self.rng.random() < clamp(death_prob, 0.0, 0.85):
-                cause = "old age" if c.age >= 58 else "illness"
+            if self.rng.random() < death_prob:
+                cause = "old age" if c.age >= int(spec.lifespan_min * 0.78) else "illness"
                 self._kill_character(c, cause)
 
-        # 2. Heirs born to living rulers (kept lean: max 2 living heirs per settlement/ruler)
+        # 2. Heirs born to living rulers (reproductive window & cadence scaled by race lifespan!)
         living_by_house: dict[str, list[Character]] = {}
         for cid in self._living_char_ids:
             c = self.world.characters[cid]
@@ -928,32 +1040,35 @@ class SimulationEngine:
             ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
             if not ruler or not ruler.alive:
                 continue
+            r_spec = get_race_spec(ruler.subrace_id)
             house_members = living_by_house.get(ruler.house, [])
             unlanded_heirs = [
                 m for m in house_members
                 if m.id != ruler.id and m.role == "HEIR" and m.settlement_id == s.id
             ]
-            # Dragonbound dynasties guard their bloodline carefully (slightly higher heir cap)
             is_bonded = ruler.house in self.world.dragonbond_houses
             heir_cap = 3 if is_bonded else 2
-            birth_base = 0.125 if is_bonded else 0.095
-            if 20 <= ruler.age <= 48 and len(unlanded_heirs) < heir_cap and ruler.children_count < 5:
+            min_parent_age = max(18, int(r_spec.lifespan_min * 0.25))
+            max_parent_age = max(46, int(r_spec.lifespan_min * 0.68))
+            window_scale = 28.0 / max(28.0, float(max_parent_age - min_parent_age))
+            birth_base = (0.125 if is_bonded else 0.095) * max(0.20, window_scale)
+
+            if min_parent_age <= ruler.age <= max_parent_age and len(unlanded_heirs) < heir_cap and ruler.children_count < 5:
                 famine_penalty = 0.45 if (s.food / max(s.population, 1)) < 0.7 else 1.0
                 if self.rng.random() < (birth_base * famine_penalty):
-                    child = Character(
-                        id=self.world.allocate_character_id(),
-                        name=generate_person_name(self.rng),
+                    child = spawn_character(
+                        self.world,
                         house=ruler.house,
+                        subrace_id=ruler.subrace_id,
                         age=0,
                         parent_id=ruler.id,
-                        alive=True,
-                        traits=inherit_traits(ruler.traits, self.rng),
-                        birth_year=self.world.year,
                         settlement_id=s.id,
                         role="HEIR",
+                        rng=self.rng,
+                        parent_traits=ruler.traits,
+                        existing_houses=self._existing_houses,
                     )
                     ruler.children_count += 1
-                    self.world.characters[child.id] = child
                     self._living_char_ids.add(child.id)
                     living_by_house.setdefault(child.house, []).append(child)
 
@@ -1002,27 +1117,22 @@ class SimulationEngine:
             )
             return
 
-        # No heir of old house available -> new noble house rises from the settlement
-        new_house = generate_house_name(self.rng, self._existing_houses)
-        self._existing_houses.add(new_house)
-        self._active_houses.add(new_house)
-        self.world.house_founding_years[new_house] = self.world.year
-
-        age = self.rng.randint(22, 36)
-        new_ruler = Character(
-            id=self.world.allocate_character_id(),
-            name=generate_person_name(self.rng),
-            house=new_house,
+        # No heir of old house available -> new noble house rises from the settlement's race
+        s_spec = get_race_spec(s.subrace_id)
+        age = max(20, int(s_spec.lifespan_min * self.rng.uniform(0.28, 0.42)))
+        new_ruler = spawn_character(
+            self.world,
+            house="",
+            subrace_id=s.subrace_id,
             age=age,
             parent_id=None,
-            alive=True,
-            traits=random_traits(self.rng),
-            birth_year=self.world.year - age,
             settlement_id=s.id,
             role="RULER",
+            rng=self.rng,
+            existing_houses=self._existing_houses,
         )
-        self.world.characters[new_ruler.id] = new_ruler
-        self._living_char_ids.add(new_ruler.id)
+        new_house = new_ruler.house
+        self._register_character(new_ruler)
         s.ruler_id = new_ruler.id
 
         self._emit(
@@ -1031,7 +1141,7 @@ class SimulationEngine:
             actor_ids=[new_ruler.id],
             settlement_id=s.id,
             summary=(
-                f"With no surviving heir of House {old_house or 'Unknown'} in {s.name}, "
+                f"With no surviving heir of House {old_house or 'Unknown'} in {s.name} ({s_spec.subrace}), "
                 f"{new_ruler.name} founded House {new_house} and claimed leadership."
             ),
         )

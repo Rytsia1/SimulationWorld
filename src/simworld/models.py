@@ -10,6 +10,9 @@ class Biome(str, Enum):
     SAFE_COAST = "Safe Coast"
     ANCIENT_FOREST = "Ancient Forest"
     MYSTIC_HIGHLANDS = "Mystic Highlands"
+    FROZEN_TUNDRA = "Frozen Tundra"
+    MIRE_SWAMP = "Mire Swamp"
+    UNDERDARK_CAVERNS = "Underdark Caverns"
     SUNKEN_RUINS = "Sunken Ruins"
     DRAGON_PEAKS = "Dragon Peaks"
 
@@ -78,6 +81,8 @@ class Character:
     alive: bool
     traits: dict[str, float]
     birth_year: int
+    race: str = "Human"
+    subrace_id: str = "human"
     settlement_id: int | None = None
     role: str = "RULER"
     death_year: int | None = None
@@ -100,6 +105,8 @@ class Faction:
     ruler_id: int | None
     ideology: str
     founded_year: int
+    race: str = "Human"
+    subrace_id: str = "human"
     tier: FactionTier = FactionTier.CITY_STATE
     alive: bool = True
     collapsed_year: int | None = None
@@ -152,6 +159,10 @@ class Settlement:
     region_id: int
     founded_year: int
     faction_id: int = 1
+    race: str = "Human"
+    subrace_id: str = "human"
+    minority_race: str | None = None
+    conflict_heat: int = 0
     alive: bool = True
     destroyed_year: int | None = None
     fortification: float = 0.0  # 0.0 to 1.0 fireproofing/walls
@@ -211,6 +222,8 @@ class SettlementSnapshot:
     faction_name: str = ""
     has_archive: bool = False
     known_techs_count: int = 0
+    race: str = "Human"
+    subrace_id: str = "human"
 
 
 @dataclass
@@ -228,6 +241,8 @@ class World:
     wars: dict[int, War] = field(default_factory=dict)
     lost_techs: set[str] = field(default_factory=set)
     discovered_techs_ever: set[str] = field(default_factory=set)
+    emerged_races: set[str] = field(default_factory=set)
+    human_elf_peace_years: dict[tuple[int, int], int] = field(default_factory=dict)
     dragonbond_houses: set[str] = field(default_factory=set)
     house_founding_years: dict[str, int] = field(default_factory=dict)
     house_extinction_years: dict[str, int] = field(default_factory=dict)

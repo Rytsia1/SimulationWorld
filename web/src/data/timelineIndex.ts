@@ -75,6 +75,8 @@ export function getInterpolatedSnapshot(
         faction: t >= 0.5 ? sb.faction : sa.faction,
         hasArchive: t >= 0.5 ? sb.hasArchive : sa.hasArchive,
         knownTechsCount: t >= 0.5 ? sb.knownTechsCount : sa.knownTechsCount,
+        race: t >= 0.5 ? sb.race : sa.race,
+        subrace: t >= 0.5 ? sb.subrace : sa.subrace,
       });
     } else {
       merged.push(sa);

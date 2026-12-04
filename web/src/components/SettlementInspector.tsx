@@ -50,7 +50,8 @@ export function SettlementInspector({
         <div>
           <h3 className="font-atlas text-base font-bold">{settlement.name}</h3>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {settlement.biome} · Coordinates ({settlement.x.toFixed(0)}, {settlement.y.toFixed(0)})
+            {settlement.race ? `${settlement.race} · ` : ''}
+            {settlement.biome} · ({settlement.x.toFixed(0)}, {settlement.y.toFixed(0)})
           </p>
         </div>
         <button

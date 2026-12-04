@@ -15,6 +15,7 @@ from simworld.models import (
     Settlement,
     World,
 )
+from simworld.races import get_race_spec
 from simworld.worldgen import clamp
 
 IDEOLOGIES: tuple[str, ...] = (
@@ -45,7 +46,30 @@ def get_or_create_relation(world: World, fa: int, fb: int) -> DiplomacyRelation:
     key = rel_key(fa, fb)
     rel = world.diplomacy.get(key)
     if rel is None:
-        rel = DiplomacyRelation(faction_a=key[0], faction_b=key[1], score=0.0, status=DiplomacyStatus.NEUTRAL)
+        init_score = 0.0
+        fac_a = world.factions.get(key[0])
+        fac_b = world.factions.get(key[1])
+        if fac_a and fac_b:
+            sp_a = get_race_spec(fac_a.subrace_id)
+            sp_b = get_race_spec(fac_b.subrace_id)
+            # High Elf initial distrust toward short-lived races
+            if sp_a.has_trait("short_lived_penalty") and sp_b.lifespan_max < 150:
+                init_score -= 22.0
+            if sp_b.has_trait("short_lived_penalty") and sp_a.lifespan_max < 150:
+                init_score -= 22.0
+            # Half-Elf & Metallic Dragonborn natural goodwill
+            if sp_a.has_trait("diplomacy_mastery") or sp_b.has_trait("diplomacy_mastery"):
+                init_score += 14.0
+            if sp_a.has_trait("metallic_diplomacy") or sp_b.has_trait("metallic_diplomacy"):
+                init_score += 8.0
+            if sp_a.has_trait("isolationist") or sp_b.has_trait("isolationist"):
+                init_score -= 10.0
+        rel = DiplomacyRelation(
+            faction_a=key[0],
+            faction_b=key[1],
+            score=round(clamp(init_score, -100.0, 100.0), 2),
+            status=DiplomacyStatus.NEUTRAL,
+        )
         world.diplomacy[key] = rel
     return rel
 
@@ -65,7 +89,8 @@ def create_faction_for_settlement(
     rng: random.Random,
 ) -> Faction:
     fid = world.allocate_faction_id()
-    ideology = rng.choice(IDEOLOGIES)
+    spec = get_race_spec(settlement.subrace_id)
+    ideology = spec.ideology_bias if rng.random() < 0.68 else rng.choice(IDEOLOGIES)
     tier = FactionTier.CITY_STATE
     faction = Faction(
         id=fid,
@@ -75,6 +100,8 @@ def create_faction_for_settlement(
         ruler_id=ruler.id,
         ideology=ideology,
         founded_year=world.year,
+        race=spec.race,
+        subrace_id=spec.id,
         tier=tier,
         alive=True,
     )
@@ -212,19 +239,36 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             if fa.id != hegemon_id and fb.id != hegemon_id and max_power > 2.2 * max(powers[fa.id], powers[fb.id], 1.0):
                 drift += 1.1 * (0.5 + avg_cun)
 
-            # Ruler traits & grudge decay
+            # Ruler traits, racial diplomacy biases & long-memory grudge decay
+            sp_a = get_race_spec(fa.subrace_id)
+            sp_b = get_race_spec(fb.subrace_id)
+            if sp_a.has_trait("diplomacy_mastery") or sp_b.has_trait("diplomacy_mastery"):
+                drift += 1.25
+            if sp_a.has_trait("metallic_diplomacy") or sp_b.has_trait("metallic_diplomacy"):
+                drift += 0.75
+            if sp_a.has_trait("isolationist") or sp_b.has_trait("isolationist"):
+                drift -= 0.70
+
             drift += 1.45 * (avg_emp - 0.45) - 1.55 * (max_amb - 0.50)
             if rel.grudge > 0.0:
-                drift -= min(1.5, rel.grudge * 0.06)
-                rel.grudge = max(0.0, rel.grudge - 0.15)
+                long_mem = sp_a.has_trait("long_memory") or sp_b.has_trait("long_memory")
+                drift -= min(1.8 if long_mem else 1.5, rel.grudge * 0.06)
+                rel.grudge = max(0.0, rel.grudge - (0.035 if long_mem else 0.15))
 
             # Mean reversion gentle pull + deterministic noise
             drift += -0.012 * rel.score + rng.uniform(-1.3, 1.3)
             rel.score = round(clamp(rel.score + drift, -100.0, 100.0), 2)
 
-            # 3. Alliance formation (empathy/cunning or shared threat)
-            if rel.status == DiplomacyStatus.NEUTRAL and rel.score >= 38.0:
-                ally_chance = clamp(0.08 + 0.22 * avg_emp + 0.16 * avg_cun + (rel.score - 38.0) * 0.008, 0.05, 0.48)
+            # 3. Alliance formation (empathy/cunning, shared threat, or Half-Elf/Metallic bonus)
+            if rel.status == DiplomacyStatus.NEUTRAL and rel.score >= 36.0:
+                diplo_bonus = (0.14 if (sp_a.has_trait("diplomacy_mastery") or sp_b.has_trait("diplomacy_mastery")) else 0.0)
+                diplo_bonus += (0.08 if (sp_a.has_trait("metallic_diplomacy") or sp_b.has_trait("metallic_diplomacy")) else 0.0)
+                diplo_penalty = (0.12 if (sp_a.has_trait("isolationist") or sp_b.has_trait("isolationist")) else 0.0)
+                ally_chance = clamp(
+                    0.08 + 0.22 * avg_emp + 0.16 * avg_cun + (rel.score - 36.0) * 0.008 + diplo_bonus - diplo_penalty,
+                    0.04,
+                    0.56,
+                )
                 if rng.random() < ally_chance:
                     rel.status = DiplomacyStatus.ALLIED
                     rel.score = min(100.0, rel.score + 12.0)
@@ -308,8 +352,10 @@ def step_internal_politics(
             if ambition_pressure < 0.42:
                 continue
 
-            # Keep internal upheavals dramatic but rare (~0.8%–2.2% per year when a schemer rules)
-            trigger_prob = clamp((ambition_pressure - 0.38) * 0.032, 0.004, 0.024)
+            # Keep internal upheavals dramatic but rare; Dragonborn clan_loyalty strongly stabilizes realms
+            fac_spec = get_race_spec(faction.subrace_id)
+            loyalty_mult = 0.40 if fac_spec.has_trait("clan_loyalty") else 1.0
+            trigger_prob = clamp((ambition_pressure - 0.38) * 0.032 * loyalty_mult, 0.002, 0.024)
             if rng.random() > trigger_prob:
                 continue
 
