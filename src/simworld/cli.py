@@ -1,0 +1,159 @@
+"""Command-line interface for running simulations and extracting histories."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from simworld.engine import SimulationConfig, SimulationEngine
+from simworld.extractor import format_chronicle, list_notable_houses, run_batch_test, trace_lineage
+from simworld.storage import save_simulation
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="simworld",
+        description="Headless deterministic autonomous fantasy history simulator & story extractor.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # 1. run
+    p_run = sub.add_parser("run", help="Run a single deterministic simulation and save to SQLite + JSONL.")
+    p_run.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed (default: 42)")
+    p_run.add_argument("--years", type=int, default=10_000, help="Target years to simulate (default: 10000)")
+    p_run.add_argument(
+        "--snapshot-interval",
+        type=int,
+        default=10,
+        help="Years between telemetry snapshots (default: 10)",
+    )
+    p_run.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="Output SQLite DB path (default: output/sim_seed<seed>_<years>y.db)",
+    )
+    p_run.add_argument(
+        "--no-jsonl",
+        action="store_true",
+        help="Skip automatic events.jsonl export alongside the SQLite DB.",
+    )
+
+    # 2. chronicle
+    p_chron = sub.add_parser("chronicle", help="Display major history events (default impact_score >= 7).")
+    p_chron.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_chron.add_argument("--min-impact", type=int, default=7, help="Minimum impact score 1..10 (default: 7)")
+    p_chron.add_argument("--min-year", type=int, default=None, help="Start year filter")
+    p_chron.add_argument("--max-year", type=int, default=None, help="End year filter")
+    p_chron.add_argument("--limit", type=int, default=80, help="Max events to print (default: 80; 0=all)")
+
+    # 3. lineage
+    p_lin = sub.add_parser("lineage", help="Trace a dynasty (house) or character parent_id tree.")
+    p_lin.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_lin.add_argument("--house", type=str, default=None, help="House name to trace (default: most notable house)")
+    p_lin.add_argument("--char-id", type=int, default=None, help="Root character ID to trace via parent_id")
+    p_lin.add_argument("--list-houses", action="store_true", help="List top notable houses in the simulation")
+    p_lin.add_argument("--max-nodes", type=int, default=120, help="Maximum genealogy tree nodes to print")
+
+    # 4. batch
+    p_batch = sub.add_parser("batch", help="Run multi-seed batch benchmark and print comparative stats.")
+    p_batch.add_argument("--seeds", type=int, default=20, help="Number of seeds to run (default: 20)")
+    p_batch.add_argument("--start-seed", type=int, default=1, help="Starting seed value (default: 1)")
+    p_batch.add_argument("--years", type=int, default=10_000, help="Years per seed (default: 10000)")
+    p_batch.add_argument("--save-json", type=str, default=None, help="Optional path to save raw batch JSON")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command == "run":
+        out_path = Path(args.out) if args.out else Path("output") / f"sim_seed{args.seed}_{args.years}y.db"
+        engine = SimulationEngine(
+            SimulationConfig(
+                seed=args.seed,
+                years=args.years,
+                snapshot_interval=args.snapshot_interval,
+            )
+        )
+        result = engine.run()
+        db_file, jsonl_file = save_simulation(result, out_path, export_jsonl=not args.no_jsonl)
+        st = result.stats
+        print(f"Simulation complete in {result.elapsed_seconds:.3f}s")
+        print(
+            f"  Seed: {st['seed']} | Outcome: {st['outcome']} | Years: {st['years_simulated']:,} | "
+            f"Final Pop: {st['final_population']:,} | Peak Pop: {st['peak_population']:,} (Year {st['peak_population_year']})"
+        )
+        print(
+            f"  Active Settlements: {st['active_settlements']} | Total Founded: {st['total_settlements_founded']} | "
+            f"Razed: {st['settlements_razed']} | Avg Tech: {st['avg_tech_level']}"
+        )
+        print(
+            f"  Dragonbonds Forged: {st['dragonbond_forged']} | Lost: {st['dragonbond_lost']} | "
+            f"Active Bonded Houses: {st['active_dragonbond_houses']}"
+        )
+        print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
+        print(f"  SQLite DB : {db_file}")
+        if jsonl_file:
+            print(f"  JSONL Log : {jsonl_file}")
+        return 0
+
+    if args.command == "chronicle":
+        limit = None if args.limit == 0 else args.limit
+        print(
+            format_chronicle(
+                args.db,
+                min_impact=args.min_impact,
+                min_year=args.min_year,
+                max_year=args.max_year,
+                limit=limit,
+            )
+        )
+        return 0
+
+    if args.command == "lineage":
+        if args.list_houses:
+            houses = list_notable_houses(args.db, top_n=15)
+            print(f"{'House':<18} | {'Founded':>7} | {'Extinct':>7} | {'Span':>5} | {'Members':>7} | {'Dragonbond':<10}")
+            print("-" * 70)
+            for h in houses:
+                ext = str(h["extinction_year"]) if h["extinction_year"] is not None else "Living"
+                bond = "YES" if h["dragonbound"] else "No"
+                print(
+                    f"{h['house']:<18} | {h['founded_year']:>7} | {ext:>7} | "
+                    f"{h['lifespan']:>5} | {h['members']:>7} | {bond:<10}"
+                )
+            return 0
+        print(
+            trace_lineage(
+                args.db,
+                house=args.house,
+                root_char_id=args.char_id,
+                max_nodes=args.max_nodes,
+            )
+        )
+        return 0
+
+    if args.command == "batch":
+        rows, report = run_batch_test(
+            num_seeds=args.seeds,
+            years=args.years,
+            start_seed=args.start_seed,
+        )
+        print(report)
+        if args.save_json:
+            p = Path(args.save_json)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+            print(f"Saved batch stats JSON to {p}")
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

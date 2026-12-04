@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>SimWorld History Report — Seed 42</title>
+<style>
+  :root {
+    --bg: #0b1120; --card: #111827; --border: #1f2937;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 1.65rem; letter-spacing: -0.02em; }
+  .pill { padding: 4px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; }
+  .pill.ok { background: #064e3b; color: #6ee7b7; }
+  .pill.dead { background: #7f1d1d; color: #fca5a5; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; margin-bottom: 22px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .kpi .lbl { font-size: 0.76rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi .val { font-size: 1.35rem; font-weight: 700; margin-top: 4px; }
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 20px; }
+  .panel h2 { margin: 0 0 6px; font-size: 1.1rem; }
+  .sub { margin: 0 0 14px; font-size: 0.86rem; color: var(--muted); }
+  .chart-svg, .map-svg { width: 100%; height: auto; display: block; }
+  .map-grid { display: grid; grid-template-columns: 1.65fr 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 860px) { .map-grid { grid-template-columns: 1fr; } }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 10px; font-size: 0.82rem; color: var(--muted); }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .legend-item i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+  .badge { display: inline-block; min-width: 24px; text-align: center; border-radius: 6px; padding: 2px 6px; font-weight: 700; font-size: 0.78rem; background: #1e293b; color: #f8fafc; }
+  .b-10 { background: #b45309; color: #fef3c7; }
+  .b-9 { background: #991b1b; color: #fee2e2; }
+  .b-8 { background: #1d4ed8; color: #dbeafe; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; color: #93c5fd; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Dragon Continent History — Seed 42</h1>
+    <span class="pill ok">SURVIVED • 10,000 Years</span>
+  </header>
+
+  <section class="kpis">
+    <div class="kpi"><div class="lbl">Final Population</div><div class="val">117,211</div></div>
+    <div class="kpi"><div class="lbl">Peak Population</div><div class="val">138,647</div></div>
+    <div class="kpi"><div class="lbl">Active / Founded</div><div class="val">16 / 68</div></div>
+    <div class="kpi"><div class="lbl">Settlements Razed</div><div class="val">52</div></div>
+    <div class="kpi"><div class="lbl">Dragonbonds (F / L)</div><div class="val">8 / 8</div></div>
+    <div class="kpi"><div class="lbl">Avg Arcane Tech</div><div class="val">9.88</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Continent Population &amp; Dragonbond Eras</h2>
+    <p class="sub">Blue curve tracks aggregate population; shaded amber bands mark eras with an active Dragonbound House; dashed vertical lines mark Dragonbond forged (amber) or lost (crimson).</p>
+    <svg viewBox="0 0 920 340" class="chart-svg" role="img" aria-label="Population Timeline">
+<defs>
+<linearGradient id="popGrad" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0%" stop-color="#38bdf8" stop-opacity="0.38"/>
+<stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02"/>
+</linearGradient>
+</defs>
+<rect x="145.8" y="28" width="4.1" height="266" fill="#f59e0b" fill-opacity="0.12"/>
+<rect x="164.7" y="28" width="19.7" height="266" fill="#f59e0b" fill-opacity="0.12"/>
+<rect x="395.1" y="28" width="18.9" height="266" fill="#f59e0b" fill-opacity="0.12"/>
+<rect x="433.6" y="28" width="31.2" height="266" fill="#f59e0b" fill-opacity="0.12"/>
+<rect x="540.2" y="28" width="10.7" height="266" fill="#f59e0b" fill-opacity="0.12"/>
+<rect x="714.1" y="28" width="7.4" height="266" fill="#f59e0b" fill-opacity="0.12"/>
+<rect x="725.5" y="28" width="18.9" height="266" fill="#f59e0b" fill-opacity="0.12"/>
+<rect x="841.2" y="28" width="9.0" height="266" fill="#f59e0b" fill-opacity="0.12"/>
+<line x1="72" y1="294.0" x2="892" y2="294.0" stroke="#334155" stroke-width="1" stroke-dasharray="3,4"/>
+<text x="62" y="298.0" text-anchor="end" fill="#94a3b8" font-size="11">0</text>
+<line x1="72" y1="227.5" x2="892" y2="227.5" stroke="#334155" stroke-width="1" stroke-dasharray="3,4"/>
+<text x="62" y="231.5" text-anchor="end" fill="#94a3b8" font-size="11">37,500</text>
+<line x1="72" y1="161.0" x2="892" y2="161.0" stroke="#334155" stroke-width="1" stroke-dasharray="3,4"/>
+<text x="62" y="165.0" text-anchor="end" fill="#94a3b8" font-size="11">75,000</text>
+<line x1="72" y1="94.5" x2="892" y2="94.5" stroke="#334155" stroke-width="1" stroke-dasharray="3,4"/>
+<text x="62" y="98.5" text-anchor="end" fill="#94a3b8" font-size="11">112,500</text>
+<line x1="72" y1="28.0" x2="892" y2="28.0" stroke="#334155" stroke-width="1" stroke-dasharray="3,4"/>
+<text x="62" y="32.0" text-anchor="end" fill="#94a3b8" font-size="11">150,000</text>
+<line x1="72.0" y1="28" x2="72.0" y2="294" stroke="#1e293b" stroke-width="1"/>
+<text x="72.0" y="324" text-anchor="middle" fill="#94a3b8" font-size="11">Yr 0</text>
+<line x1="208.7" y1="28" x2="208.7" y2="294" stroke="#1e293b" stroke-width="1"/>
+<text x="208.7" y="324" text-anchor="middle" fill="#94a3b8" font-size="11">Yr 1,667</text>
+<line x1="345.3" y1="28" x2="345.3" y2="294" stroke="#1e293b" stroke-width="1"/>
+<text x="345.3" y="324" text-anchor="middle" fill="#94a3b8" font-size="11">Yr 3,333</text>
+<line x1="482.0" y1="28" x2="482.0" y2="294" stroke="#1e293b" stroke-width="1"/>
+<text x="482.0" y="324" text-anchor="middle" fill="#94a3b8" font-size="11">Yr 5,000</text>
+<line x1="618.7" y1="28" x2="618.7" y2="294" stroke="#1e293b" stroke-width="1"/>
+<text x="618.7" y="324" text-anchor="middle" fill="#94a3b8" font-size="11">Yr 6,667</text>
+<line x1="755.3" y1="28" x2="755.3" y2="294" stroke="#1e293b" stroke-width="1"/>
+<text x="755.3" y="324" text-anchor="middle" fill="#94a3b8" font-size="11">Yr 8,333</text>
+<line x1="892.0" y1="28" x2="892.0" y2="294" stroke="#1e293b" stroke-width="1"/>
+<text x="892.0" y="324" text-anchor="middle" fill="#94a3b8" font-size="11">Yr 10,000</text>
+<polygon points="72.1,294.0 72.1,293.8 73.6,293.7 75.3,293.6 76.9,293.6 78.6,293.3 80.2,292.8 81.8,292.1 83.5,290.9 85.1,288.9 86.8,287.5 88.4,283.5 90.0,277.2 91.7,271.7 93.3,261.0 95.0,247.0 96.6,254.7 98.2,234.2 99.9,208.7 101.5,199.5 103.2,175.8 104.8,152.9 106.4,160.9 108.1,141.6 109.7,121.3 111.4,146.5 113.0,123.4 114.6,102.7 116.3,139.0 117.9,117.8 119.6,100.8 121.2,176.1 122.8,133.4 124.5,102.2 126.1,126.4 127.8,105.4 129.4,87.6 131.0,124.2 132.7,105.9 134.3,90.8 136.0,119.5 137.6,102.2 139.2,84.1 140.9,115.1 142.5,95.0 144.2,74.8 145.8,155.2 147.4,104.3 149.1,63.7 150.7,104.9 152.4,83.4 154.0,62.8 155.6,98.9 157.3,77.0 158.9,60.7 160.6,105.1 162.2,84.8 163.8,71.5 165.5,101.6 167.1,85.2 168.8,70.0 170.4,97.7 172.0,79.8 173.7,63.4 175.3,89.9 177.0,72.8 178.6,59.5 180.2,90.4 181.9,74.0 183.5,60.0 185.2,91.7 186.8,73.4 188.4,59.2 190.1,95.4 191.7,76.9 193.4,62.1 195.0,163.9 196.6,118.1 198.3,87.0 199.9,123.0 201.6,108.5 203.2,94.9 204.8,119.3 206.5,104.8 208.1,89.2 209.8,122.7 211.4,108.3 213.0,93.2 214.7,125.7 216.3,113.4 218.0,101.3 219.6,170.7 221.2,127.1 222.9,95.3 224.5,112.1 226.2,94.9 227.8,79.9 229.4,102.0 231.1,87.6 232.7,74.6 234.4,96.4 236.0,79.7 237.6,65.6 239.3,94.3 240.9,75.4 242.6,61.4 244.2,159.2 245.8,112.5 247.5,78.4 249.1,109.9 250.8,90.6 252.4,74.8 254.0,115.7 255.7,99.6 257.3,86.5 259.0,110.3 260.6,93.0 262.2,79.9 263.9,108.9 265.5,90.8 267.2,74.3 268.8,151.3 270.4,100.3 272.1,66.8 273.7,100.5 275.4,79.3 277.0,61.9 278.6,99.6 280.3,78.5 281.9,61.5 283.6,100.7 285.2,80.4 286.8,63.6 288.5,99.6 290.1,78.1 291.8,61.4 293.4,163.1 295.0,116.2 296.7,78.3 298.3,116.1 300.0,95.3 301.6,74.3 303.2,110.5 304.9,88.5 306.5,70.3 308.2,105.8 309.8,82.7 311.4,64.8 313.1,109.2 314.7,86.9 316.4,63.0 318.0,167.7 319.6,122.6 321.3,89.3 322.9,128.2 324.6,103.7 326.2,83.0 327.8,125.5 329.5,95.9 331.1,66.7 332.8,101.7 334.4,76.0 336.0,56.5 337.7,107.6 339.3,86.4 341.0,67.3 342.6,162.3 344.2,114.3 345.9,79.9 347.5,112.1 349.2,91.5 350.8,72.9 352.4,105.7 354.1,79.8 355.7,56.9 357.4,90.2 359.0,67.8 360.6,49.0 362.3,90.6 363.9,68.6 365.6,49.2 367.2,158.3 368.8,108.9 370.5,70.6 372.1,106.3 373.8,83.3 375.4,67.0 377.0,103.9 378.7,81.0 380.3,63.4 382.0,106.8 383.6,82.0 385.2,62.1 386.9,102.5 388.5,77.8 390.2,57.2 391.8,150.8 393.4,98.6 395.1,60.8 396.7,98.6 398.4,77.7 400.0,59.6 401.6,100.4 403.3,79.2 404.9,58.3 406.6,98.8 408.2,77.1 409.8,60.0 411.5,97.1 413.1,76.2 414.8,60.1 416.4,155.3 418.0,107.4 419.7,71.1 421.3,110.3 423.0,88.0 424.6,71.2 426.2,109.7 427.9,86.7 429.5,67.6 431.2,101.4 432.8,77.1 434.4,60.4 436.1,96.2 437.7,74.5 439.4,56.4 441.0,99.1 442.6,78.0 444.3,58.1 445.9,96.4 447.6,75.3 449.2,57.3 450.8,96.9 452.5,74.5 454.1,56.0 455.8,98.0 457.4,75.7 459.0,56.9 460.7,95.8 462.3,73.7 464.0,56.3 465.6,156.8 467.2,107.7 468.9,71.7 470.5,116.0 472.2,90.0 473.8,68.8 475.4,112.9 477.1,86.5 478.7,59.8 480.4,102.0 482.0,72.4 483.6,52.4 485.3,95.3 486.9,72.1 488.6,51.2 490.2,166.3 491.8,120.1 493.5,87.6 495.1,132.6 496.8,106.1 498.4,82.8 500.0,124.3 501.7,95.7 503.3,73.9 505.0,119.2 506.6,89.4 508.2,64.6 509.9,113.5 511.5,83.0 513.2,59.3 514.8,163.6 516.4,114.9 518.1,77.9 519.7,133.9 521.4,102.2 523.0,75.5 524.6,127.3 526.3,95.4 527.9,66.1 529.6,129.4 531.2,101.2 532.8,76.5 534.5,126.0 536.1,99.9 537.8,74.7 539.4,176.6 541.0,135.6 542.7,101.9 544.3,141.0 546.0,115.0 547.6,93.4 549.2,126.5 550.9,101.7 552.5,80.4 554.2,125.1 555.8,95.0 557.4,71.8 559.1,120.0 560.7,89.7 562.4,64.8 564.0,157.3 565.6,107.6 567.3,74.0 568.9,132.9 570.6,104.0 572.2,75.1 573.8,119.6 575.5,86.6 577.1,60.8 578.8,110.1 580.4,77.4 582.0,53.3 583.7,111.3 585.3,81.3 587.0,55.1 588.6,156.0 590.2,107.0 591.9,68.2 593.5,123.7 595.2,92.4 596.8,65.6 598.4,126.0 600.1,95.7 601.7,69.9 603.4,117.9 605.0,88.0 606.6,63.2 608.3,112.4 609.9,81.4 611.6,53.6 613.2,144.2 614.8,90.2 616.5,54.4 618.1,100.6 619.8,72.0 621.4,52.4 623.0,104.7 624.7,76.5 626.3,51.9 628.0,111.3 629.6,88.0 631.2,66.9 632.9,111.0 634.5,87.4 636.2,66.7 637.8,153.4 639.4,101.3 641.1,63.3 642.7,101.2 644.4,72.8 646.0,52.1 647.6,106.5 649.3,84.3 650.9,66.9 652.6,116.8 654.2,98.8 655.8,80.2 657.5,110.0 659.1,88.7 660.8,73.2 662.4,174.1 664.0,134.1 665.7,102.2 667.3,127.3 669.0,109.9 670.6,93.5 672.2,119.0 673.9,98.3 675.5,78.2 677.2,107.7 678.8,84.6 680.4,65.7 682.1,93.4 683.7,72.8 685.4,57.0 687.0,158.8 688.6,110.6 690.3,76.9 691.9,116.8 693.6,96.5 695.2,76.1 696.8,113.8 698.5,91.4 700.1,70.4 701.8,108.3 703.4,85.0 705.0,65.7 706.7,104.8 708.3,79.4 710.0,62.0 711.6,153.5 713.2,102.8 714.9,65.8 716.5,105.6 718.2,85.4 719.8,68.3 721.4,114.7 723.1,95.8 724.7,79.3 726.4,109.6 728.0,91.9 729.6,77.1 731.3,108.0 732.9,89.7 734.6,75.2 736.2,107.1 737.8,88.4 739.5,71.1 741.1,103.0 742.8,83.1 744.4,66.8 746.0,108.1 747.7,84.7 749.3,63.9 751.0,106.1 752.6,82.7 754.2,61.6 755.9,105.9 757.5,82.9 759.2,64.2 760.8,158.2 762.4,113.9 764.1,81.5 765.7,121.7 767.4,98.4 769.0,78.9 770.6,119.6 772.3,94.5 773.9,73.5 775.6,110.5 777.2,83.5 778.8,69.0 780.5,111.4 782.1,90.1 783.8,69.9 785.4,170.5 787.0,126.6 788.7,94.3 790.3,130.2 792.0,107.9 793.6,88.2 795.2,124.2 796.9,97.5 798.5,71.0 800.2,99.5 801.8,75.1 803.4,57.5 805.1,98.8 806.7,76.5 808.4,57.3 810.0,152.0 811.6,101.3 813.3,61.3 814.9,100.6 816.6,79.9 818.2,58.9 819.8,111.0 821.5,96.2 823.1,83.5 824.8,109.2 826.4,92.0 828.0,79.6 829.7,105.8 831.3,86.3 833.0,66.6 834.6,152.6 836.2,102.6 837.9,68.4 839.5,97.1 841.2,79.9 842.8,64.1 844.4,97.6 846.1,85.6 847.7,74.1 849.4,90.9 851.0,79.4 852.6,69.2 854.3,90.9 855.9,75.5 857.6,63.8 859.2,173.2 860.8,129.3 862.5,97.1 864.1,121.3 865.8,102.3 867.4,87.1 869.0,116.3 870.7,94.5 872.3,73.4 874.0,101.1 875.6,81.2 877.2,67.5 878.9,95.6 880.5,75.9 882.2,59.5 883.8,163.8 885.4,121.8 887.1,89.7 888.7,124.9 890.4,104.0 892.0,86.1 892.0,294.0" fill="url(#popGrad)"/>
+<polyline points="72.1,293.8 73.6,293.7 75.3,293.6 76.9,293.6 78.6,293.3 80.2,292.8 81.8,292.1 83.5,290.9 85.1,288.9 86.8,287.5 88.4,283.5 90.0,277.2 91.7,271.7 93.3,261.0 95.0,247.0 96.6,254.7 98.2,234.2 99.9,208.7 101.5,199.5 103.2,175.8 104.8,152.9 106.4,160.9 108.1,141.6 109.7,121.3 111.4,146.5 113.0,123.4 114.6,102.7 116.3,139.0 117.9,117.8 119.6,100.8 121.2,176.1 122.8,133.4 124.5,102.2 126.1,126.4 127.8,105.4 129.4,87.6 131.0,124.2 132.7,105.9 134.3,90.8 136.0,119.5 137.6,102.2 139.2,84.1 140.9,115.1 142.5,95.0 144.2,74.8 145.8,155.2 147.4,104.3 149.1,63.7 150.7,104.9 152.4,83.4 154.0,62.8 155.6,98.9 157.3,77.0 158.9,60.7 160.6,105.1 162.2,84.8 163.8,71.5 165.5,101.6 167.1,85.2 168.8,70.0 170.4,97.7 172.0,79.8 173.7,63.4 175.3,89.9 177.0,72.8 178.6,59.5 180.2,90.4 181.9,74.0 183.5,60.0 185.2,91.7 186.8,73.4 188.4,59.2 190.1,95.4 191.7,76.9 193.4,62.1 195.0,163.9 196.6,118.1 198.3,87.0 199.9,123.0 201.6,108.5 203.2,94.9 204.8,119.3 206.5,104.8 208.1,89.2 209.8,122.7 211.4,108.3 213.0,93.2 214.7,125.7 216.3,113.4 218.0,101.3 219.6,170.7 221.2,127.1 222.9,95.3 224.5,112.1 226.2,94.9 227.8,79.9 229.4,102.0 231.1,87.6 232.7,74.6 234.4,96.4 236.0,79.7 237.6,65.6 239.3,94.3 240.9,75.4 242.6,61.4 244.2,159.2 245.8,112.5 247.5,78.4 249.1,109.9 250.8,90.6 252.4,74.8 254.0,115.7 255.7,99.6 257.3,86.5 259.0,110.3 260.6,93.0 262.2,79.9 263.9,108.9 265.5,90.8 267.2,74.3 268.8,151.3 270.4,100.3 272.1,66.8 273.7,100.5 275.4,79.3 277.0,61.9 278.6,99.6 280.3,78.5 281.9,61.5 283.6,100.7 285.2,80.4 286.8,63.6 288.5,99.6 290.1,78.1 291.8,61.4 293.4,163.1 295.0,116.2 296.7,78.3 298.3,116.1 300.0,95.3 301.6,74.3 303.2,110.5 304.9,88.5 306.5,70.3 308.2,105.8 309.8,82.7 311.4,64.8 313.1,109.2 314.7,86.9 316.4,63.0 318.0,167.7 319.6,122.6 321.3,89.3 322.9,128.2 324.6,103.7 326.2,83.0 327.8,125.5 329.5,95.9 331.1,66.7 332.8,101.7 334.4,76.0 336.0,56.5 337.7,107.6 339.3,86.4 341.0,67.3 342.6,162.3 344.2,114.3 345.9,79.9 347.5,112.1 349.2,91.5 350.8,72.9 352.4,105.7 354.1,79.8 355.7,56.9 357.4,90.2 359.0,67.8 360.6,49.0 362.3,90.6 363.9,68.6 365.6,49.2 367.2,158.3 368.8,108.9 370.5,70.6 372.1,106.3 373.8,83.3 375.4,67.0 377.0,103.9 378.7,81.0 380.3,63.4 382.0,106.8 383.6,82.0 385.2,62.1 386.9,102.5 388.5,77.8 390.2,57.2 391.8,150.8 393.4,98.6 395.1,60.8 396.7,98.6 398.4,77.7 400.0,59.6 401.6,100.4 403.3,79.2 404.9,58.3 406.6,98.8 408.2,77.1 409.8,60.0 411.5,97.1 413.1,76.2 414.8,60.1 416.4,155.3 418.0,107.4 419.7,71.1 421.3,110.3 423.0,88.0 424.6,71.2 426.2,109.7 427.9,86.7 429.5,67.6 431.2,101.4 432.8,77.1 434.4,60.4 436.1,96.2 437.7,74.5 439.4,56.4 441.0,99.1 442.6,78.0 444.3,58.1 445.9,96.4 447.6,75.3 449.2,57.3 450.8,96.9 452.5,74.5 454.1,56.0 455.8,98.0 457.4,75.7 459.0,56.9 460.7,95.8 462.3,73.7 464.0,56.3 465.6,156.8 467.2,107.7 468.9,71.7 470.5,116.0 472.2,90.0 473.8,68.8 475.4,112.9 477.1,86.5 478.7,59.8 480.4,102.0 482.0,72.4 483.6,52.4 485.3,95.3 486.9,72.1 488.6,51.2 490.2,166.3 491.8,120.1 493.5,87.6 495.1,132.6 496.8,106.1 498.4,82.8 500.0,124.3 501.7,95.7 503.3,73.9 505.0,119.2 506.6,89.4 508.2,64.6 509.9,113.5 511.5,83.0 513.2,59.3 514.8,163.6 516.4,114.9 518.1,77.9 519.7,133.9 521.4,102.2 523.0,75.5 524.6,127.3 526.3,95.4 527.9,66.1 529.6,129.4 531.2,101.2 532.8,76.5 534.5,126.0 536.1,99.9 537.8,74.7 539.4,176.6 541.0,135.6 542.7,101.9 544.3,141.0 546.0,115.0 547.6,93.4 549.2,126.5 550.9,101.7 552.5,80.4 554.2,125.1 555.8,95.0 557.4,71.8 559.1,120.0 560.7,89.7 562.4,64.8 564.0,157.3 565.6,107.6 567.3,74.0 568.9,132.9 570.6,104.0 572.2,75.1 573.8,119.6 575.5,86.6 577.1,60.8 578.8,110.1 580.4,77.4 582.0,53.3 583.7,111.3 585.3,81.3 587.0,55.1 588.6,156.0 590.2,107.0 591.9,68.2 593.5,123.7 595.2,92.4 596.8,65.6 598.4,126.0 600.1,95.7 601.7,69.9 603.4,117.9 605.0,88.0 606.6,63.2 608.3,112.4 609.9,81.4 611.6,53.6 613.2,144.2 614.8,90.2 616.5,54.4 618.1,100.6 619.8,72.0 621.4,52.4 623.0,104.7 624.7,76.5 626.3,51.9 628.0,111.3 629.6,88.0 631.2,66.9 632.9,111.0 634.5,87.4 636.2,66.7 637.8,153.4 639.4,101.3 641.1,63.3 642.7,101.2 644.4,72.8 646.0,52.1 647.6,106.5 649.3,84.3 650.9,66.9 652.6,116.8 654.2,98.8 655.8,80.2 657.5,110.0 659.1,88.7 660.8,73.2 662.4,174.1 664.0,134.1 665.7,102.2 667.3,127.3 669.0,109.9 670.6,93.5 672.2,119.0 673.9,98.3 675.5,78.2 677.2,107.7 678.8,84.6 680.4,65.7 682.1,93.4 683.7,72.8 685.4,57.0 687.0,158.8 688.6,110.6 690.3,76.9 691.9,116.8 693.6,96.5 695.2,76.1 696.8,113.8 698.5,91.4 700.1,70.4 701.8,108.3 703.4,85.0 705.0,65.7 706.7,104.8 708.3,79.4 710.0,62.0 711.6,153.5 713.2,102.8 714.9,65.8 716.5,105.6 718.2,85.4 719.8,68.3 721.4,114.7 723.1,95.8 724.7,79.3 726.4,109.6 728.0,91.9 729.6,77.1 731.3,108.0 732.9,89.7 734.6,75.2 736.2,107.1 737.8,88.4 739.5,71.1 741.1,103.0 742.8,83.1 744.4,66.8 746.0,108.1 747.7,84.7 749.3,63.9 751.0,106.1 752.6,82.7 754.2,61.6 755.9,105.9 757.5,82.9 759.2,64.2 760.8,158.2 762.4,113.9 764.1,81.5 765.7,121.7 767.4,98.4 769.0,78.9 770.6,119.6 772.3,94.5 773.9,73.5 775.6,110.5 777.2,83.5 778.8,69.0 780.5,111.4 782.1,90.1 783.8,69.9 785.4,170.5 787.0,126.6 788.7,94.3 790.3,130.2 792.0,107.9 793.6,88.2 795.2,124.2 796.9,97.5 798.5,71.0 800.2,99.5 801.8,75.1 803.4,57.5 805.1,98.8 806.7,76.5 808.4,57.3 810.0,152.0 811.6,101.3 813.3,61.3 814.9,100.6 816.6,79.9 818.2,58.9 819.8,111.0 821.5,96.2 823.1,83.5 824.8,109.2 826.4,92.0 828.0,79.6 829.7,105.8 831.3,86.3 833.0,66.6 834.6,152.6 836.2,102.6 837.9,68.4 839.5,97.1 841.2,79.9 842.8,64.1 844.4,97.6 846.1,85.6 847.7,74.1 849.4,90.9 851.0,79.4 852.6,69.2 854.3,90.9 855.9,75.5 857.6,63.8 859.2,173.2 860.8,129.3 862.5,97.1 864.1,121.3 865.8,102.3 867.4,87.1 869.0,116.3 870.7,94.5 872.3,73.4 874.0,101.1 875.6,81.2 877.2,67.5 878.9,95.6 880.5,75.9 882.2,59.5 883.8,163.8 885.4,121.8 887.1,89.7 888.7,124.9 890.4,104.0 892.0,86.1" fill="none" stroke="#38bdf8" stroke-width="2.2"/>
+<line x1="145.8" y1="28" x2="145.8" y2="294" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 900: DRAGONBOND_FORGED — TURNING POINT: Seraphina of House Highfang ventured into the wyrm lairs near Cindermaw and forged a bloodline Dragonbond! House Highfang now commands the flame.</title></line>
+<circle cx="145.8" cy="34" r="4" fill="#f59e0b"><title>Year 900: DRAGONBOND_FORGED — TURNING POINT: Seraphina of House Highfang ventured into the wyrm lairs near Cindermaw and forged a bloodline Dragonbond! House Highfang now commands the flame.</title></circle>
+<line x1="149.7" y1="28" x2="149.7" y2="294" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 947: DRAGONBOND_LOST — END OF AN ERA: House Highfang went extinct after 166 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></line>
+<circle cx="149.7" cy="34" r="4" fill="#ef4444"><title>Year 947: DRAGONBOND_LOST — END OF AN ERA: House Highfang went extinct after 166 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></circle>
+<line x1="163.9" y1="28" x2="163.9" y2="294" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 1121: DRAGONBOND_FORGED — TURNING POINT: Isadora of House Ravenweaver ventured into the wyrm lairs near Glimmercrag and forged a bloodline Dragonbond! House Ravenweaver now commands the flame.</title></line>
+<circle cx="163.9" cy="34" r="4" fill="#f59e0b"><title>Year 1121: DRAGONBOND_FORGED — TURNING POINT: Isadora of House Ravenweaver ventured into the wyrm lairs near Glimmercrag and forged a bloodline Dragonbond! House Ravenweaver now commands the flame.</title></circle>
+<line x1="184.3" y1="28" x2="184.3" y2="294" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 1370: DRAGONBOND_LOST — END OF AN ERA: House Ravenweaver went extinct after 331 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></line>
+<circle cx="184.3" cy="34" r="4" fill="#ef4444"><title>Year 1370: DRAGONBOND_LOST — END OF AN ERA: House Ravenweaver went extinct after 331 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></circle>
+<line x1="394.5" y1="28" x2="394.5" y2="294" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 3933: DRAGONBOND_FORGED — TURNING POINT: Soren of House Flamemoor ventured into the wyrm lairs near Lostarch and forged a bloodline Dragonbond! House Flamemoor now commands the flame.</title></line>
+<circle cx="394.5" cy="34" r="4" fill="#f59e0b"><title>Year 3933: DRAGONBOND_FORGED — TURNING POINT: Soren of House Flamemoor ventured into the wyrm lairs near Lostarch and forged a bloodline Dragonbond! House Flamemoor now commands the flame.</title></circle>
+<line x1="413.9" y1="28" x2="413.9" y2="294" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 4170: DRAGONBOND_LOST — END OF AN ERA: House Flamemoor went extinct after 270 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></line>
+<circle cx="413.9" cy="34" r="4" fill="#ef4444"><title>Year 4170: DRAGONBOND_LOST — END OF AN ERA: House Flamemoor went extinct after 270 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></circle>
+<line x1="433.0" y1="28" x2="433.0" y2="294" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 4403: DRAGONBOND_FORGED — TURNING POINT: Valeria of House Starbrook ventured into the wyrm lairs near Scorchridge and forged a bloodline Dragonbond! House Starbrook now commands the flame.</title></line>
+<circle cx="433.0" cy="34" r="4" fill="#f59e0b"><title>Year 4403: DRAGONBOND_FORGED — TURNING POINT: Valeria of House Starbrook ventured into the wyrm lairs near Scorchridge and forged a bloodline Dragonbond! House Starbrook now commands the flame.</title></circle>
+<line x1="464.6" y1="28" x2="464.6" y2="294" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 4788: DRAGONBOND_LOST — END OF AN ERA: House Starbrook went extinct after 406 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></line>
+<circle cx="464.6" cy="34" r="4" fill="#ef4444"><title>Year 4788: DRAGONBOND_LOST — END OF AN ERA: House Starbrook went extinct after 406 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></circle>
+<line x1="540.1" y1="28" x2="540.1" y2="294" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 5708: DRAGONBOND_FORGED — TURNING POINT: Leander of House Ravenwatch-729 ventured into the wyrm lairs near Glimmercrag and forged a bloodline Dragonbond! House Ravenwatch-729 now commands the flame.</title></line>
+<circle cx="540.1" cy="34" r="4" fill="#f59e0b"><title>Year 5708: DRAGONBOND_FORGED — TURNING POINT: Leander of House Ravenwatch-729 ventured into the wyrm lairs near Glimmercrag and forged a bloodline Dragonbond! House Ravenwatch-729 now commands the flame.</title></circle>
+<line x1="550.5" y1="28" x2="550.5" y2="294" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 5835: DRAGONBOND_LOST — END OF AN ERA: House Ravenwatch-729 went extinct after 142 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></line>
+<circle cx="550.5" cy="34" r="4" fill="#ef4444"><title>Year 5835: DRAGONBOND_LOST — END OF AN ERA: House Ravenwatch-729 went extinct after 142 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></circle>
+<line x1="713.8" y1="28" x2="713.8" y2="294" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 7827: DRAGONBOND_FORGED — TURNING POINT: Valeria of House Drakebane-996 ventured into the wyrm lairs near Cindercrucible and forged a bloodline Dragonbond! House Drakebane-996 now commands the flame.</title></line>
+<circle cx="713.8" cy="34" r="4" fill="#f59e0b"><title>Year 7827: DRAGONBOND_FORGED — TURNING POINT: Valeria of House Drakebane-996 ventured into the wyrm lairs near Cindercrucible and forged a bloodline Dragonbond! House Drakebane-996 now commands the flame.</title></circle>
+<line x1="720.8" y1="28" x2="720.8" y2="294" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 7912: DRAGONBOND_LOST — END OF AN ERA: House Drakebane-996 went extinct after 172 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></line>
+<circle cx="720.8" cy="34" r="4" fill="#ef4444"><title>Year 7912: DRAGONBOND_LOST — END OF AN ERA: House Drakebane-996 went extinct after 172 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></circle>
+<line x1="725.2" y1="28" x2="725.2" y2="294" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 7966: DRAGONBOND_FORGED — TURNING POINT: Daria of House Goldcrest-962 ventured into the wyrm lairs near Scorchpeak and forged a bloodline Dragonbond! House Goldcrest-962 now commands the flame.</title></line>
+<circle cx="725.2" cy="34" r="4" fill="#f59e0b"><title>Year 7966: DRAGONBOND_FORGED — TURNING POINT: Daria of House Goldcrest-962 ventured into the wyrm lairs near Scorchpeak and forged a bloodline Dragonbond! House Goldcrest-962 now commands the flame.</title></circle>
+<line x1="744.2" y1="28" x2="744.2" y2="294" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 8198: DRAGONBOND_LOST — END OF AN ERA: House Goldcrest-962 went extinct after 719 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></line>
+<circle cx="744.2" cy="34" r="4" fill="#ef4444"><title>Year 8198: DRAGONBOND_LOST — END OF AN ERA: House Goldcrest-962 went extinct after 719 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></circle>
+<line x1="841.1" y1="28" x2="841.1" y2="294" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 9379: DRAGONBOND_FORGED — TURNING POINT: Maren of House Duskcloak-1234 ventured into the wyrm lairs near Glimmercrag and forged a bloodline Dragonbond! House Duskcloak-1234 now commands the flame.</title></line>
+<circle cx="841.1" cy="34" r="4" fill="#f59e0b"><title>Year 9379: DRAGONBOND_FORGED — TURNING POINT: Maren of House Duskcloak-1234 ventured into the wyrm lairs near Glimmercrag and forged a bloodline Dragonbond! House Duskcloak-1234 now commands the flame.</title></circle>
+<line x1="849.9" y1="28" x2="849.9" y2="294" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"><title>Year 9487: DRAGONBOND_LOST — END OF AN ERA: House Duskcloak-1234 went extinct after 109 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></line>
+<circle cx="849.9" cy="34" r="4" fill="#ef4444"><title>Year 9487: DRAGONBOND_LOST — END OF AN ERA: House Duskcloak-1234 went extinct after 109 years. Their bloodline Dragonbond died with them, leaving the eastern corridor vulnerable once more.</title></circle>
+<line x1="72" y1="28" x2="72" y2="294" stroke="#475569" stroke-width="1.2"/>
+<line x1="72" y1="294" x2="892" y2="294" stroke="#475569" stroke-width="1.2"/>
+<text x="18" y="161.0" transform="rotate(-90 18 161.0)" text-anchor="middle" fill="#cbd5e1" font-size="11">Total Population</text>
+</svg>
+  </section>
+
+  <section class="panel">
+    <h2>2D Fantasy Continent Map</h2>
+    <p class="sub">Hover any region, city, or ruin for telemetry. Golden dashed halos indicate settlements shielded by an active Dragonbound dynasty; red crosses mark razed ruins.</p>
+    <div class="map-grid">
+      <div><svg viewBox="0 0 620 500" class="map-svg" role="img" aria-label="2D Continent Map">
+<rect x="36" y="36" width="548" height="428" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+<rect x="36" y="36" width="285.0" height="428" rx="10" fill="#132235" opacity="0.75"/>
+<rect x="321.0" y="36" width="263.0" height="428" rx="6" fill="#7f1d1d" fill-opacity="0.28"/>
+<line x1="321.0" y1="36" x2="321.0" y2="464" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="6,4"/>
+<text x="46" y="54" fill="#7dd3fc" font-size="11" font-weight="600">WESTERN FRONTIER (SAFE)</text>
+<text x="331.0" y="54" fill="#fca5a5" font-size="11" font-weight="600">DRAGON MIGRATION CORRIDOR (DANGER ZONE)</text>
+<line x1="145.6" y1="36" x2="145.6" y2="464" stroke="#1e293b" stroke-width="1"/>
+<line x1="36" y1="121.6" x2="584" y2="121.6" stroke="#1e293b" stroke-width="1"/>
+<line x1="255.2" y1="36" x2="255.2" y2="464" stroke="#1e293b" stroke-width="1"/>
+<line x1="36" y1="207.2" x2="584" y2="207.2" stroke="#1e293b" stroke-width="1"/>
+<line x1="364.8" y1="36" x2="364.8" y2="464" stroke="#1e293b" stroke-width="1"/>
+<line x1="36" y1="292.8" x2="584" y2="292.8" stroke="#1e293b" stroke-width="1"/>
+<line x1="474.4" y1="36" x2="474.4" y2="464" stroke="#1e293b" stroke-width="1"/>
+<line x1="36" y1="378.4" x2="584" y2="378.4" stroke="#1e293b" stroke-width="1"/>
+<circle cx="111.6" cy="217.5" r="4.5" fill="#38bdf8" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Wreckfall Haven (Safe Coast) | Danger: No | Fertility: 1.06 | Relics: 0.65 | Status: Discovered</title></circle>
+<circle cx="139.0" cy="384.4" r="4.5" fill="#38bdf8" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Saltbay (Safe Coast) | Danger: No | Fertility: 1.07 | Relics: 0.59 | Status: Discovered</title></circle>
+<circle cx="97.4" cy="301.4" r="4.5" fill="#38bdf8" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Covehaven (Safe Coast) | Danger: No | Fertility: 1.08 | Relics: 0.63 | Status: Discovered</title></circle>
+<circle cx="102.9" cy="93.8" r="4.5" fill="#38bdf8" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Breakerbay (Safe Coast) | Danger: No | Fertility: 1.0 | Relics: 0.73 | Status: Discovered</title></circle>
+<circle cx="284.2" cy="202.5" r="4.5" fill="#22c55e" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Whisperbough (Ancient Forest) | Danger: No | Fertility: 1.19 | Relics: 1.01 | Status: Discovered</title></circle>
+<circle cx="227.3" cy="364.3" r="4.5" fill="#22c55e" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Verdantwood (Ancient Forest) | Danger: No | Fertility: 1.27 | Relics: 1.01 | Status: Discovered</title></circle>
+<circle cx="250.8" cy="261.6" r="4.5" fill="#22c55e" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Whisperhold (Ancient Forest) | Danger: No | Fertility: 1.3 | Relics: 0.92 | Status: Discovered</title></circle>
+<circle cx="186.2" cy="126.7" r="4.5" fill="#22c55e" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Sylvanbough (Ancient Forest) | Danger: No | Fertility: 1.34 | Relics: 1.07 | Status: Discovered</title></circle>
+<circle cx="217.9" cy="419.9" r="4.5" fill="#22c55e" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Sylvangrove (Ancient Forest) | Danger: No | Fertility: 1.42 | Relics: 0.86 | Status: Discovered</title></circle>
+<circle cx="326.4" cy="164.8" r="4.5" fill="#a78bfa" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Starheights (Mystic Highlands) | Danger: Yes | Fertility: 1.1 | Relics: 1.62 | Status: Discovered</title></circle>
+<circle cx="281.0" cy="70.2" r="4.5" fill="#a78bfa" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Silvertor (Mystic Highlands) | Danger: No | Fertility: 0.9 | Relics: 1.64 | Status: Discovered</title></circle>
+<circle cx="335.8" cy="101.1" r="4.5" fill="#a78bfa" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Glimmercrag (Mystic Highlands) | Danger: Yes | Fertility: 1.12 | Relics: 1.5 | Status: Discovered</title></circle>
+<circle cx="291.4" cy="416.9" r="4.5" fill="#a78bfa" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Cloudwatch (Mystic Highlands) | Danger: No | Fertility: 0.97 | Relics: 1.67 | Status: Discovered</title></circle>
+<circle cx="241.5" cy="149.4" r="4.5" fill="#a78bfa" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Aetherwatch (Mystic Highlands) | Danger: No | Fertility: 1.04 | Relics: 1.39 | Status: Discovered</title></circle>
+<circle cx="356.6" cy="307.8" r="4.5" fill="#f59e0b" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Hollowruin (Sunken Ruins) | Danger: Yes | Fertility: 0.85 | Relics: 2.21 | Status: Discovered</title></circle>
+<circle cx="428.4" cy="143.9" r="4.5" fill="#f59e0b" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Lostarch (Sunken Ruins) | Danger: Yes | Fertility: 0.92 | Relics: 1.96 | Status: Discovered</title></circle>
+<circle cx="377.4" cy="194.8" r="4.5" fill="#f59e0b" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Lostsanctum (Sunken Ruins) | Danger: Yes | Fertility: 0.87 | Relics: 2.02 | Status: Discovered</title></circle>
+<circle cx="428.4" cy="372.0" r="4.5" fill="#f59e0b" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Lostvault (Sunken Ruins) | Danger: Yes | Fertility: 0.96 | Relics: 2.02 | Status: Discovered</title></circle>
+<circle cx="409.7" cy="245.3" r="4.5" fill="#f59e0b" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Hollowcitadel (Sunken Ruins) | Danger: Yes | Fertility: 0.87 | Relics: 1.78 | Status: Discovered</title></circle>
+<circle cx="542.4" cy="260.7" r="4.5" fill="#ef4444" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Cindermaw (Dragon Peaks) | Danger: Yes | Fertility: 0.72 | Relics: 2.18 | Status: Discovered</title></circle>
+<circle cx="468.4" cy="282.5" r="4.5" fill="#ef4444" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Scorchridge (Dragon Peaks) | Danger: Yes | Fertility: 0.81 | Relics: 2.4 | Status: Discovered</title></circle>
+<circle cx="491.4" cy="396.8" r="4.5" fill="#ef4444" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Scorchpeak (Dragon Peaks) | Danger: Yes | Fertility: 0.78 | Relics: 2.64 | Status: Discovered</title></circle>
+<circle cx="533.0" cy="319.8" r="4.5" fill="#ef4444" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Cindercrucible (Dragon Peaks) | Danger: Yes | Fertility: 0.84 | Relics: 2.24 | Status: Discovered</title></circle>
+<circle cx="502.3" cy="172.1" r="4.5" fill="#ef4444" fill-opacity="0.75" stroke="#0f172a" stroke-width="1"><title>Ashcrucible (Dragon Peaks) | Danger: Yes | Fertility: 0.76 | Relics: 2.47 | Status: Discovered</title></circle>
+<g opacity="0.65"><title>RUINS of Wreckfall Haven (Safe Coast) | Founded Yr 1, Destroyed Yr 3000</title><line x1="107.6" y1="213.5" x2="115.6" y2="221.5" stroke="#fb7185" stroke-width="1.6"/><line x1="115.6" y1="213.5" x2="107.6" y2="221.5" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Silvertor (Mystic Highlands) | Founded Yr 23, Destroyed Yr 5100</title><line x1="277.0" y1="66.2" x2="285.0" y2="74.2" stroke="#fb7185" stroke-width="1.6"/><line x1="285.0" y1="66.2" x2="277.0" y2="74.2" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cindermaw (Dragon Peaks) | Founded Yr 40, Destroyed Yr 60</title><line x1="538.4" y1="256.7" x2="546.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/><line x1="546.4" y1="256.7" x2="538.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Lostarch (Sunken Ruins) | Founded Yr 57, Destroyed Yr 60</title><line x1="424.4" y1="139.9" x2="432.4" y2="147.9" stroke="#fb7185" stroke-width="1.6"/><line x1="432.4" y1="139.9" x2="424.4" y2="147.9" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Starheights (Mystic Highlands) | Founded Yr 66, Destroyed Yr 180</title><line x1="322.4" y1="160.8" x2="330.4" y2="168.8" stroke="#fb7185" stroke-width="1.6"/><line x1="330.4" y1="160.8" x2="322.4" y2="168.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Scorchridge (Dragon Peaks) | Founded Yr 88, Destroyed Yr 720</title><line x1="464.4" y1="278.5" x2="472.4" y2="286.5" stroke="#fb7185" stroke-width="1.6"/><line x1="472.4" y1="278.5" x2="464.4" y2="286.5" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Saltbay (Safe Coast) | Founded Yr 106, Destroyed Yr 8700</title><line x1="135.0" y1="380.4" x2="143.0" y2="388.4" stroke="#fb7185" stroke-width="1.6"/><line x1="143.0" y1="380.4" x2="135.0" y2="388.4" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Aetherwatch (Mystic Highlands) | Founded Yr 111, Destroyed Yr 5700</title><line x1="237.5" y1="145.4" x2="245.5" y2="153.4" stroke="#fb7185" stroke-width="1.6"/><line x1="245.5" y1="145.4" x2="237.5" y2="153.4" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Hollowcitadel (Sunken Ruins) | Founded Yr 125, Destroyed Yr 1740</title><line x1="405.7" y1="241.3" x2="413.7" y2="249.3" stroke="#fb7185" stroke-width="1.6"/><line x1="413.7" y1="241.3" x2="405.7" y2="249.3" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Ashcrucible (Dragon Peaks) | Founded Yr 127, Destroyed Yr 1680</title><line x1="498.3" y1="168.1" x2="506.3" y2="176.1" stroke="#fb7185" stroke-width="1.6"/><line x1="506.3" y1="168.1" x2="498.3" y2="176.1" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Scorchpeak (Dragon Peaks) | Founded Yr 133, Destroyed Yr 540</title><line x1="487.4" y1="392.8" x2="495.4" y2="400.8" stroke="#fb7185" stroke-width="1.6"/><line x1="495.4" y1="392.8" x2="487.4" y2="400.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cindermaw (Dragon Peaks) | Founded Yr 139, Destroyed Yr 1500</title><line x1="538.4" y1="256.7" x2="546.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/><line x1="546.4" y1="256.7" x2="538.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Sylvangrove (Ancient Forest) | Founded Yr 147, Destroyed Yr 5100</title><line x1="213.9" y1="415.9" x2="221.9" y2="423.9" stroke="#fb7185" stroke-width="1.6"/><line x1="221.9" y1="415.9" x2="213.9" y2="423.9" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Whisperbough (Ancient Forest) | Founded Yr 151, Destroyed Yr 2100</title><line x1="280.2" y1="198.5" x2="288.2" y2="206.5" stroke="#fb7185" stroke-width="1.6"/><line x1="288.2" y1="198.5" x2="280.2" y2="206.5" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Glimmercrag (Mystic Highlands) | Founded Yr 154, Destroyed Yr 1560</title><line x1="331.8" y1="97.1" x2="339.8" y2="105.1" stroke="#fb7185" stroke-width="1.6"/><line x1="339.8" y1="97.1" x2="331.8" y2="105.1" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Lostsanctum (Sunken Ruins) | Founded Yr 157, Destroyed Yr 180</title><line x1="373.4" y1="190.8" x2="381.4" y2="198.8" stroke="#fb7185" stroke-width="1.6"/><line x1="381.4" y1="190.8" x2="373.4" y2="198.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Lostarch (Sunken Ruins) | Founded Yr 159, Destroyed Yr 9420</title><line x1="424.4" y1="139.9" x2="432.4" y2="147.9" stroke="#fb7185" stroke-width="1.6"/><line x1="432.4" y1="139.9" x2="424.4" y2="147.9" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Whisperhold (Ancient Forest) | Founded Yr 161, Destroyed Yr 7500</title><line x1="246.8" y1="257.6" x2="254.8" y2="265.6" stroke="#fb7185" stroke-width="1.6"/><line x1="254.8" y1="257.6" x2="246.8" y2="265.6" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Covehaven (Safe Coast) | Founded Yr 180, Destroyed Yr 1500</title><line x1="93.4" y1="297.4" x2="101.4" y2="305.4" stroke="#fb7185" stroke-width="1.6"/><line x1="101.4" y1="297.4" x2="93.4" y2="305.4" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cloudwatch (Mystic Highlands) | Founded Yr 181, Destroyed Yr 3000</title><line x1="287.4" y1="412.9" x2="295.4" y2="420.9" stroke="#fb7185" stroke-width="1.6"/><line x1="295.4" y1="412.9" x2="287.4" y2="420.9" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Scorchpeak (Dragon Peaks) | Founded Yr 540, Destroyed Yr 1080</title><line x1="487.4" y1="392.8" x2="495.4" y2="400.8" stroke="#fb7185" stroke-width="1.6"/><line x1="495.4" y1="392.8" x2="487.4" y2="400.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Breakerbay (Safe Coast) | Founded Yr 1080, Destroyed Yr 2700</title><line x1="98.9" y1="89.8" x2="106.9" y2="97.8" stroke="#fb7185" stroke-width="1.6"/><line x1="106.9" y1="89.8" x2="98.9" y2="97.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Lostsanctum (Sunken Ruins) | Founded Yr 1500, Destroyed Yr 2220</title><line x1="373.4" y1="190.8" x2="381.4" y2="198.8" stroke="#fb7185" stroke-width="1.6"/><line x1="381.4" y1="190.8" x2="373.4" y2="198.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cindermaw (Dragon Peaks) | Founded Yr 1500, Destroyed Yr 4200</title><line x1="538.4" y1="256.7" x2="546.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/><line x1="546.4" y1="256.7" x2="538.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cindercrucible (Dragon Peaks) | Founded Yr 1560, Destroyed Yr 1620</title><line x1="529.0" y1="315.8" x2="537.0" y2="323.8" stroke="#fb7185" stroke-width="1.6"/><line x1="537.0" y1="315.8" x2="529.0" y2="323.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Lostvault (Sunken Ruins) | Founded Yr 1620, Destroyed Yr 1680</title><line x1="424.4" y1="368.0" x2="432.4" y2="376.0" stroke="#fb7185" stroke-width="1.6"/><line x1="432.4" y1="368.0" x2="424.4" y2="376.0" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Scorchridge (Dragon Peaks) | Founded Yr 1680, Destroyed Yr 3240</title><line x1="464.4" y1="278.5" x2="472.4" y2="286.5" stroke="#fb7185" stroke-width="1.6"/><line x1="472.4" y1="278.5" x2="464.4" y2="286.5" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Sylvanbough (Ancient Forest) | Founded Yr 1680, Destroyed Yr 5400</title><line x1="182.2" y1="122.7" x2="190.2" y2="130.7" stroke="#fb7185" stroke-width="1.6"/><line x1="190.2" y1="122.7" x2="182.2" y2="130.7" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Verdantwood (Ancient Forest) | Founded Yr 1740, Destroyed Yr 1800</title><line x1="223.3" y1="360.3" x2="231.3" y2="368.3" stroke="#fb7185" stroke-width="1.6"/><line x1="231.3" y1="360.3" x2="223.3" y2="368.3" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Lostvault (Sunken Ruins) | Founded Yr 1800, Destroyed Yr 3300</title><line x1="424.4" y1="368.0" x2="432.4" y2="376.0" stroke="#fb7185" stroke-width="1.6"/><line x1="432.4" y1="368.0" x2="424.4" y2="376.0" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Hollowruin (Sunken Ruins) | Founded Yr 2100, Destroyed Yr 7080</title><line x1="352.6" y1="303.8" x2="360.6" y2="311.8" stroke="#fb7185" stroke-width="1.6"/><line x1="360.6" y1="303.8" x2="352.6" y2="311.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cindercrucible (Dragon Peaks) | Founded Yr 2220, Destroyed Yr 6420</title><line x1="529.0" y1="315.8" x2="537.0" y2="323.8" stroke="#fb7185" stroke-width="1.6"/><line x1="537.0" y1="315.8" x2="529.0" y2="323.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Verdantwood (Ancient Forest) | Founded Yr 3000, Destroyed Yr 3600</title><line x1="223.3" y1="360.3" x2="231.3" y2="368.3" stroke="#fb7185" stroke-width="1.6"/><line x1="231.3" y1="360.3" x2="223.3" y2="368.3" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Breakerbay (Safe Coast) | Founded Yr 3000, Destroyed Yr 6000</title><line x1="98.9" y1="89.8" x2="106.9" y2="97.8" stroke="#fb7185" stroke-width="1.6"/><line x1="106.9" y1="89.8" x2="98.9" y2="97.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Hollowcitadel (Sunken Ruins) | Founded Yr 3240, Destroyed Yr 6780</title><line x1="405.7" y1="241.3" x2="413.7" y2="249.3" stroke="#fb7185" stroke-width="1.6"/><line x1="413.7" y1="241.3" x2="405.7" y2="249.3" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cloudwatch (Mystic Highlands) | Founded Yr 3300, Destroyed Yr 4800</title><line x1="287.4" y1="412.9" x2="295.4" y2="420.9" stroke="#fb7185" stroke-width="1.6"/><line x1="295.4" y1="412.9" x2="287.4" y2="420.9" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Scorchpeak (Dragon Peaks) | Founded Yr 4200, Destroyed Yr 5700</title><line x1="487.4" y1="392.8" x2="495.4" y2="400.8" stroke="#fb7185" stroke-width="1.6"/><line x1="495.4" y1="392.8" x2="487.4" y2="400.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Verdantwood (Ancient Forest) | Founded Yr 4800, Destroyed Yr 7200</title><line x1="223.3" y1="360.3" x2="231.3" y2="368.3" stroke="#fb7185" stroke-width="1.6"/><line x1="231.3" y1="360.3" x2="223.3" y2="368.3" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Lostsanctum (Sunken Ruins) | Founded Yr 5100, Destroyed Yr 7200</title><line x1="373.4" y1="190.8" x2="381.4" y2="198.8" stroke="#fb7185" stroke-width="1.6"/><line x1="381.4" y1="190.8" x2="373.4" y2="198.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Lostvault (Sunken Ruins) | Founded Yr 5100, Destroyed Yr 5580</title><line x1="424.4" y1="368.0" x2="432.4" y2="376.0" stroke="#fb7185" stroke-width="1.6"/><line x1="432.4" y1="368.0" x2="424.4" y2="376.0" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Covehaven (Safe Coast) | Founded Yr 5400, Destroyed Yr 6300</title><line x1="93.4" y1="297.4" x2="101.4" y2="305.4" stroke="#fb7185" stroke-width="1.6"/><line x1="101.4" y1="297.4" x2="93.4" y2="305.4" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Sylvanbough (Ancient Forest) | Founded Yr 5580, Destroyed Yr 9900</title><line x1="182.2" y1="122.7" x2="190.2" y2="130.7" stroke="#fb7185" stroke-width="1.6"/><line x1="190.2" y1="122.7" x2="182.2" y2="130.7" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Lostvault (Sunken Ruins) | Founded Yr 5700, Destroyed Yr 7920</title><line x1="424.4" y1="368.0" x2="432.4" y2="376.0" stroke="#fb7185" stroke-width="1.6"/><line x1="432.4" y1="368.0" x2="424.4" y2="376.0" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cindermaw (Dragon Peaks) | Founded Yr 5700, Destroyed Yr 7020</title><line x1="538.4" y1="256.7" x2="546.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/><line x1="546.4" y1="256.7" x2="538.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Sylvangrove (Ancient Forest) | Founded Yr 6000, Destroyed Yr 8400</title><line x1="213.9" y1="415.9" x2="221.9" y2="423.9" stroke="#fb7185" stroke-width="1.6"/><line x1="221.9" y1="415.9" x2="213.9" y2="423.9" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cindercrucible (Dragon Peaks) | Founded Yr 7080, Destroyed Yr 8700</title><line x1="529.0" y1="315.8" x2="537.0" y2="323.8" stroke="#fb7185" stroke-width="1.6"/><line x1="537.0" y1="315.8" x2="529.0" y2="323.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Ashcrucible (Dragon Peaks) | Founded Yr 7200, Destroyed Yr 9120</title><line x1="498.3" y1="168.1" x2="506.3" y2="176.1" stroke="#fb7185" stroke-width="1.6"/><line x1="506.3" y1="168.1" x2="498.3" y2="176.1" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Scorchpeak (Dragon Peaks) | Founded Yr 7500, Destroyed Yr 9120</title><line x1="487.4" y1="392.8" x2="495.4" y2="400.8" stroke="#fb7185" stroke-width="1.6"/><line x1="495.4" y1="392.8" x2="487.4" y2="400.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Breakerbay (Safe Coast) | Founded Yr 8400, Destroyed Yr 9900</title><line x1="98.9" y1="89.8" x2="106.9" y2="97.8" stroke="#fb7185" stroke-width="1.6"/><line x1="106.9" y1="89.8" x2="98.9" y2="97.8" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cloudwatch (Mystic Highlands) | Founded Yr 8700, Destroyed Yr 9600</title><line x1="287.4" y1="412.9" x2="295.4" y2="420.9" stroke="#fb7185" stroke-width="1.6"/><line x1="295.4" y1="412.9" x2="287.4" y2="420.9" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Cindermaw (Dragon Peaks) | Founded Yr 9120, Destroyed Yr 9300</title><line x1="538.4" y1="256.7" x2="546.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/><line x1="546.4" y1="256.7" x2="538.4" y2="264.7" stroke="#fb7185" stroke-width="1.6"/></g>
+<g opacity="0.65"><title>RUINS of Whisperbough (Ancient Forest) | Founded Yr 9120, Destroyed Yr 9600</title><line x1="280.2" y1="198.5" x2="288.2" y2="206.5" stroke="#fb7185" stroke-width="1.6"/><line x1="288.2" y1="198.5" x2="280.2" y2="206.5" stroke="#fb7185" stroke-width="1.6"/></g>
+<circle cx="326.4" cy="164.8" r="15.0" fill="#a78bfa" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Starheights (Mystic Highlands) | Pop: 7,592 | Tech: 10.00 | Ruler: Isadora of House Flamewood-1303 | Fort: 0.96</title></circle>
+<text x="326.4" y="145.8" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Starheights</text>
+<circle cx="335.8" cy="101.1" r="14.8" fill="#a78bfa" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Glimmercrag (Mystic Highlands) | Pop: 7,199 | Tech: 10.00 | Ruler: Oswin of House Blackspire-1312 | Fort: 0.59</title></circle>
+<text x="335.8" y="82.3" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Glimmercrag</text>
+<circle cx="468.4" cy="282.5" r="14.3" fill="#ef4444" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Scorchridge (Dragon Peaks) | Pop: 6,494 | Tech: 10.00 | Ruler: Daria of House Goldhelm-1309 | Fort: 0.23</title></circle>
+<text x="468.4" y="264.2" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Scorchridge</text>
+<circle cx="97.4" cy="301.4" r="15.0" fill="#38bdf8" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Covehaven (Safe Coast) | Pop: 7,487 | Tech: 9.19 | Ruler: Aelar of House Stormkeep-1291 | Fort: 0.00</title></circle>
+<text x="97.4" y="282.4" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Covehaven</text>
+<circle cx="241.5" cy="149.4" r="15.7" fill="#a78bfa" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Aetherwatch (Mystic Highlands) | Pop: 8,716 | Tech: 9.76 | Ruler: Maren of House Wyrmflame-1306 | Fort: 0.00</title></circle>
+<text x="241.5" y="129.8" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Aetherwatch</text>
+<circle cx="281.0" cy="70.2" r="15.7" fill="#a78bfa" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Silvertor (Mystic Highlands) | Pop: 8,813 | Tech: 10.00 | Ruler: Cassian of House Wavewood-1304 | Fort: 0.00</title></circle>
+<text x="281.0" y="98.0" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Silvertor</text>
+<circle cx="111.6" cy="217.5" r="14.7" fill="#38bdf8" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Wreckfall Haven (Safe Coast) | Pop: 7,096 | Tech: 10.00 | Ruler: Wyatt of House Wavehart-1311 | Fort: 0.00</title></circle>
+<text x="111.6" y="198.8" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Wreckfall Haven</text>
+<circle cx="227.3" cy="364.3" r="16.6" fill="#22c55e" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Verdantwood (Ancient Forest) | Pop: 10,542 | Tech: 9.49 | Ruler: Gideon of House Wyrmwing-1316 | Fort: 0.00</title></circle>
+<text x="227.3" y="343.7" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Verdantwood</text>
+<circle cx="356.6" cy="307.8" r="15.8" fill="#f59e0b" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Hollowruin (Sunken Ruins) | Pop: 8,988 | Tech: 10.00 | Ruler: Valeria of House Moonweaver-1293 | Fort: 0.34</title></circle>
+<text x="356.6" y="288.0" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Hollowruin</text>
+<circle cx="250.8" cy="261.6" r="17.0" fill="#22c55e" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Whisperhold (Ancient Forest) | Pop: 11,305 | Tech: 9.73 | Ruler: Wyatt of House Wyrmspire-1305 | Fort: 0.00</title></circle>
+<text x="250.8" y="240.6" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Whisperhold</text>
+<circle cx="533.0" cy="319.8" r="14.7" fill="#ef4444" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Cindercrucible (Dragon Peaks) | Pop: 7,048 | Tech: 10.00 | Ruler: Ronan of House Silverweaver-1307 | Fort: 0.17</title></circle>
+<text x="533.0" y="301.1" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Cindercrucible</text>
+<circle cx="542.4" cy="260.7" r="14.6" fill="#ef4444" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Cindermaw (Dragon Peaks) | Pop: 6,865 | Tech: 10.00 | Ruler: Cassian of House Deepkeep-1314 | Fort: 0.96</title></circle>
+<text x="542.4" y="242.1" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Cindermaw</text>
+<circle cx="217.9" cy="419.9" r="16.9" fill="#22c55e" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Sylvangrove (Ancient Forest) | Pop: 11,028 | Tech: 9.91 | Ruler: Garrick of House Frostwood-1299 | Fort: 0.00</title></circle>
+<text x="217.9" y="399.1" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Sylvangrove</text>
+<circle cx="502.3" cy="172.1" r="14.5" fill="#ef4444" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Ashcrucible (Dragon Peaks) | Pop: 6,785 | Tech: 10.00 | Ruler: Helena of House Silvervale-1310 | Fort: 0.83</title></circle>
+<text x="502.3" y="153.6" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Ashcrucible</text>
+<circle cx="139.0" cy="384.4" r="9.1" fill="#38bdf8" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Saltbay (Safe Coast) | Pop: 918 | Tech: 10.00 | Ruler: Oswin of House Highflame-1315 | Fort: 0.47</title></circle>
+<text x="139.0" y="371.3" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Saltbay</text>
+<circle cx="491.4" cy="396.8" r="7.9" fill="#ef4444" fill-opacity="0.90" stroke="#f8fafc" stroke-width="1.5"><title>Scorchpeak (Dragon Peaks) | Pop: 335 | Tech: 10.00 | Ruler: Helena of House Frostwood-1299 | Fort: 0.00</title></circle>
+<text x="491.4" y="384.9" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="600">Scorchpeak</text>
+</svg></div>
+      <div>
+        <h3 style="margin-top:0;font-size:0.95rem;">Biome &amp; Symbol Legend</h3>
+        <div class="legend"><span class='legend-item'><i style='background:#38bdf8'></i>Safe Coast</span><span class='legend-item'><i style='background:#22c55e'></i>Ancient Forest</span><span class='legend-item'><i style='background:#a78bfa'></i>Mystic Highlands</span><span class='legend-item'><i style='background:#f59e0b'></i>Sunken Ruins</span><span class='legend-item'><i style='background:#ef4444'></i>Dragon Peaks</span></div>
+        <ul style="font-size:0.85rem;color:#cbd5e1;padding-left:18px;margin-top:14px;">
+          <li><strong>Circle size</strong>: Active settlement population</li>
+          <li><strong>Golden dashed halo</strong>: Dragonbond-shielded city</li>
+          <li><strong>Red &times; marker</strong>: Razed or abandoned settlement</li>
+          <li><strong>Small faint dot</strong>: Unsettled / uncharted biome site</li>
+          <li><strong>Red shaded half (x &ge; 52)</strong>: 60-year Dragon Migration Corridor</li>
+        </ul>
+        <p style="font-size:0.84rem;color:#94a3b8;">
+          <strong>Active Dragonbond Houses:</strong> None<br/>
+          <strong>Historically Bonded Houses:</strong> Drakebane-996, Duskcloak-1234, Flamemoor, Goldcrest-962, Highfang, Ravenwatch-729, Ravenweaver, Starbrook
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Major Historical Turning Points (Impact &ge; 8)</h2>
+    <p class="sub">Showing up to 60 defining moments extracted from SQLite event logs.</p>
+    <table>
+      <thead><tr><th>Year</th><th>Impact</th><th>Event</th><th>Summary</th></tr></thead>
+      <tbody><tr><td>1</td><td><span class='badge b-9'>9</span></td><td><code>LANDING_FOUNDED</code></td><td>100 shipwreck survivors led by Quillan of House Wyrmhaven founded Wreckfall Haven along the uncharted western coast.</td></tr>
+<tr><td>40</td><td><span class='badge b-8'>8</span></td><td><code>COLONY_FOUNDED</code></td><td>Expedition from Wreckfall Haven founded Cindermaw in the Dragon Peaks, led by Cassian of House Wyrmstride with 55 settlers.</td></tr>
+<tr><td>60</td><td><span class='badge b-9'>9</span></td><td><code>SETTLEMENT_RAZED</code></td><td>Cindermaw (Dragon Peaks) fell to the Great Dragon Migration and was reduced to ruins.</td></tr>
+<tr><td>60</td><td><span class='badge b-9'>9</span></td><td><code>SETTLEMENT_RAZED</code></td><td>Lostarch (Sunken Ruins) fell to the Great Dragon Migration and was reduced to ruins.</td></tr>
+<tr><td>60</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION</code></td><td>Year 60 Great Dragon Migration ended: 0 shielded by Dragonbonds, 0 burned, 2 razed to ashes.</td></tr>
+<tr><td>88</td><td><span class='badge b-8'>8</span></td><td><code>COLONY_FOUNDED</code></td><td>Expedition from Wreckfall Haven founded Scorchridge in the Dragon Peaks, led by Rowan of House Wyrmhaven with 55 settlers.</td></tr>
+<tr><td>120</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchridge, killing 41 people including ruler Rowan of House Wyrmhaven.</td></tr>
+<tr><td>127</td><td><span class='badge b-8'>8</span></td><td><code>COLONY_FOUNDED</code></td><td>Expedition from Silvertor founded Ashcrucible in the Dragon Peaks, led by Yara of House Wyrmweaver with 140 settlers.</td></tr>
+<tr><td>133</td><td><span class='badge b-8'>8</span></td><td><code>COLONY_FOUNDED</code></td><td>Expedition from Wreckfall Haven founded Scorchpeak in the Dragon Peaks, led by Freya of House Wyrmhaven with 55 settlers.</td></tr>
+<tr><td>139</td><td><span class='badge b-8'>8</span></td><td><code>COLONY_FOUNDED</code></td><td>Expedition from Silvertor founded Cindermaw in the Dragon Peaks, led by Ulric of House Wyrmweaver with 140 settlers.</td></tr>
+<tr><td>159</td><td><span class='badge b-8'>8</span></td><td><code>DRAGONBOND_FAILED</code></td><td>Oswin of House Redspire died in dragonfire attempting to forge a Dragonbond outside Starheights.</td></tr>
+<tr><td>180</td><td><span class='badge b-9'>9</span></td><td><code>SETTLEMENT_RAZED</code></td><td>Starheights (Mystic Highlands) fell to the Great Dragon Migration and was reduced to ruins.</td></tr>
+<tr><td>180</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchridge, killing 113 people including ruler Cyrus of House Wyrmhaven.</td></tr>
+<tr><td>180</td><td><span class='badge b-9'>9</span></td><td><code>SETTLEMENT_RAZED</code></td><td>Lostsanctum (Sunken Ruins) fell to the Great Dragon Migration and was reduced to ruins.</td></tr>
+<tr><td>180</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION</code></td><td>Year 180 Great Dragon Migration ended: 0 shielded by Dragonbonds, 7 burned, 2 razed to ashes.</td></tr>
+<tr><td>240</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchridge, killing 323 people including ruler Quillan of House Wyrmhaven.</td></tr>
+<tr><td>240</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Ashcrucible, killing 703 people.</td></tr>
+<tr><td>240</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchpeak, killing 182 people including ruler Faelar of House Wyrmhaven.</td></tr>
+<tr><td>240</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Cindermaw, killing 579 people including ruler Yara of House Starforge.</td></tr>
+<tr><td>300</td><td><span class='badge b-9'>9</span></td><td><code>ELDER_WYRM_SURGE</code></td><td>With no Dragonbound bloodline guarding the eastern peaks in year 300, an Elder Wyrm Surge spilled across the entire continent!</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Wreckfall Haven, killing 1,128 people including ruler Zephyr of House Wyrmhaven.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Silvertor, killing 2,119 people including ruler Kira of House Wyrmweaver.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchridge, killing 796 people including ruler Lyra of House Wyrmhaven.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Saltbay, killing 1,265 people including ruler Wyatt of House Wyrmhaven.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Aetherwatch, killing 1,681 people including ruler Cyrus of House Blackkeep.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Hollowcitadel, killing 542 people including ruler Halia of House Embercrown.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Ashcrucible, killing 1,026 people.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchpeak, killing 607 people.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Cindermaw, killing 1,079 people.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Sylvangrove, killing 1,636 people including ruler Orin of House Wyrmweaver.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Whisperbough, killing 932 people including ruler Valeria of House Wyrmweaver.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Whisperhold, killing 961 people.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Covehaven, killing 617 people.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Cloudwatch, killing 741 people.</td></tr>
+<tr><td>300</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION</code></td><td>Year 300 Great Dragon Migration ended: 0 shielded by Dragonbonds, 16 burned, 0 razed to ashes.</td></tr>
+<tr><td>305</td><td><span class='badge b-8'>8</span></td><td><code>DRAGONBOND_FAILED</code></td><td>Vael of House Highward died in dragonfire attempting to forge a Dragonbond outside Hollowcitadel.</td></tr>
+<tr><td>359</td><td><span class='badge b-8'>8</span></td><td><code>DRAGONBOND_FAILED</code></td><td>Quillan of House Stormwood died in dragonfire attempting to forge a Dragonbond outside Hollowcitadel.</td></tr>
+<tr><td>360</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchridge, killing 1,648 people including ruler Orin of House Wyrmhaven.</td></tr>
+<tr><td>360</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Hollowcitadel, killing 1,533 people.</td></tr>
+<tr><td>360</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Ashcrucible, killing 2,000 people.</td></tr>
+<tr><td>360</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchpeak, killing 1,292 people.</td></tr>
+<tr><td>360</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Cindermaw, killing 2,279 people.</td></tr>
+<tr><td>360</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Glimmercrag, killing 754 people.</td></tr>
+<tr><td>360</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Lostarch, killing 631 people.</td></tr>
+<tr><td>420</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchridge, killing 2,494 people.</td></tr>
+<tr><td>420</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Hollowcitadel, killing 2,677 people.</td></tr>
+<tr><td>420</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Ashcrucible, killing 3,256 people including ruler Oswin of House Wyrmweaver.</td></tr>
+<tr><td>420</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchpeak, killing 2,437 people.</td></tr>
+<tr><td>420</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Cindermaw, killing 2,267 people.</td></tr>
+<tr><td>420</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Glimmercrag, killing 1,435 people.</td></tr>
+<tr><td>420</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Lostarch, killing 1,314 people.</td></tr>
+<tr><td>421</td><td><span class='badge b-8'>8</span></td><td><code>DRAGONBOND_FAILED</code></td><td>Alaric of House Wyrmweaver died in dragonfire attempting to forge a Dragonbond outside Ashcrucible.</td></tr>
+<tr><td>465</td><td><span class='badge b-8'>8</span></td><td><code>DRAGONBOND_FAILED</code></td><td>Delphine of House Ashfang died in dragonfire attempting to forge a Dragonbond outside Cindermaw.</td></tr>
+<tr><td>480</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchridge, killing 2,623 people.</td></tr>
+<tr><td>480</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Hollowcitadel, killing 4,303 people including ruler Maren of House Stormwood.</td></tr>
+<tr><td>480</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Ashcrucible, killing 3,022 people.</td></tr>
+<tr><td>480</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Scorchpeak, killing 3,654 people.</td></tr>
+<tr><td>480</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Cindermaw, killing 2,374 people.</td></tr>
+<tr><td>480</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Glimmercrag, killing 2,073 people.</td></tr>
+<tr><td>480</td><td><span class='badge b-8'>8</span></td><td><code>DRAGON_MIGRATION_BURN</code></td><td>Migrating dragons scorched Lostarch, killing 2,621 people.</td></tr></tbody>
+    </table>
+  </section>
+</div>
+</body>
+</html>

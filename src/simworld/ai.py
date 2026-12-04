@@ -1,0 +1,171 @@
+"""Trait-based Utility Scoring AI for settlement rulers."""
+
+from __future__ import annotations
+
+import random
+
+from simworld.models import Biome, Character, Settlement, World
+
+ACTIONS: tuple[str, ...] = (
+    "FARM_STOCKPILE",
+    "RESEARCH_ARCANE",
+    "FORTIFY_SHELTER",
+    "EVACUATE_RELOCATE",
+    "LAUNCH_EXPEDITION",
+    "ATTEMPT_DRAGON_BOND",
+    "DIPLOMACY_TRADE",
+    "RAID_CONQUER",
+)
+
+
+def choose_ruler_action(
+    world: World,
+    settlement: Settlement,
+    ruler: Character,
+    rng: random.Random,
+    max_active_settlements: int = 16,
+) -> tuple[str, dict[str, float]]:
+    """Compute Utility Scores for all feasible actions and return the winning action."""
+    courage = ruler.trait("courage")
+    cunning = ruler.trait("cunning")
+    ambition = ruler.trait("ambition")
+    caution = ruler.trait("caution")
+    empathy = ruler.trait("empathy")
+    curiosity = ruler.trait("curiosity")
+
+    food_ratio = settlement.food / max(settlement.population, 1)
+    years_to_migration = 60 - (world.year % 60)
+    if years_to_migration == 60:
+        years_to_migration = 0
+    shielded = world.settlement_is_dragon_shielded(settlement)
+    region = world.regions[settlement.region_id]
+
+    living_others = [s for s in world.settlements.values() if s.alive and s.id != settlement.id]
+    unsettled_regions = [r for r in world.regions.values() if r.settled_by is None]
+    safe_unsettled = [r for r in unsettled_regions if not r.is_danger_zone]
+
+    scores: dict[str, float] = {}
+
+    # 1. FARM_STOCKPILE: urgent when food buffer is thin; favored by cautious/empathetic rulers
+    food_urgency = max(0.0, 2.2 - food_ratio) * 0.95
+    scores["FARM_STOCKPILE"] = (
+        0.35
+        + food_urgency
+        + 0.30 * caution
+        + 0.25 * empathy
+        - 0.10 * ambition
+    )
+
+    # 2. RESEARCH_ARCANE: boosted by curiosity, cunning, and region's relic richness
+    tech_headroom = max(0.15, 1.0 - (settlement.tech_level / 12.0))
+    scores["RESEARCH_ARCANE"] = (
+        0.30
+        + (0.55 * curiosity + 0.35 * cunning) * tech_headroom
+        + 0.22 * region.relic_richness
+    )
+
+    # 3. FORTIFY_SHELTER: critical in danger zones before migration when not Dragonbound
+    if settlement.is_danger_zone and not shielded and settlement.fortification < 0.95:
+        imminence = max(0.0, (22 - years_to_migration) / 22.0)
+        fort_gap = 1.0 - settlement.fortification
+        scores["FORTIFY_SHELTER"] = (
+            0.25
+            + 1.15 * imminence * fort_gap
+            + 0.55 * caution
+            + 0.15 * cunning
+        )
+    elif settlement.fortification < 0.50 and living_others:
+        scores["FORTIFY_SHELTER"] = 0.20 + 0.38 * caution * (0.6 - settlement.fortification)
+    else:
+        scores["FORTIFY_SHELTER"] = -1.0
+
+    # 4. EVACUATE_RELOCATE: only when in unshielded danger zone, migration imminent, weak walls, high caution
+    if (
+        settlement.is_danger_zone
+        and not shielded
+        and years_to_migration <= 6
+        and settlement.fortification < 0.38
+        and safe_unsettled
+        and settlement.population < 450
+    ):
+        scores["EVACUATE_RELOCATE"] = (
+            0.35
+            + 1.10 * caution
+            - 0.70 * courage
+            - 0.30 * ambition
+        )
+    else:
+        scores["EVACUATE_RELOCATE"] = -1.0
+
+    # 5. LAUNCH_EXPEDITION: explore uncharted fantasy biomes & found colonies
+    active_count = len(living_others) + 1
+    if unsettled_regions and settlement.population >= 130 and food_ratio >= 1.15:
+        crowd_ratio = settlement.population / max(region.carrying_capacity * (1.0 + 0.25 * settlement.tech_level), 100.0)
+        slot_factor = 1.0 if active_count < max_active_settlements else 0.35
+        scores["LAUNCH_EXPEDITION"] = (
+            (0.28 + 0.55 * curiosity + 0.42 * courage + 0.35 * ambition + 0.55 * min(crowd_ratio, 1.3))
+            * slot_factor
+            - 0.28 * caution
+        )
+    else:
+        scores["LAUNCH_EXPEDITION"] = -1.0
+
+    # 6. ATTEMPT_DRAGON_BOND: very rare, high-risk turning point in danger zones for bold/cunning rulers
+    if (
+        settlement.is_danger_zone
+        and not shielded
+        and settlement.tech_level >= 1.8
+        and settlement.population >= 90
+        and len(world.dragonbond_houses) < 2
+        and courage >= 0.62
+        and cunning >= 0.50
+    ):
+        peak_bonus = 0.55 if settlement.biome == Biome.DRAGON_PEAKS else 0.10
+        scores["ATTEMPT_DRAGON_BOND"] = (
+            0.15
+            + peak_bonus
+            + 0.80 * courage
+            + 0.50 * ambition
+            + 0.45 * cunning
+            - 0.85 * caution
+        )
+    else:
+        scores["ATTEMPT_DRAGON_BOND"] = -1.0
+
+    # 7. DIPLOMACY_TRADE: trade pacts & alliances with neighboring settlements
+    if living_others:
+        unallied = [s for s in living_others if s.id not in settlement.allies]
+        ally_opportunity = 0.25 if unallied else 0.05
+        scores["DIPLOMACY_TRADE"] = (
+            0.22
+            + ally_opportunity
+            + 0.60 * empathy
+            + 0.25 * cunning
+            - 0.20 * ambition
+        )
+    else:
+        scores["DIPLOMACY_TRADE"] = -1.0
+
+    # 8. RAID_CONQUER: military expansion / raiding neighbors
+    raid_targets = [s for s in living_others if s.id not in settlement.allies]
+    if raid_targets and settlement.population >= 160 and food_ratio >= 1.0:
+        dragon_power_bonus = 0.55 if shielded else 0.0
+        scores["RAID_CONQUER"] = (
+            0.05
+            + dragon_power_bonus
+            + 0.75 * ambition
+            + 0.35 * courage
+            + 0.20 * cunning
+            - 0.70 * empathy
+            - 0.35 * caution
+        )
+    else:
+        scores["RAID_CONQUER"] = -1.0
+
+    # Deterministic slight jitter so rulers don't stay locked into a single action forever
+    jittered = {
+        act: (score + rng.uniform(-0.18, 0.18) if score > -0.5 else score)
+        for act, score in scores.items()
+    }
+    best_action = max(jittered, key=lambda k: jittered[k])
+    return best_action, scores

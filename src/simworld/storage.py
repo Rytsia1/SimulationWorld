@@ -1,0 +1,354 @@
+"""SQLite primary storage and automatic JSONL event log exporter."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from simworld.engine import SimulationResult
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS run_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS regions (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    biome TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    is_danger_zone INTEGER NOT NULL,
+    fertility REAL NOT NULL,
+    relic_richness REAL NOT NULL,
+    carrying_capacity INTEGER NOT NULL,
+    discovered INTEGER NOT NULL,
+    settled_by INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS settlements (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    population INTEGER NOT NULL,
+    food REAL NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    tech_level REAL NOT NULL,
+    ruler_id INTEGER,
+    is_danger_zone INTEGER NOT NULL,
+    biome TEXT NOT NULL,
+    region_id INTEGER NOT NULL,
+    founded_year INTEGER NOT NULL,
+    destroyed_year INTEGER,
+    alive INTEGER NOT NULL,
+    fortification REAL NOT NULL,
+    relics INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS characters (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    house TEXT NOT NULL,
+    age INTEGER NOT NULL,
+    parent_id INTEGER,
+    alive INTEGER NOT NULL,
+    birth_year INTEGER NOT NULL,
+    death_year INTEGER,
+    death_cause TEXT,
+    settlement_id INTEGER,
+    role TEXT NOT NULL,
+    is_dragon_tamer INTEGER NOT NULL,
+    traits_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    year INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    impact_score INTEGER NOT NULL,
+    actor_ids_json TEXT NOT NULL,
+    settlement_id INTEGER,
+    summary TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS snapshots (
+    year INTEGER PRIMARY KEY,
+    total_population INTEGER NOT NULL,
+    active_settlements INTEGER NOT NULL,
+    avg_tech_level REAL NOT NULL,
+    dragonbond_houses INTEGER NOT NULL,
+    total_food REAL NOT NULL,
+    migration_year INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
+CREATE INDEX IF NOT EXISTS idx_events_year ON events(year);
+CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
+CREATE INDEX IF NOT EXISTS idx_characters_house ON characters(house);
+CREATE INDEX IF NOT EXISTS idx_characters_parent ON characters(parent_id);
+"""
+
+
+def save_simulation(
+    result: SimulationResult,
+    db_path: str | Path,
+    jsonl_path: str | Path | None = None,
+    export_jsonl: bool = True,
+) -> tuple[Path, Path | None]:
+    """Persist full simulation state & logs to SQLite and auto-export EventLog to JSONL."""
+    db_file = Path(db_path)
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+    if db_file.exists():
+        db_file.unlink()
+
+    world = result.world
+    conn = sqlite3.connect(db_file)
+    try:
+        conn.executescript(SCHEMA_SQL)
+        with conn:
+            meta_rows = [(k, json.dumps(v)) for k, v in result.stats.items()]
+            meta_rows.extend(
+                [
+                    ("danger_corridor_x", json.dumps(world.danger_corridor_x)),
+                    ("dragonbond_houses", json.dumps(sorted(world.dragonbond_houses))),
+                    ("ever_bonded_houses", json.dumps(sorted(world.ever_bonded_houses))),
+                    ("house_founding_years", json.dumps(world.house_founding_years)),
+                    ("house_extinction_years", json.dumps(world.house_extinction_years)),
+                ]
+            )
+            conn.executemany("INSERT INTO run_meta (key, value) VALUES (?, ?)", meta_rows)
+
+            conn.executemany(
+                """
+                INSERT INTO regions (
+                    id, name, biome, x, y, is_danger_zone, fertility,
+                    relic_richness, carrying_capacity, discovered, settled_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        r.id,
+                        r.name,
+                        r.biome.value,
+                        r.x,
+                        r.y,
+                        int(r.is_danger_zone),
+                        r.fertility,
+                        r.relic_richness,
+                        r.carrying_capacity,
+                        int(r.discovered),
+                        r.settled_by,
+                    )
+                    for r in world.regions.values()
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO settlements (
+                    id, name, population, food, x, y, tech_level, ruler_id,
+                    is_danger_zone, biome, region_id, founded_year, destroyed_year,
+                    alive, fortification, relics
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        s.id,
+                        s.name,
+                        s.population,
+                        round(s.food, 2),
+                        s.x,
+                        s.y,
+                        s.tech_level,
+                        s.ruler_id,
+                        int(s.is_danger_zone),
+                        s.biome.value,
+                        s.region_id,
+                        s.founded_year,
+                        s.destroyed_year,
+                        int(s.alive),
+                        s.fortification,
+                        s.relics,
+                    )
+                    for s in world.settlements.values()
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO characters (
+                    id, name, house, age, parent_id, alive, birth_year,
+                    death_year, death_cause, settlement_id, role,
+                    is_dragon_tamer, traits_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        c.id,
+                        c.name,
+                        c.house,
+                        c.age,
+                        c.parent_id,
+                        int(c.alive),
+                        c.birth_year,
+                        c.death_year,
+                        c.death_cause,
+                        c.settlement_id,
+                        c.role,
+                        int(c.is_dragon_tamer),
+                        json.dumps(c.traits),
+                    )
+                    for c in world.characters.values()
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO events (
+                    year, event_type, impact_score, actor_ids_json, settlement_id, summary
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        e.year,
+                        e.event_type,
+                        e.impact_score,
+                        json.dumps(e.actor_ids),
+                        e.settlement_id,
+                        e.summary,
+                    )
+                    for e in result.events
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO snapshots (
+                    year, total_population, active_settlements, avg_tech_level,
+                    dragonbond_houses, total_food, migration_year
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        sn.year,
+                        sn.total_population,
+                        sn.active_settlements,
+                        sn.avg_tech_level,
+                        sn.dragonbond_houses,
+                        sn.total_food,
+                        int(sn.migration_year),
+                    )
+                    for sn in result.snapshots
+                ],
+            )
+    finally:
+        conn.close()
+
+    exported_jsonl: Path | None = None
+    if export_jsonl:
+        exported_jsonl = (
+            Path(jsonl_path)
+            if jsonl_path is not None
+            else db_file.with_name(f"{db_file.stem}_events.jsonl")
+        )
+        exported_jsonl.parent.mkdir(parents=True, exist_ok=True)
+        with exported_jsonl.open("w", encoding="utf-8") as fh:
+            for e in result.events:
+                fh.write(
+                    json.dumps(
+                        {
+                            "year": e.year,
+                            "event_type": e.event_type,
+                            "impact_score": e.impact_score,
+                            "actor_ids": e.actor_ids,
+                            "settlement_id": e.settlement_id,
+                            "summary": e.summary,
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
+
+    return db_file, exported_jsonl
+
+
+def load_run_meta(db_path: str | Path) -> dict[str, Any]:
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute("SELECT key, value FROM run_meta").fetchall()
+        return {k: json.loads(v) for k, v in rows}
+    finally:
+        conn.close()
+
+
+def load_events(
+    db_path: str | Path,
+    min_impact: int = 1,
+    min_year: int | None = None,
+    max_year: int | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        clauses = ["impact_score >= ?"]
+        params: list[Any] = [min_impact]
+        if min_year is not None:
+            clauses.append("year >= ?")
+            params.append(min_year)
+        if max_year is not None:
+            clauses.append("year <= ?")
+            params.append(max_year)
+        sql = f"SELECT * FROM events WHERE {' AND '.join(clauses)} ORDER BY year ASC, id ASC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        rows = conn.execute(sql, params).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "year": r["year"],
+                "event_type": r["event_type"],
+                "impact_score": r["impact_score"],
+                "actor_ids": json.loads(r["actor_ids_json"]),
+                "settlement_id": r["settlement_id"],
+                "summary": r["summary"],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+def load_snapshots(db_path: str | Path) -> list[dict[str, Any]]:
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute("SELECT * FROM snapshots ORDER BY year ASC").fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def load_map_data(db_path: str | Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        regions = [dict(r) for r in conn.execute("SELECT * FROM regions ORDER BY id ASC").fetchall()]
+        settlements = [
+            dict(s)
+            for s in conn.execute(
+                """
+                SELECT s.*, c.name AS ruler_name, c.house AS ruler_house
+                FROM settlements s
+                LEFT JOIN characters c ON s.ruler_id = c.id
+                ORDER BY s.id ASC
+                """
+            ).fetchall()
+        ]
+        return regions, settlements
+    finally:
+        conn.close()
