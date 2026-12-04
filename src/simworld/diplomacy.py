@@ -10,6 +10,7 @@ from typing import Callable
 
 from simworld.artifacts import get_faction_artifact_diplomacy_bonus
 from simworld.dnd_classes import get_class_spec
+from simworld.pantheon import get_faction_dominant_faith, get_faction_faith_diplomacy_offset
 from simworld.models import (
     Biome,
     Character,
@@ -414,6 +415,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
     fac_traits: dict[int, tuple[float, float, float]] = {}
     fac_cls_diplo: dict[int, float] = {}
     fac_art_diplo: dict[int, float] = {}
+    fac_faiths: dict[int, tuple[str | None, str | None, bool]] = {}
     fac_flags: dict[int, tuple[bool, bool, bool]] = {}  # (diplomacy_mastery, metallic_diplomacy, isolationist)
     fac_centroids: dict[int, tuple[float, float] | None] = {}
 
@@ -445,6 +447,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             fac_traits[fid] = (0.5, 0.5, 0.5)
             fac_cls_diplo[fid] = 0.0
         fac_art_diplo[fid] = get_faction_artifact_diplomacy_bonus(world, fid)
+        fac_faiths[fid] = get_faction_dominant_faith(world, fid)
 
     friction_dist = world.map_width * 0.36
     friction_dist_shared = friction_dist * 1.25
@@ -550,12 +553,14 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             if has_iso:
                 drift -= 0.70
 
+            faith_offset = get_faction_faith_diplomacy_offset(fac_faiths[fa_id], fac_faiths[fb_id])
             drift += (
                 1.35 * (avg_emp - 0.45)
                 - 1.45 * (max_amb - 0.50)
                 + 0.5 * (fac_cls_diplo[fa_id] + fac_cls_diplo[fb_id])
                 + 0.5 * (fac_art_diplo[fa_id] + fac_art_diplo[fb_id])
                 + trade_diplo_map.get(key, 0.0)
+                + faith_offset * 0.04
             )
 
             # 3. Grudge Decay (+2.0/yr for Human/Half-Orc; +0.2/yr for Elf/Dwarf)
@@ -586,7 +591,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             # Fast exact baseline lookup reusing precomputed traits & dist
             grp_b = fac_groups[fb_id]
             sub_b = fb.subrace_id
-            baseline = base_row_a.get(grp_b, 0.0)
+            baseline = clamp(base_row_a.get(grp_b, 0.0) + faith_offset, -100.0, 100.0)
             if (grp_a == "Tiefling" and fa.stigma_cleared and grp_b != "Tiefling") or (
                 grp_b == "Tiefling" and fb.stigma_cleared and grp_a != "Tiefling"
             ):

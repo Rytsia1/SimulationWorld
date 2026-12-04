@@ -9,6 +9,7 @@ import {
   type ArtifactBiography,
   type BiomeGridData,
   type DeadMagicZoneSite,
+  type DeitySummary,
   type HistoryEvent,
   type LivingDungeonFrame,
   type RegionSite,
@@ -32,6 +33,7 @@ interface RawJsonBundle {
     rifts?: RiftSite[];
     deadMagicZones?: DeadMagicZoneSite[];
     artifacts?: ArtifactBiography[];
+    pantheon?: DeitySummary[];
   };
   regions?: Array<{
     id: number;
@@ -92,6 +94,11 @@ interface RawJsonBundle {
       tradeExports?: string[];
       tradeShockYears?: number;
       tradeUnrest?: number;
+      dominantFaithId?: string | null;
+      faithSect?: string | null;
+      faithDevotion?: number;
+      isApocalypticCult?: boolean;
+      apocalypticCultName?: string | null;
     }>;
   }>;
   events?: Array<{
@@ -292,6 +299,11 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       tradeExports: Array.isArray(s.tradeExports) ? s.tradeExports : [],
       tradeShockYears: s.tradeShockYears ?? 0,
       tradeUnrest: s.tradeUnrest ?? 0,
+      dominantFaithId: s.dominantFaithId ?? null,
+      faithSect: s.faithSect ?? null,
+      faithDevotion: s.faithDevotion ?? 0.65,
+      isApocalypticCult: Boolean(s.isApocalypticCult ?? false),
+      apocalypticCultName: s.apocalypticCultName ?? null,
     })),
   }));
 
@@ -332,6 +344,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       rifts: meta.rifts ?? [],
       deadMagicZones: meta.deadMagicZones ?? [],
       artifacts: meta.artifacts ?? [],
+      pantheon: meta.pantheon ?? [],
     },
     regions,
     snapshots,

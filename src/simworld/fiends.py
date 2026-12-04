@@ -24,6 +24,12 @@ from simworld.models import (
     Settlement,
     World,
 )
+from simworld.pantheon import (
+    get_faith_pact_acceptance_multiplier,
+    get_settlement_domain_modifier,
+    handle_mass_casualty_faith_shock,
+    try_trickery_pact_loophole,
+)
 from simworld.races import get_race_spec
 from simworld.world_map import BIOME_PROFILES
 from simworld.worldgen import clamp
@@ -214,7 +220,8 @@ def compute_infernal_pact_acceptance_prob(
     r_dev = get_or_create_relation(world, devil_id, fac.id)
     rel_factor = clamp((r_dev.score + 90.0) / 80.0, 0.08, 1.0)
     base_prob = 0.36 if is_desperate else 0.18
-    return round(clamp(base_prob * rel_factor, 0.02, 0.38), 4)
+    faith_mult = get_faith_pact_acceptance_multiplier(world, fac)
+    return round(clamp(base_prob * rel_factor * faith_mult, 0.01, 0.72), 4)
 
 
 def sign_infernal_pact(
@@ -452,6 +459,8 @@ def _check_pact_rebellions(world: World, rng: random.Random, emit: EmitFn) -> No
 
         if fac.pact_years < 35:
             continue
+        if try_trickery_pact_loophole(world, fac, rng, emit):
+            continue
         ruler = world.characters.get(fac.ruler_id) if fac.ruler_id else None
         if not ruler or not ruler.alive:
             continue
@@ -507,9 +516,14 @@ def step_fiends_year(
     rift_start_year = 40 if fiend_intensity > 1.5 else 75
     if len(active_rifts) < max_rifts and world.year >= rift_start_year:
         bloody_war = any(w.active and w.casualties >= 480 for w in world.wars.values())
-        open_prob = clamp((0.045 if bloody_war else 0.008) * fiend_intensity, 0.005, 0.25)
+        cult_bonus = sum(1 for s in world.living_settlements() if s.is_apocalyptic_cult) * 0.015
+        open_prob = clamp(((0.045 if bloody_war else 0.008) + cult_bonus) * fiend_intensity, 0.005, 0.30)
         if rng.random() < open_prob:
-            reason = "Massive bloodshed in mortal wars" if bloody_war else "A thinning of the planar veil"
+            reason = (
+                "Apocalyptic Cult summoning rites"
+                if cult_bonus > 0.0 and not bloody_war
+                else ("Massive bloodshed in mortal wars" if bloody_war else "A thinning of the planar veil")
+            )
             new_rift = _open_abyssal_rift(world, rng, emit, reason)
             if new_rift:
                 if fiend_intensity > 1.0:
@@ -599,7 +613,9 @@ def step_fiends_year(
         for s in nearby_towns:
             if rng.random() > 0.30:
                 continue
-            loss = max(12, int(s.population * rng.uniform(0.06, 0.14)))
+            death_res = get_settlement_domain_modifier(world, s, "demon_rift_resistance")
+            loss_frac = rng.uniform(0.08, 0.22) * max(0.55, 1.0 - death_res)
+            loss = max(12, int(s.population * loss_frac))
             s.population = max(0, s.population - loss)
             rift.casualties += loss
             if s.population >= 25:
@@ -611,6 +627,10 @@ def step_fiends_year(
                     emit=emit,
                     severity=0.45,
                 )
+                if loss_frac >= 0.18 and s.population < 220:
+                    handle_mass_casualty_faith_shock(
+                        world, s, 0.42, "an Abyssal Rift demon assault", rng, emit
+                    )
             else:
                 destroy_settlement_fn(s, "the Abyssal Horde", 9)
 

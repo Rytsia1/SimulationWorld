@@ -1293,6 +1293,119 @@ class SimulationTests(unittest.TestCase):
             self.assertTrue(ld["sealed_threat_awakened"])
             self.assertEqual(ld["layers_explored"], 3)
 
+    def test_pantheon_10_domains_determinism_forgotten_celestial_coupling_schism_and_cult(self) -> None:
+        import random
+        import tempfile
+        from pathlib import Path
+        from simworld.celestials import _try_spawn_celestial_host
+        from simworld.extractor import format_pantheon_chronicle
+        from simworld.fiends import _open_abyssal_rift
+        from simworld.pantheon import (
+            ALL_DOMAIN_IDS,
+            _check_faith_schisms,
+            get_faction_faith_diplomacy_offset,
+            get_good_divine_power_multiplier,
+            handle_mass_casualty_faith_shock,
+            is_celestial_purge_mode,
+            recompute_pantheon_ranks,
+        )
+        from simworld.storage import load_pantheon, save_simulation
+
+        # 1. Determinism across identical seeds with all 10 domains loaded
+        r_a = SimulationEngine(SimulationConfig(seed=77, years=300)).run()
+        r_b = SimulationEngine(SimulationConfig(seed=77, years=300)).run()
+        self.assertEqual(len(r_a.world.pantheon), 10)
+        self.assertEqual(set(r_a.world.pantheon.keys()), set(ALL_DOMAIN_IDS))
+        self.assertEqual(
+            {k: (d.divine_rank, d.worshiper_count, tuple(d.schism_sects)) for k, d in r_a.world.pantheon.items()},
+            {k: (d.divine_rank, d.worshiper_count, tuple(d.schism_sects)) for k, d in r_b.world.pantheon.items()},
+        )
+
+        # 2. Wiping out LIGHT/LIFE drops rank to FORGOTTEN and measurably weakens celestials.py interventions
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 200
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        towns = w.living_settlements()
+        for idx, s in enumerate(towns):
+            s.dominant_faith_id = "LIGHT" if idx % 2 == 0 else "LIFE"
+            s.faith_sect = None
+            s.is_apocalyptic_cult = False
+        recompute_pantheon_ranks(w, emit=emit)
+        strong_mult = get_good_divine_power_multiplier(w)
+        self.assertGreater(strong_mult, 1.0)
+
+        w.fiend_threat = 75.0
+        _open_abyssal_rift(w, random.Random(1), emit, "test rift")
+        strong_host = _try_spawn_celestial_host(w, random.Random(10), emit)
+        assert strong_host is not None
+        strong_strength = strong_host.strength
+        strong_host.active = False
+
+        # Wipe out all LIGHT & LIFE worship (shift cities to WAR & DARKNESS -> LIGHT/LIFE become FORGOTTEN!)
+        for s in towns:
+            s.dominant_faith_id = "WAR"
+        recompute_pantheon_ranks(w, emit=emit)
+        self.assertEqual(w.pantheon["LIGHT"].divine_rank, "FORGOTTEN")
+        self.assertEqual(w.pantheon["LIFE"].divine_rank, "FORGOTTEN")
+        self.assertIn("DEITY_FALLEN", {t for t, _, _ in ev_out})
+        self.assertTrue(is_celestial_purge_mode(w))
+
+        weak_mult = get_good_divine_power_multiplier(w)
+        self.assertLess(weak_mult, strong_mult * 0.5)
+        weak_host = _try_spawn_celestial_host(w, random.Random(10), emit)
+        assert weak_host is not None
+        self.assertLess(weak_host.strength, strong_strength * 0.5)
+
+        # 3. Faith Schism (>=28% share + rival/opposing traits) & -45 heresy diplomacy penalty
+        towns[0].rivals.add(towns[1].id)
+        schism_fired = False
+        for try_seed in range(25):
+            w.pantheon["WAR"].last_schism_year = -200
+            _check_faith_schisms(w, random.Random(try_seed), emit)
+            if w.pantheon["WAR"].schism_sects:
+                schism_fired = True
+                break
+        self.assertTrue(schism_fired)
+        sect = w.pantheon["WAR"].schism_sects[0]
+        self.assertEqual(get_faction_faith_diplomacy_offset(("WAR", None, False), ("WAR", None, False)), 15.0)
+        self.assertEqual(get_faction_faith_diplomacy_offset(("WAR", None, False), ("WAR", sect, False)), -45.0)
+        self.assertEqual(get_faction_faith_diplomacy_offset((None, None, True), ("WAR", None, False)), -50.0)
+
+        # 4. Mass-casualty shock (>40% loss) spawns Apocalyptic Cult OR converts to DEATH + boosts DEATH surge
+        got_cult = False
+        got_death = False
+        for try_seed in range(40):
+            target = towns[0]
+            target.is_apocalyptic_cult = False
+            target.apocalyptic_cult_name = None
+            target.dominant_faith_id = "WAR"
+            out = handle_mass_casualty_faith_shock(
+                w, target, 0.52, "a Corpse Bomb Fungus outbreak", random.Random(try_seed), emit
+            )
+            if out == "CULT":
+                got_cult = True
+            elif out == "DEATH":
+                got_death = True
+            if got_cult and got_death:
+                break
+        self.assertTrue(got_cult)
+        self.assertTrue(got_death)
+        self.assertGreater(w.death_devotion_surge_until, w.year)
+        self.assertIn("APOCALYPTIC_CULT_BORN", {t for t, _, _ in ev_out})
+
+        # 5. SQLite persistence + extractor pantheon chronicle roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "pantheon_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            loaded = load_pantheon(db_path)
+            self.assertEqual(len(loaded), 10)
+            chron = format_pantheon_chronicle(db_path)
+            self.assertIn("10-DOMAIN PANTHEON CHRONICLE", chron)
+
 
 if __name__ == "__main__":
     unittest.main()

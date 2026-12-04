@@ -73,6 +73,21 @@ export interface ArtifactBadge {
   bonusSummary: string;
 }
 
+export interface DeitySummary {
+  id: string;
+  name: string;
+  epithet: string;
+  domain: string;
+  alignment: string;
+  orthodoxSect: string;
+  worshiperCount: number;
+  worshiperShare: number;
+  divineRank: string;
+  schismSects: string[];
+  fallenYear: number | null;
+  ascendedFrom: string | null;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -86,6 +101,7 @@ export interface WorldMetadata {
   rifts?: RiftSite[];
   deadMagicZones?: DeadMagicZoneSite[];
   artifacts?: ArtifactBiography[];
+  pantheon?: DeitySummary[];
 }
 
 export interface RegionSite {
@@ -194,6 +210,11 @@ export interface SettlementFrame {
   tradeExports?: string[];
   tradeShockYears?: number;
   tradeUnrest?: number;
+  dominantFaithId?: string | null;
+  faithSect?: string | null;
+  faithDevotion?: number;
+  isApocalypticCult?: boolean;
+  apocalypticCultName?: string | null;
 }
 
 export interface SnapshotFrame {
@@ -288,7 +309,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'ARTIFACT_BURIED' ||
     upper === 'TRADE_ROUTE_DISRUPTED' ||
     upper === 'TRADE_SUPPLY_SHOCK' ||
-    upper === 'DUNGEON_THREAT_AWAKENED'
+    upper === 'DUNGEON_THREAT_AWAKENED' ||
+    upper === 'DEITY_FALLEN' ||
+    upper === 'APOCALYPTIC_CULT_BORN'
   ) {
     return 'CATASTROPHE';
   }
@@ -305,7 +328,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'ZHENTARIM_MERCENARIES' ||
     upper === 'ZHENTARIM_SABOTAGE' ||
     upper === 'ARTIFACT_LOOTED' ||
-    upper === 'TRADE_WAR_DECLARED'
+    upper === 'TRADE_WAR_DECLARED' ||
+    upper === 'FAITH_SCHISM'
   ) {
     return 'WAR';
   }
@@ -317,6 +341,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'TRADE_ROUTE_RESTORED' ||
     upper === 'DUNGEON_FORMED' ||
     upper === 'DUNGEON_DELVED' ||
+    upper === 'MORTAL_ASCENSION' ||
+    upper === 'FAITH_CONVERTED' ||
     upper.includes('BREAKTHROUGH') ||
     upper.includes('RELIC') ||
     upper.includes('FOUNDED') ||

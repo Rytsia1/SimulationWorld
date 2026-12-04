@@ -91,6 +91,11 @@ export function getInterpolatedSnapshot(
         tradeUnrest: Number(
           ((sa.tradeUnrest ?? 0) + ((sb.tradeUnrest ?? 0) - (sa.tradeUnrest ?? 0)) * t).toFixed(1),
         ),
+        dominantFaithId: t >= 0.5 ? sb.dominantFaithId : sa.dominantFaithId,
+        faithSect: t >= 0.5 ? sb.faithSect : sa.faithSect,
+        faithDevotion: t >= 0.5 ? sb.faithDevotion : sa.faithDevotion,
+        isApocalypticCult: t >= 0.5 ? sb.isApocalypticCult : sa.isApocalypticCult,
+        apocalypticCultName: t >= 0.5 ? sb.apocalypticCultName : sa.apocalypticCultName,
       });
     } else {
       merged.push(sa);

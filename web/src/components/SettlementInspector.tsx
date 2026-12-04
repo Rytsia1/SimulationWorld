@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   getCategoryColor,
   type ArtifactBiography,
+  type DeitySummary,
   type HistoryEvent,
   type SettlementFrame,
   type ThemeMode,
@@ -12,6 +13,7 @@ interface SettlementInspectorProps {
   settlement: SettlementFrame;
   events: HistoryEvent[];
   artifacts?: ArtifactBiography[];
+  pantheon?: DeitySummary[];
   currentYear: number;
   theme: ThemeMode;
   selectedHouse: string | null;
@@ -24,6 +26,7 @@ export function SettlementInspector({
   settlement,
   events,
   artifacts = [],
+  pantheon = [],
   currentYear,
   theme,
   selectedHouse,
@@ -32,6 +35,11 @@ export function SettlementInspector({
   onClose,
 }: SettlementInspectorProps) {
   const [expandedArtifactId, setExpandedArtifactId] = useState<number | null>(null);
+
+  const deityInfo = useMemo(() => {
+    if (!settlement.dominantFaithId) return null;
+    return pantheon.find((d) => d.id === settlement.dominantFaithId) ?? null;
+  }, [pantheon, settlement.dominantFaithId]);
 
   const artifactById = useMemo(() => {
     const map = new Map<number, ArtifactBiography>();
@@ -165,6 +173,49 @@ export function SettlementInspector({
               </span>
             )}
           </div>
+          {(settlement.isApocalypticCult || settlement.dominantFaithId) && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Pantheon &amp; Faith
+              </div>
+              {settlement.isApocalypticCult ? (
+                <div
+                  className="mt-1 rounded border px-2 py-1 text-[11px] font-semibold"
+                  style={{
+                    borderColor: theme === 'dark' ? 'rgba(244, 63, 94, 0.50)' : 'rgba(190, 18, 60, 0.45)',
+                    backgroundColor: theme === 'dark' ? 'rgba(225, 29, 72, 0.14)' : 'rgba(225, 29, 72, 0.08)',
+                    color: theme === 'dark' ? '#fda4af' : '#9f1239',
+                  }}
+                >
+                  Apocalyptic Cult: {settlement.apocalypticCultName ?? 'Doomsday Sect'}
+                </div>
+              ) : (
+                <div className="mt-1 text-[11px]">
+                  <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    {deityInfo ? `${deityInfo.name}, ${deityInfo.epithet}` : settlement.dominantFaithId}
+                  </span>{' '}
+                  <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                    ({settlement.dominantFaithId}
+                    {deityInfo ? ` · ${deityInfo.alignment} · ${deityInfo.divineRank}` : ''})
+                  </span>
+                  <div className="mt-0.5 text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                    Sect:{' '}
+                    <strong
+                      style={{
+                        color: settlement.faithSect
+                          ? (theme === 'dark' ? '#fbbf24' : '#b45309')
+                          : 'var(--text-primary)',
+                      }}
+                    >
+                      {settlement.faithSect ?? (deityInfo?.orthodoxSect ?? 'Orthodox')}
+                      {settlement.faithSect ? ' (Schism)' : ''}
+                    </strong>
+                    {' · '}Devotion {Math.round((settlement.faithDevotion ?? 0.65) * 100)}%
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {settlement.shadowCells && settlement.shadowCells.length > 0 && (
             <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
               <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>

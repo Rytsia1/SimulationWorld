@@ -10,6 +10,13 @@ from pathlib import Path
 from typing import Callable
 
 from simworld.models import Biome, Character, EcoZone, Faction, Settlement, World
+from simworld.pantheon import (
+    get_nature_apex_reduction,
+    get_nature_cleansing_bonus,
+    get_settlement_domain_modifier,
+    get_tempest_kraken_resistance,
+    handle_mass_casualty_faith_shock,
+)
 from simworld.races import get_race_spec
 from simworld.worldgen import clamp
 
@@ -345,8 +352,8 @@ def _step_corpse_bomb_blight(
         spec = get_race_spec(s.subrace_id)
         if s.undead_ratio >= 0.85:
             continue
-        p_res = spec.resistance("plague")
-        loss_frac = clamp((0.18 - 0.12 * p_res) * (1.0 - 0.90 * s.undead_ratio) * rng.uniform(0.85, 1.25), 0.02, 0.24)
+        p_res = spec.resistance("plague") + get_settlement_domain_modifier(world, s, "plague_resistance")
+        loss_frac = clamp((0.22 - 0.14 * p_res) * (1.0 - 0.90 * s.undead_ratio) * rng.uniform(0.85, 1.35), 0.02, 0.44)
         dead = max(10, int(s.population * loss_frac))
         s.population = max(0, s.population - dead)
         s.food = round(s.food * 0.78, 1)
@@ -361,6 +368,10 @@ def _step_corpse_bomb_blight(
         )
         if s.population < 20:
             destroy_settlement_fn(s, "a Corpse Bomb Fungus spore plague", 9)
+        elif loss_frac >= 0.40 or (loss_frac >= 0.25 and s.population < 160):
+            handle_mass_casualty_faith_shock(
+                world, s, max(loss_frac, 0.41), "a Corpse Bomb Fungus outbreak", rng, emit
+            )
 
 
 def _sync_unified_dragon_ecology(world: World) -> None:
@@ -509,11 +520,12 @@ def update_ecology(
         ]
         corrupt_cnt = corrupted_by_sector.get(zone.sector_id, 0)
 
-        # (a) Flora / resource abundance update (0..100)
+        # (a) Flora / resource abundance update (0..100) — NATURE domain boosts regen & resists blight
         harvest_drain = sum(min(3.5, s.population / 2600.0) for s in local_towns)
-        blight_drain = min(14.0, corrupt_cnt * 0.9)
+        nature_regen = 0.85 if any(s.dominant_faith_id == "NATURE" and not s.is_apocalyptic_cult for s in local_towns) else 0.0
+        blight_drain = min(14.0, corrupt_cnt * 0.9) * max(0.55, 1.0 - get_nature_cleansing_bonus(world))
         zone.resource_abundance = round(
-            clamp(zone.resource_abundance + bspec.resource_regen - harvest_drain - blight_drain, 0.0, 100.0),
+            clamp(zone.resource_abundance + bspec.resource_regen + nature_regen - harvest_drain - blight_drain, 0.0, 100.0),
             1,
         )
 
@@ -567,10 +579,11 @@ def update_ecology(
             # High apex population (>70): trigger APEX_RAMPAGE or Coastal TRADE_ROUTE_BLOCKED
             if new_pop > 70.0 and local_towns and (world.year - zone.last_rampage_year >= 25):
                 if zone.biome == Biome.COASTAL and sp in ("Kraken", "Sea Serpent", "Dragon Turtle"):
-                    if rng.random() < 0.24:
+                    target = rng.choice(local_towns)
+                    tempest_res = get_tempest_kraken_resistance(world, target)
+                    if rng.random() < (0.24 * max(0.35, 1.0 - tempest_res)):
                         zone.trade_blocked_until = world.year + 10
                         zone.last_rampage_year = world.year
-                        target = rng.choice(local_towns)
                         emit(
                             "TRADE_ROUTE_BLOCKED",
                             7,
@@ -579,19 +592,21 @@ def update_ecology(
                             [target.ruler_id] if target.ruler_id else [],
                             target.id,
                         )
-                elif rng.random() < 0.20:
-                    zone.last_rampage_year = world.year
+                else:
                     target = rng.choice(local_towns)
-                    loss = max(8, int(target.population * rng.uniform(0.035, 0.085)))
-                    target.population = max(25, target.population - loss)
-                    emit(
-                        "APEX_RAMPAGE",
-                        7,
-                        f"APEX RAMPAGE: Overpopulated {sp} ({int(new_pop)}/100) in {zone.id.replace('_', ' ')} "
-                        f"raided {target.name}, claiming {loss:,} lives before hunters drove them back.",
-                        [target.ruler_id] if target.ruler_id else [],
-                        target.id,
-                    )
+                    nat_red = get_nature_apex_reduction(world, target)
+                    if rng.random() < (0.20 * max(0.40, 1.0 - nat_red)):
+                        zone.last_rampage_year = world.year
+                        loss = max(8, int(target.population * rng.uniform(0.035, 0.085)))
+                        target.population = max(25, target.population - loss)
+                        emit(
+                            "APEX_RAMPAGE",
+                            7,
+                            f"APEX RAMPAGE: Overpopulated {sp} ({int(new_pop)}/100) in {zone.id.replace('_', ' ')} "
+                            f"raided {target.name}, claiming {loss:,} lives before hunters drove them back.",
+                            [target.ruler_id] if target.ruler_id else [],
+                            target.id,
+                        )
 
     # 2. Check Global Extinction across ALL regions of the map (SPECIES_EXTINCT)
     species_max: dict[str, float] = {}

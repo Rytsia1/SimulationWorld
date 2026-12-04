@@ -52,7 +52,11 @@ CREATE TABLE IF NOT EXISTS settlements (
     has_archive INTEGER NOT NULL DEFAULT 0,
     archive_level INTEGER NOT NULL DEFAULT 0,
     known_techs_json TEXT NOT NULL DEFAULT '[]',
-    relics INTEGER NOT NULL
+    relics INTEGER NOT NULL,
+    dominant_faith_id TEXT,
+    faith_sect TEXT,
+    is_apocalyptic_cult INTEGER NOT NULL DEFAULT 0,
+    apocalyptic_cult_name TEXT
 );
 
 CREATE TABLE IF NOT EXISTS factions (
@@ -176,6 +180,23 @@ CREATE TABLE IF NOT EXISTS dungeons (
     status TEXT NOT NULL,
     delves_count INTEGER NOT NULL,
     discoveries_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pantheon (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    epithet TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    alignment TEXT NOT NULL,
+    orthodox_sect TEXT NOT NULL,
+    worshiper_count INTEGER NOT NULL,
+    worshiper_share REAL NOT NULL,
+    divine_rank TEXT NOT NULL,
+    peak_share REAL NOT NULL,
+    peak_rank TEXT NOT NULL,
+    schism_sects_json TEXT NOT NULL,
+    fallen_year INTEGER,
+    ascended_from TEXT
 );
 
 CREATE TABLE IF NOT EXISTS characters (
@@ -315,8 +336,9 @@ def save_simulation(
                     id, name, population, food, x, y, tech_level, ruler_id,
                     is_danger_zone, biome, region_id, faction_id, race, subrace_id,
                     founded_year, destroyed_year, alive, fortification, defense_level,
-                    has_archive, archive_level, known_techs_json, relics
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    has_archive, archive_level, known_techs_json, relics,
+                    dominant_faith_id, faith_sect, is_apocalyptic_cult, apocalyptic_cult_name
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -343,6 +365,10 @@ def save_simulation(
                         s.archive_level,
                         json.dumps(sorted(s.known_techs)),
                         s.relics,
+                        s.dominant_faith_id,
+                        s.faith_sect,
+                        int(s.is_apocalyptic_cult),
+                        s.apocalyptic_cult_name,
                     )
                     for s in world.settlements.values()
                 ],
@@ -558,6 +584,35 @@ def save_simulation(
                         json.dumps(d.discoveries),
                     )
                     for d in sorted(world.dungeons.values(), key=lambda x: x.id)
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO pantheon (
+                    id, name, epithet, domain, alignment, orthodox_sect,
+                    worshiper_count, worshiper_share, divine_rank, peak_share, peak_rank,
+                    schism_sects_json, fallen_year, ascended_from
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        deity.id,
+                        deity.name,
+                        deity.epithet,
+                        deity.domain,
+                        deity.alignment,
+                        deity.orthodox_sect,
+                        deity.worshiper_count,
+                        round(deity.worshiper_share, 4),
+                        deity.divine_rank,
+                        round(deity.peak_share, 4),
+                        deity.peak_rank,
+                        json.dumps(deity.schism_sects),
+                        deity.fallen_year,
+                        deity.ascended_from,
+                    )
+                    for deity in world.pantheon.values()
                 ],
             )
 
@@ -842,6 +897,24 @@ def load_dungeons(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_pantheon(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load the 10-Domain Pantheon summary table from a simulation DB."""
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            "SELECT * FROM pantheon ORDER BY worshiper_share DESC, id ASC"
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["schism_sects"] = json.loads(d.pop("schism_sects_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     out = Path(json_path)
@@ -879,6 +952,11 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "tradeExports": ss.trade_exports,
                 "tradeShockYears": ss.trade_shock_years,
                 "tradeUnrest": ss.trade_unrest,
+                "dominantFaithId": ss.dominant_faith_id,
+                "faithSect": ss.faith_sect,
+                "faithDevotion": ss.faith_devotion,
+                "isApocalypticCult": ss.is_apocalyptic_cult,
+                "apocalypticCultName": ss.apocalyptic_cult_name,
             }
         )
 
@@ -933,6 +1011,23 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     "history": a.history,
                 }
                 for a in sorted(world.artifacts.values(), key=lambda x: x.id)
+            ],
+            "pantheon": [
+                {
+                    "id": d.id,
+                    "name": d.name,
+                    "epithet": d.epithet,
+                    "domain": d.domain,
+                    "alignment": d.alignment,
+                    "orthodoxSect": d.orthodox_sect,
+                    "worshiperCount": d.worshiper_count,
+                    "worshiperShare": d.worshiper_share,
+                    "divineRank": d.divine_rank,
+                    "schismSects": d.schism_sects,
+                    "fallenYear": d.fallen_year,
+                    "ascendedFrom": d.ascended_from,
+                }
+                for d in world.pantheon.values()
             ],
             "stats": result.stats,
         },

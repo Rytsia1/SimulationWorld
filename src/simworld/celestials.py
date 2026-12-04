@@ -10,6 +10,13 @@ from simworld.artifacts import forge_legendary_artifact
 from simworld.diplomacy import get_diplomacy_group, get_or_create_relation
 from simworld.dnd_classes import get_class_spec
 from simworld.knowledge import recompute_settlement_derived_stats
+from simworld.pantheon import (
+    get_cult_fiend_threat_bonus,
+    get_good_divine_power_multiplier,
+    get_nature_cleansing_bonus,
+    is_celestial_purge_mode,
+    purge_apocalyptic_cult,
+)
 from simworld.models import (
     Biome,
     CelestialHost,
@@ -50,8 +57,9 @@ def compute_fiend_threat(world: World) -> float:
 
     necropolis_count = sum(1 for s in world.living_settlements() if s.is_necropolis)
     necropolis_score = min(24.0, necropolis_count * 12.0)
+    cult_score = get_cult_fiend_threat_bonus(world)
 
-    threat = round(clamp(rift_score + corrupted_score + pact_score + necropolis_score, 0.0, 100.0), 2)
+    threat = round(clamp(rift_score + corrupted_score + pact_score + necropolis_score + cult_score, 0.0, 100.0), 2)
     world.fiend_threat = threat
     return threat
 
@@ -233,16 +241,20 @@ def _try_anoint_chosen(world: World, rng: random.Random, emit: EmitFn) -> Charac
 
     if not candidates:
         return None
-    if rng.random() > clamp(0.14 + (world.fiend_threat - 25.0) * 0.005, 0.14, 0.42):
+    good_mult = get_good_divine_power_multiplier(world)
+    if rng.random() > clamp((0.14 + (world.fiend_threat - 25.0) * 0.005) * good_mult, 0.04, 0.48):
         return None
 
     candidates.sort(key=lambda item: item[0], reverse=True)
     _, target_s, hero = candidates[0]
+    if target_s.is_apocalyptic_cult or target_s.dominant_faith_id == "DARKNESS":
+        return None
     hero.is_chosen = True
     hero.chosen_year = world.year
     hero.chosen_generations = max(1, hero.chosen_generations)
     target_s.chosen_bloodline_gens = max(target_s.chosen_bloodline_gens, 1)
-    target_s.zealotry = round(min(100.0, target_s.zealotry + 28.0), 1)
+    purge_extra = 28.0 if is_celestial_purge_mode(world) else 0.0
+    target_s.zealotry = round(min(100.0, target_s.zealotry + 28.0 + purge_extra), 1)
     target_s.faith_level = round(min(100.0, target_s.faith_level + 15.0), 1)
     fac = world.factions.get(target_s.faction_id)
     fac_name = fac.name if fac else target_s.name
@@ -283,18 +295,24 @@ def _step_chosen_crusades(world: World, rng: random.Random, emit: EmitFn) -> Non
     active_rifts = sorted((r for r in world.abyssal_rifts.values() if r.active), key=lambda r: r.id)
     for s, hero in sorted(chosen_sites, key=lambda pair: pair[0].id):
 
-        # Purify nearby CORRUPTED_WASTELAND tiles around the Chosen's realm
+        # Purify nearby CORRUPTED_WASTELAND tiles & Apocalyptic Cults around the Chosen's realm
         if world.corrupted_tiles:
+            nat_r = 10.0 * (1.0 + get_nature_cleansing_bonus(world))
             purify_tiles_around(
                 world,
                 s.x,
                 s.y,
-                radius=10.0,
+                radius=nat_r,
                 emit=emit,
                 purifier_label=f"Chosen {hero.name} of {s.name}",
                 actor_ids=[hero.id],
                 settlement_id=s.id,
             )
+        for other in living:
+            if other.is_apocalyptic_cult and math.hypot(other.x - s.x, other.y - s.y) <= 14.0:
+                purge_apocalyptic_cult(
+                    world, other, f"Mortal Chosen {hero.name}", s.dominant_faith_id or "LIGHT", emit
+                )
 
         # Strike active Abyssal Rifts within crusade range
         if active_rifts:
@@ -304,7 +322,8 @@ def _step_chosen_crusades(world: World, rng: random.Random, emit: EmitFn) -> Non
                     dmz.active and ((s.x - dmz.x) ** 2 + (s.y - dmz.y) ** 2 <= dmz.radius * dmz.radius)
                     for dmz in world.dead_magic_zones.values()
                 )
-                smite = rng.uniform(75.0, 125.0) * (0.5 if magic_dead else 1.0)
+                good_mult = get_good_divine_power_multiplier(world)
+                smite = rng.uniform(75.0, 125.0) * good_mult * (0.5 if magic_dead else 1.0)
                 nearest.strength -= smite
                 purify_tiles_around(
                     world,
@@ -368,24 +387,28 @@ def _try_spawn_celestial_host(world: World, rng: random.Random, emit: EmitFn) ->
         return None
 
     hid = world.allocate_host_id()
-    duration = rng.randint(8, 13)
+    good_mult = get_good_divine_power_multiplier(world)
+    purge_mode = is_celestial_purge_mode(world)
+    duration = max(4, int(round(rng.randint(8, 13) * clamp(good_mult, 0.50, 1.35))))
     host = CelestialHost(
         id=hid,
         x=tx,
         y=ty,
         descended_year=world.year,
         expires_year=world.year + duration,
-        strength=round(rng.uniform(650.0, 920.0), 1),
+        strength=round(rng.uniform(650.0, 920.0) * good_mult, 1),
         active=True,
     )
     world.celestial_hosts[hid] = host
 
     impact = 10 if world.fiend_threat >= 75.0 else 9
+    mode_tag = " [PURGE MODE — WRATHFUL CRUSADE]" if purge_mode else ""
     emit(
         "CELESTIAL_HOST_DESCENDED",
         impact,
-        f"CELESTIAL HOST DESCENDED: With Fiendish Threat reaching {int(world.fiend_threat)}/100, "
-        f"Solars, Planetars, and Devas descended upon {target_label} to purge fiendish corruption!",
+        f"CELESTIAL HOST DESCENDED{mode_tag}: With Fiendish Threat reaching {int(world.fiend_threat)}/100 "
+        f"(Divine Power {int(good_mult * 100)}%), Solars, Planetars, and Devas descended upon {target_label} "
+        f"to purge fiendish corruption!",
         [],
         None,
     )
@@ -400,28 +423,39 @@ def _step_celestial_hosts(world: World, rng: random.Random, emit: EmitFn) -> Non
         vassal_towns = [s for s in world.living_settlements() if s.has_infernal_pact]
 
         did_battle = False
+        good_mult = get_good_divine_power_multiplier(world)
+        purge_mode = is_celestial_purge_mode(world)
         if active_rifts:
             target = min(active_rifts, key=lambda r: (r.x - host.x) ** 2 + (r.y - host.y) ** 2)
             host.x, host.y = float(target.x), float(target.y)
-            smite = rng.uniform(155.0, 235.0)
+            smite = rng.uniform(155.0, 235.0) * good_mult
             target.strength -= smite
             target.casualties += int(smite * 1.5)
             did_battle = True
 
             # Purify corrupted land around the Rift battleground
             purified = purify_tiles_around(
-                world, host.x, host.y, radius=5.0, emit=emit, purifier_label="the Celestial Host"
+                world,
+                host.x,
+                host.y,
+                radius=5.0 * (1.0 + get_nature_cleansing_bonus(world)),
+                emit=emit,
+                purifier_label="the Celestial Host",
             )
             host.tiles_purified += purified
 
             # Mark nearby mortal cities as saved by the Celestial Host (triggers Aasimar & Zealotry!)
             for s in world.living_settlements():
-                if not s.has_infernal_pact and math.hypot(s.x - host.x, s.y - host.y) <= 18.0:
-                    s.celestial_saved_year = world.year
-                    s.faith_level = round(min(100.0, s.faith_level + 18.0), 1)
-                    if s.id not in host.saved_settlement_ids:
-                        host.saved_settlement_ids.add(s.id)
-                        s.zealotry = round(min(100.0, s.zealotry + 42.0), 1)
+                if math.hypot(s.x - host.x, s.y - host.y) <= 18.0:
+                    if s.is_apocalyptic_cult:
+                        purge_apocalyptic_cult(world, s, "the Celestial Host", "LIGHT", emit)
+                    if not s.has_infernal_pact:
+                        s.celestial_saved_year = world.year
+                        s.faith_level = round(min(100.0, s.faith_level + 18.0), 1)
+                        if s.id not in host.saved_settlement_ids:
+                            host.saved_settlement_ids.add(s.id)
+                            z_add = 72.0 if purge_mode else 42.0
+                            s.zealotry = round(min(100.0, s.zealotry + z_add), 1)
 
             if target.strength <= 0.0:
                 target.strength = 0.0
@@ -462,13 +496,14 @@ def _step_celestial_hosts(world: World, rng: random.Random, emit: EmitFn) -> Non
         remaining_vassals = any(f.has_infernal_pact for f in world.living_factions())
         if world.year >= host.expires_year or (not remaining_rifts and not remaining_vassals and not did_battle):
             host.active = False
-            world.celestial_cooldown_until = world.year + 200
+            cooldown = int(round(clamp(200.0 / min(1.0, max(0.45, good_mult)), 200.0, 360.0)))
+            world.celestial_cooldown_until = world.year + cooldown
             emit(
                 "CELESTIAL_HOST_ASCENDED",
                 7,
                 f"CELESTIAL ASCENT: Having sealed {host.rifts_closed} Rift(s), liberated {host.vassals_liberated} "
                 f"Infernal vassal(s), and purified {host.tiles_purified} wasteland tiles, the Celestial Host "
-                f"returned to the Upper Planes (200-year cosmic non-interference cooldown).",
+                f"returned to the Upper Planes ({cooldown}-year cosmic non-interference cooldown).",
                 [],
                 None,
             )
@@ -482,7 +517,9 @@ def _step_zealotry_holy_wars(
 ) -> None:
     """High mortal zealotry after Divine Intervention can ignite Holy Wars against 'tainted' neighbors."""
     living_towns = world.living_settlements()
-    if not any(s.zealotry >= 45.0 for s in living_towns):
+    purge_mode = is_celestial_purge_mode(world)
+    zeal_floor = 30.0 if purge_mode else 45.0
+    if not any(s.zealotry >= zeal_floor for s in living_towns):
         return
 
     active_wars = [w for w in world.wars.values() if w.active]
@@ -509,9 +546,10 @@ def _step_zealotry_holy_wars(
         if not ftowns:
             continue
         max_zeal = max(s.zealotry for s in ftowns)
-        if max_zeal < 45.0:
+        if max_zeal < zeal_floor:
             continue
-        if rng.random() > clamp((max_zeal - 40.0) * 0.0045, 0.02, 0.20):
+        base_hw_prob = clamp((max_zeal - (zeal_floor - 5.0)) * 0.0045 * (1.8 if purge_mode else 1.0), 0.02, 0.30)
+        if rng.random() > base_hw_prob:
             continue
 
         # Find a neighbor perceived as "tainted" (Tiefling, Dark Elf, Chromatic Dragonborn, or current/former Devil vassal)
@@ -534,6 +572,8 @@ def _step_zealotry_holy_wars(
                 taint_reason = f"{ogrp.replace('_', ' ')} shadow lineage"
             elif other.freed_from_pact:
                 taint_reason = "past Infernal taint"
+            elif any(st.is_apocalyptic_cult for st in towns_by_fid.get(other.id, [])):
+                taint_reason = "Apocalyptic Cult heresy"
             if not taint_reason:
                 continue
             otowns = towns_by_fid.get(other.id, [])

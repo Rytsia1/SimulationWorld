@@ -138,6 +138,29 @@ class InfernalPact:
 
 
 @dataclass(slots=True)
+class DeityState:
+    """Dynamic runtime state for one of the 10 Forgotten Realms-inspired Pantheon domains."""
+
+    id: str
+    name: str
+    epithet: str
+    domain: str
+    alignment: str  # GOOD, NEUTRAL, EVIL
+    preferred_races: tuple[str, ...]
+    orthodox_sect: str
+    passive_modifiers: dict[str, float]
+    worshiper_count: int = 0
+    worshiper_share: float = 0.0
+    divine_rank: str = "LESSER"  # GREATER, INTERMEDIATE, LESSER, DEMIGOD, FORGOTTEN
+    peak_share: float = 0.0
+    peak_rank: str = "LESSER"
+    schism_sects: list[str] = field(default_factory=list)
+    fallen_year: int | None = None
+    ascended_from: str | None = None
+    last_schism_year: int = -200
+
+
+@dataclass(slots=True)
 class LivingDungeon:
     """Permanent Ruin/Dungeon node formed when a settlement is destroyed, preserving techs, artifacts & ancient seals."""
 
@@ -422,9 +445,21 @@ class Settlement:
     trade_defense_bonus: float = 0.0
     trade_shock_years: int = 0
     trade_unrest: float = 0.0
+    dominant_faith_id: str | None = None
+    faith_sect: str | None = None
+    faith_devotion: float = 0.65
+    is_apocalyptic_cult: bool = False
+    apocalyptic_cult_name: str | None = None
     last_spore_outbreak_year: int = -100
     faith_level: float = 40.0
     zealotry: float = 0.0
+    dominant_faith_id: str | None = None
+    faith_sect: str | None = None  # None = Orthodox, else Schism sect name
+    faith_devotion: float = 0.65  # 0.0..1.0
+    is_apocalyptic_cult: bool = False
+    apocalyptic_cult_name: str | None = None
+    cult_born_year: int | None = None
+    faith_defense_bonus: float = 0.0
     celestial_saved_year: int | None = None
     chosen_bloodline_gens: int = 0
     magic_dependency: float = 0.0
@@ -503,6 +538,11 @@ class SettlementSnapshot:
     trade_exports: list[str] = field(default_factory=list)
     trade_shock_years: int = 0
     trade_unrest: float = 0.0
+    dominant_faith_id: str | None = None
+    faith_sect: str | None = None
+    faith_devotion: float = 0.65
+    is_apocalyptic_cult: bool = False
+    apocalyptic_cult_name: str | None = None
 
 
 @dataclass
@@ -540,6 +580,8 @@ class World:
     artifacts: dict[int, LegendaryArtifact] = field(default_factory=dict)
     trade_routes: dict[int, TradeRoute] = field(default_factory=dict)
     dungeons: dict[int, LivingDungeon] = field(default_factory=dict)
+    pantheon: dict[str, DeityState] = field(default_factory=dict)
+    death_devotion_surge_until: int = 0
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0

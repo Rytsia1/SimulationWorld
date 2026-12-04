@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from simworld.engine import SimulationConfig, SimulationEngine
-from simworld.storage import load_events, load_run_meta
+from simworld.storage import load_events, load_pantheon, load_run_meta
 
 
 def format_chronicle(
@@ -302,3 +302,45 @@ def run_batch_test(
     )
 
     return results, "\n".join(lines)
+
+
+def format_pantheon_chronicle(db_path: str | Path, max_events: int = 25) -> str:
+    """Summarize the rise, divine rank shifts, schisms, falls, ascensions & cult outbreaks of the 10 domains."""
+    meta = load_run_meta(db_path)
+    deities = load_pantheon(db_path)
+    events = load_events(db_path, min_impact=6, limit=None)
+    faith_types = {
+        "DEITY_FALLEN",
+        "MORTAL_ASCENSION",
+        "FAITH_SCHISM",
+        "APOCALYPTIC_CULT_BORN",
+        "FAITH_CONVERTED",
+    }
+    faith_events = [e for e in events if e["event_type"] in faith_types]
+
+    lines: list[str] = [
+        f"=== 10-DOMAIN PANTHEON CHRONICLE (Seed {meta.get('seed')}, {meta.get('years_simulated', 0):,}y) ===",
+        f"{'Domain':<10} | {'Deity':<22} | {'Align':<7} | {'Final Rank':<12} | {'Share':>6} | {'Peak':>6} | {'Schism Sects'}",
+        "-" * 102,
+    ]
+    for d in deities:
+        sects = ", ".join(d["schism_sects"]) if d["schism_sects"] else "Orthodox only"
+        asc = " *" if d.get("ascended_from") else ""
+        lines.append(
+            f"{d['domain']:<10} | {d['name'] + asc:<22} | {d['alignment']:<7} | "
+            f"{d['divine_rank']:<12} | {d['worshiper_share'] * 100:>5.1f}% | {d['peak_share'] * 100:>5.1f}% | {sects}"
+        )
+    lines.append("-" * 102)
+    lines.append(
+        f"Faith Events -> Fallen: {sum(1 for e in faith_events if e['event_type'] == 'DEITY_FALLEN')} | "
+        f"Ascensions: {sum(1 for e in faith_events if e['event_type'] == 'MORTAL_ASCENSION')} | "
+        f"Schisms: {sum(1 for e in faith_events if e['event_type'] == 'FAITH_SCHISM')} | "
+        f"Apocalyptic Cults: {sum(1 for e in faith_events if e['event_type'] == 'APOCALYPTIC_CULT_BORN')} | "
+        f"Conversions: {sum(1 for e in faith_events if e['event_type'] == 'FAITH_CONVERTED')}"
+    )
+    major_faith = [e for e in faith_events if e["event_type"] != "FAITH_CONVERTED"][:max_events]
+    if major_faith:
+        lines.append("\nKey Divine Turning Points:")
+        for ev in major_faith:
+            lines.append(f"  [Y{ev['year']:>5}] [{ev['event_type']:<21}] {ev['summary']}")
+    return "\n".join(lines)

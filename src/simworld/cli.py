@@ -8,7 +8,13 @@ import sys
 from pathlib import Path
 
 from simworld.engine import SimulationConfig, SimulationEngine
-from simworld.extractor import format_chronicle, list_notable_houses, run_batch_test, trace_lineage
+from simworld.extractor import (
+    format_chronicle,
+    format_pantheon_chronicle,
+    list_notable_houses,
+    run_batch_test,
+    trace_lineage,
+)
 from simworld.storage import export_web_json, load_artifacts, load_dungeons, save_simulation
 
 
@@ -89,6 +95,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_dng = sub.add_parser("dungeons", help="Inspect permanent Living Dungeons, buried techs, seals & excavations.")
     p_dng.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_dng.add_argument("--limit", type=int, default=20, help="Max dungeons to print (default: 20; 0=all)")
+
+    # 7. pantheon
+    p_pan = sub.add_parser("pantheon", help="Inspect the 10-Domain Pantheon ranks, schisms, falls & Apocalyptic Cults.")
+    p_pan.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_pan.add_argument("--limit", type=int, default=25, help="Max key divine events to print (default: 25)")
 
     return parser
 
@@ -182,6 +193,11 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"  Dungeons -> Created: {st.get('dungeons_created', 0)} | Delves: {st.get('dungeons_delved', 0)} | "
             f"Depleted: {st.get('dungeons_depleted', 0)} | Ancient Threats Awakened: {st.get('dungeon_threats_awakened', 0)}"
+        )
+        print(
+            f"  Pantheon -> Greater Deities: {st.get('greater_deities', 0)} | Fallen: {st.get('deities_fallen', 0)} | "
+            f"Ascensions: {st.get('mortal_ascensions', 0)} | Schisms: {st.get('faith_schisms', 0)} | "
+            f"Apocalyptic Cults: {st.get('apocalyptic_cults_born', 0)} | Conversions: {st.get('faith_conversions', 0)}"
         )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
@@ -292,6 +308,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             for disc in d["discoveries"]:
                 print(f"     - {disc}")
+        return 0
+
+    if args.command == "pantheon":
+        print(format_pantheon_chronicle(args.db, max_events=args.limit))
         return 0
 
     return 1

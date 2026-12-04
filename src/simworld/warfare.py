@@ -32,6 +32,11 @@ from simworld.models import (
     War,
     World,
 )
+from simworld.pantheon import (
+    convert_city_on_conquest,
+    get_faction_faith_military_bonus,
+    get_settlement_domain_modifier,
+)
 from simworld.races import get_race_spec
 from simworld.shadow_orders import get_zhentarim_mercenary_bonus
 from simworld.trade import get_faction_trade_military_bonus
@@ -115,6 +120,9 @@ def _side_military_strength(
     trade_mil = get_faction_trade_military_bonus(world, leader_id)
     if trade_mil > 0.0:
         total_strength *= 1.0 + trade_mil
+    faith_mil = get_faction_faith_military_bonus(world, leader_id, vs_fiend=False)
+    if faith_mil > 0.0:
+        total_strength *= 1.0 + faith_mil
 
     # Commander traits & D&D class martial/arcane bonus modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5
@@ -367,12 +375,18 @@ def step_war_resolution(
             atk_af = get_faction_artifact_military_bonus(world, fa.id, vs_fiend_or_undead=True) - get_faction_artifact_military_bonus(world, fa.id, vs_fiend_or_undead=False)
             if atk_af > 0.0:
                 atk_str *= 1.0 + atk_af
+            atk_faf = get_faction_faith_military_bonus(world, fa.id, vs_fiend=True) - get_faction_faith_military_bonus(world, fa.id, vs_fiend=False)
+            if atk_faf > 0.0:
+                atk_str *= 1.0 + atk_faf
         if fa.has_infernal_pact or fa_lich:
             if def_cmd and def_cmd.alive and def_cmd.is_chosen:
                 def_str *= 1.48
             def_af = get_faction_artifact_military_bonus(world, fb.id, vs_fiend_or_undead=True) - get_faction_artifact_military_bonus(world, fb.id, vs_fiend_or_undead=False)
             if def_af > 0.0:
                 def_str *= 1.0 + def_af
+            def_faf = get_faction_faith_military_bonus(world, fb.id, vs_fiend=True) - get_faction_faith_military_bonus(world, fb.id, vs_fiend=False)
+            if def_faf > 0.0:
+                def_str *= 1.0 + def_faf
 
         war.battles_fought += 1
         # Determine who holds the initiative this campaign year
@@ -394,7 +408,8 @@ def step_war_resolution(
         has_siege_tech = any("siege_engineering" in s.known_techs for s in win_towns)
         has_gunpowder = any("gunpowder" in s.known_techs for s in win_towns)
         has_sabotage = get_race_spec(winner_faction.subrace_id).has_trait("siege_sabotage")
-        sabotage_bonus = 0.25 if has_sabotage else 0.0
+        trick_sab = get_settlement_domain_modifier(world, win_towns[0], "sabotage_bonus") if win_towns else 0.0
+        sabotage_bonus = (0.25 if has_sabotage else 0.0) + trick_sab
         gate_betrayal = (win_cunning >= 0.64 or has_sabotage) and rng.random() < (
             0.18 + 0.24 * max(0.0, win_cunning - 0.45) + sabotage_bonus
         )
@@ -501,8 +516,9 @@ def step_war_resolution(
                     [win_cmd.id],
                 )
 
-            # Loot any Legendary Artifacts stored in the sacked city's vault!
+            # Loot any Legendary Artifacts stored in the sacked city's vault & check conquest faith conversion / cult purge!
             loot_artifacts_on_city_sack(world, target_city, winner_faction, lead_win_town, win_cmd, emit)
+            convert_city_on_conquest(world, target_city, winner_faction, rng, emit)
 
             # Archive destruction & global tech regression check!
             burn_archive_and_check_loss(

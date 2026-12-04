@@ -690,6 +690,18 @@ export function WorldMapCanvas({
           ctx.setLineDash([]);
         }
 
+        // Crimson pulsing Apocalyptic Cult halo
+        if (s.isApocalypticCult) {
+          const cultPulse = reducedMotion ? 1.0 : 0.90 + 0.14 * Math.sin(now * 0.006 + s.id);
+          ctx.beginPath();
+          ctx.arc(sx, sy, (radius + 5.5) * cultPulse, 0, Math.PI * 2);
+          ctx.strokeStyle = isDark ? 'rgba(244, 63, 94, 0.92)' : 'rgba(190, 18, 60, 0.88)';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([3, 2]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
         // Lineage highlight or selection halo
         if (isSelected || isHouseMatch || isHovered) {
           ctx.beginPath();
@@ -1180,6 +1192,19 @@ export function WorldMapCanvas({
               {hoverInfo.settlement.biome}
               {hoverInfo.settlement.shielded ? ' · Dragonbond Shield' : hoverInfo.settlement.danger ? ' · Danger Zone' : ''}
             </div>
+            {hoverInfo.settlement.isApocalypticCult ? (
+              <div className="font-semibold" style={{ color: theme === 'dark' ? '#fda4af' : '#be123c' }}>
+                Cult: {hoverInfo.settlement.apocalypticCultName ?? 'Apocalyptic Cult'}
+              </div>
+            ) : hoverInfo.settlement.dominantFaithId ? (
+              <div>
+                Faith:{' '}
+                <strong style={{ color: 'var(--text-primary)' }}>
+                  {hoverInfo.settlement.dominantFaithId}
+                </strong>
+                {hoverInfo.settlement.faithSect ? ` (${hoverInfo.settlement.faithSect})` : ''}
+              </div>
+            ) : null}
           </div>
         </div>
       )}

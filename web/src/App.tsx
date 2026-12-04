@@ -423,6 +423,7 @@ export function App() {
                 settlement={selectedSettlement}
                 events={dataset.events}
                 artifacts={dataset.metadata.artifacts}
+                pantheon={dataset.metadata.pantheon}
                 currentYear={currentYear}
                 theme={theme}
                 selectedHouse={selectedHouse}

@@ -13,6 +13,7 @@ from simworld.knowledge import (
     recompute_settlement_derived_stats,
 )
 from simworld.models import Character, DeadMagicZone, Settlement, World
+from simworld.pantheon import handle_mass_casualty_faith_shock
 from simworld.worldgen import clamp
 
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
@@ -172,6 +173,10 @@ def trigger_spellplague(
         )
         if epicenter.population < 120:
             destroy_settlement_fn(epicenter, "the shattering of The Weave (Spellplague)", 10)
+        elif backlash_frac >= 0.40:
+            handle_mass_casualty_faith_shock(
+                world, epicenter, backlash_frac, "the Spellplague cataclysm", rng, emit
+            )
 
     # Continent-wide collapse of high-magic infrastructure & organic Dark Age tech regression
     stripped_any: set[str] = set()

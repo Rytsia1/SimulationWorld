@@ -53,6 +53,13 @@ from simworld.knowledge import (
     research_settlement_knowledge,
 )
 from simworld.lichdom import try_lichdom_ritual, update_lichdom_year
+from simworld.pantheon import (
+    assign_initial_faith_for_settlement,
+    get_settlement_domain_modifier,
+    handle_mass_casualty_faith_shock,
+    initialize_pantheon,
+    update_pantheon_5y,
+)
 from simworld.quests import generate_world_quests, serialize_active_quests
 from simworld.models import (
     Biome,
@@ -135,6 +142,7 @@ class SimulationEngine:
             initialize_settlement_faith(self.world, s)
             sync_settlement_eco_defense(self.world, s)
             recompute_settlement_derived_stats(s)
+        initialize_pantheon(self.world, self.rng)
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
         self.settlement_snapshots: list[SettlementSnapshot] = []
@@ -327,6 +335,12 @@ class SimulationEngine:
             "dungeons_delved": sum(d.delves_count for d in self.world.dungeons.values()),
             "dungeons_depleted": sum(1 for d in self.world.dungeons.values() if d.status == "DEPLETED"),
             "dungeon_threats_awakened": sum(1 for d in self.world.dungeons.values() if d.sealed_threat_awakened),
+            "deities_fallen": sum(1 for e in self.events if e.event_type == "DEITY_FALLEN"),
+            "mortal_ascensions": sum(1 for e in self.events if e.event_type == "MORTAL_ASCENSION"),
+            "faith_schisms": sum(1 for e in self.events if e.event_type == "FAITH_SCHISM"),
+            "apocalyptic_cults_born": sum(1 for e in self.events if e.event_type == "APOCALYPTIC_CULT_BORN"),
+            "faith_conversions": sum(1 for e in self.events if e.event_type == "FAITH_CONVERTED"),
+            "greater_deities": sum(1 for d in self.world.pantheon.values() if d.divine_rank == "GREATER"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -407,6 +421,11 @@ class SimulationEngine:
                     trade_exports=t_exps,
                     trade_shock_years=s.trade_shock_years if s.alive else 0,
                     trade_unrest=round(s.trade_unrest, 1) if s.alive else 0.0,
+                    dominant_faith_id=s.dominant_faith_id if s.alive else None,
+                    faith_sect=s.faith_sect if s.alive else None,
+                    faith_devotion=round(s.faith_devotion, 2) if s.alive else 0.0,
+                    is_apocalyptic_cult=s.is_apocalyptic_cult if s.alive else False,
+                    apocalyptic_cult_name=s.apocalyptic_cult_name if s.alive else None,
                 )
             )
 
@@ -453,6 +472,9 @@ class SimulationEngine:
         )
         if self._check_continent_extinction():
             return migration_year
+
+        # Phase 2.65: 10-Domain Pantheon, Faith = Power Ranks, Schisms, Conversions & Apocalyptic Cults (5-year tick)
+        update_pantheon_5y(self.world, self.rng, self._emit)
 
         # Phase 2.7: Celestial & Divine Balance (Ao's Decree, Chosen, Celestial Host, Zealotry & Aasimar)
         update_divine_balance(
@@ -621,10 +643,10 @@ class SimulationEngine:
             ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
             spec = get_race_spec(s.subrace_id)
 
-            # Plague impact on dense settlements (heavily mitigated by plague_resistance & Necropolis undeath)
+            # Plague impact on dense settlements (heavily mitigated by LIFE domain, plague_resistance & Necropolis)
             if plague_active and s.population >= 380 and s.undead_ratio < 0.85:
                 plague_hit_factions.add(s.faction_id)
-                p_res = spec.resistance("plague")
+                p_res = spec.resistance("plague") + get_settlement_domain_modifier(self.world, s, "plague_resistance")
                 plague_frac = clamp((0.26 - 0.22 * p_res) * (1.0 - 0.90 * s.undead_ratio) * self.rng.uniform(0.8, 1.2), 0.01, 0.34)
                 plague_dead = max(5, int(s.population * plague_frac))
                 s.population = max(25, s.population - plague_dead)
@@ -648,8 +670,11 @@ class SimulationEngine:
             trade_blocked = is_coastal_trade_blocked(self.world, s, eco_zone)
             ship_bonus = 0.0 if trade_blocked else (0.04 if "shipwrighting" in s.known_techs else 0.0)
             trade_bonus = 0.06 if spec.has_trait("trade_bonus") else 0.0
-            coastal_trade = 0.0 if trade_blocked else (0.07 if (s.biome == Biome.COASTAL and spec.has_trait("coastal_trade")) else 0.0)
-            eco_food_bonus = get_settlement_eco_food_bonus(self.world, s, eco_zone)
+            coastal_trade = 0.0 if trade_blocked else (
+                (0.07 if (s.biome == Biome.COASTAL and spec.has_trait("coastal_trade")) else 0.0)
+                + (get_settlement_domain_modifier(self.world, s, "coastal_trade_bonus") * 0.40 if s.biome == Biome.COASTAL else 0.0)
+            )
+            eco_food_bonus = get_settlement_eco_food_bonus(self.world, s, eco_zone) + get_settlement_domain_modifier(self.world, s, "food_yield_bonus") * 0.45
             weave_food_mod, weave_cap_mult, _ = get_weave_settlement_modifiers(self.world, s)
 
             # Habitat Fitness from 60x60 WorldMap links race/sub-race synergy directly to terrain!
@@ -721,6 +746,7 @@ class SimulationEngine:
                 rebound_boost = 1.30 if (spec.has_trait("rapid_reconstruction") and s.population < cap * 0.45) else 1.0
                 fleshwart_boost = get_fleshwart_growth_multiplier(self.world, s, eco_zone)
                 soul_tax_mult = 0.72 if s.has_infernal_pact else 1.0
+                life_growth = 1.0 + get_settlement_domain_modifier(self.world, s, "pop_growth_bonus")
                 growth_rate = (
                     (0.010 + 0.020 * headroom + 0.004 * empathy_bonus)
                     * spec.pop_growth_modifier
@@ -728,6 +754,7 @@ class SimulationEngine:
                     * rebound_boost
                     * fleshwart_boost
                     * soul_tax_mult
+                    * life_growth
                     * self.rng.uniform(0.85, 1.15)
                 )
                 delta = max(1, int(s.population * growth_rate)) if headroom > 0.02 else 0
@@ -904,7 +931,7 @@ class SimulationEngine:
                         + (f" including ruler {ruler.name} of House {ruler.house}." if ruler_died and ruler else ".")
                     ),
                 )
-                # Dragonfire can burn local archives even when the city survives
+                # Dragonfire can burn local archives even when the city survives (and >40% casualties can birth a Cult!)
                 burn_archive_and_check_loss(
                     self.world,
                     s,
@@ -913,6 +940,10 @@ class SimulationEngine:
                     emit=self._emit,
                     severity=clamp(0.65 - 0.40 * protection, 0.22, 0.78),
                 )
+                if burn_fraction >= 0.40:
+                    handle_mass_casualty_faith_shock(
+                        self.world, s, burn_fraction, cause_label, self.rng, self._emit
+                    )
 
         self._emit(
             event_type="DRAGON_MIGRATION",
@@ -1315,6 +1346,7 @@ class SimulationEngine:
             s.allies.add(colony.id)
             self.world.settlements[colony.id] = colony
             target.settled_by = colony.id
+            assign_initial_faith_for_settlement(self.world, colony, self.rng)
 
             impact = 8 if target.biome == Biome.VOLCANIC else (7 if target.is_danger_zone else 6)
             self._emit(

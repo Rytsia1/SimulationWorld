@@ -1,0 +1,161 @@
+{
+  "deities": [
+    {
+      "id": "LIGHT",
+      "name": "Solarius",
+      "epithet": "The Unbroken Dawn",
+      "domain": "LIGHT",
+      "alignment": "GOOD",
+      "preferred_races": ["aasimar", "dragonborn_metallic", "human"],
+      "orthodox_sect": "Keepers of First Light",
+      "schism_sects": ["Order of the Blazing Pyre", "The Sun-Sworn"],
+      "passive_modifiers": {
+        "fiend_combat_bonus": 0.2,
+        "pact_resistance": 0.35,
+        "zealotry_risk": 0.15
+      }
+    },
+    {
+      "id": "LIFE",
+      "name": "Aurelia",
+      "epithet": "Mother of the Hearth",
+      "domain": "LIFE",
+      "alignment": "GOOD",
+      "preferred_races": ["halfling_stout", "human", "dwarf_hill"],
+      "orthodox_sect": "The Hearthkeepers",
+      "schism_sects": ["The Crimson Menders", "Sisters of Quiet Mercy"],
+      "passive_modifiers": {
+        "pop_growth_bonus": 0.15,
+        "plague_resistance": 0.35,
+        "post_war_recovery": 0.25
+      }
+    },
+    {
+      "id": "KNOWLEDGE",
+      "name": "Vaelorin",
+      "epithet": "The Endless Quill",
+      "domain": "KNOWLEDGE",
+      "alignment": "NEUTRAL",
+      "preferred_races": ["elf_high", "human", "half_elf"],
+      "orthodox_sect": "The Sealed Archive",
+      "schism_sects": ["The Open Ink", "Seekers of the Unwritten"],
+      "passive_modifiers": {
+        "archive_protection": 0.3,
+        "tech_speed_bonus": 0.2,
+        "rediscovery_bonus": 0.25
+      }
+    },
+    {
+      "id": "FORGE",
+      "name": "Khorgrim",
+      "epithet": "The World-Anvil",
+      "domain": "FORGE",
+      "alignment": "GOOD",
+      "preferred_races": ["dwarf_mountain", "dwarf_hill", "dragonborn_metallic"],
+      "orthodox_sect": "The Stone-Bound",
+      "schism_sects": ["The Emberwrights", "Hammers of the Deep"],
+      "passive_modifiers": {
+        "defense_bonus": 0.25,
+        "metallurgy_speed": 0.25,
+        "rebuild_speed": 0.3
+      }
+    },
+    {
+      "id": "NATURE",
+      "name": "Sylvara",
+      "epithet": "The Root-Mother",
+      "domain": "NATURE",
+      "alignment": "NEUTRAL",
+      "preferred_races": ["elf_wood", "halfling_lightfoot", "halfling_stout"],
+      "orthodox_sect": "Wardens of the Canopy",
+      "schism_sects": ["The Thorn-Reclaimers", "Circle of the Wild Hunt"],
+      "passive_modifiers": {
+        "food_yield_bonus": 0.2,
+        "apex_raid_reduction": 0.3,
+        "corruption_cleansing": 0.25
+      }
+    },
+    {
+      "id": "TEMPEST",
+      "name": "Thalassor",
+      "epithet": "Lord of the Shattered Tide",
+      "domain": "TEMPEST",
+      "alignment": "NEUTRAL",
+      "preferred_races": ["dragonborn_chromatic", "dragonborn_metallic", "human"],
+      "orthodox_sect": "Navigators of the Calm",
+      "schism_sects": ["The Storm-Callers", "Tide-Breakers"],
+      "passive_modifiers": {
+        "coastal_trade_bonus": 0.25,
+        "kraken_blockade_resistance": 0.35,
+        "collateral_strike_power": 0.2
+      }
+    },
+    {
+      "id": "WAR",
+      "name": "Valkor",
+      "epithet": "The Iron Banner",
+      "domain": "WAR",
+      "alignment": "NEUTRAL",
+      "preferred_races": ["half_orc", "dragonborn_chromatic", "human"],
+      "orthodox_sect": "The Oathbound Shield",
+      "schism_sects": ["The Red Vanguard", "Lords of the Broken Spear"],
+      "passive_modifiers": {
+        "military_power_bonus": 0.25,
+        "siege_attack_bonus": 0.2,
+        "conquest_ambition": 0.15
+      }
+    },
+    {
+      "id": "TRICKERY",
+      "name": "Vespera",
+      "epithet": "The Smiling Mask",
+      "domain": "TRICKERY",
+      "alignment": "NEUTRAL",
+      "preferred_races": ["halfling_lightfoot", "tiefling", "half_elf"],
+      "orthodox_sect": "The Gilded Coin",
+      "schism_sects": ["The Whispering Knife", "The Unseen Ledger"],
+      "passive_modifiers": {
+        "sabotage_bonus": 0.25,
+        "relocation_success_bonus": 0.2,
+        "pact_loophole_chance": 0.15
+      }
+    },
+    {
+      "id": "DEATH",
+      "name": "Morvath",
+      "epithet": "The Silent Ferryman",
+      "domain": "DEATH",
+      "alignment": "NEUTRAL",
+      "preferred_races": ["elf_dark", "tiefling"],
+      "orthodox_sect": "Keepers of the Final Ledger",
+      "schism_sects": ["The Ash-Reapers", "Order of the Pale Hour"],
+      "passive_modifiers": {
+        "casualty_stability": 0.3,
+        "mass_death_devotion_surge": 0.25,
+        "demon_rift_resistance": 0.2
+      }
+    },
+    {
+      "id": "DARKNESS",
+      "name": "Nyxara",
+      "epithet": "Mistress of the Hollow Veil",
+      "domain": "DARKNESS",
+      "alignment": "EVIL",
+      "preferred_races": ["elf_dark", "dragonborn_chromatic", "tiefling"],
+      "orthodox_sect": "The Deep Covenant",
+      "schism_sects": ["The Night-Eaters", "Weavers of the Eclipse"],
+      "passive_modifiers": {
+        "underground_defense_bonus": 0.3,
+        "espionage_bonus": 0.25,
+        "pact_friction_reduction": 0.3
+      }
+    }
+  ],
+  "apocalyptic_cult_names": [
+    "Cult of the Broken Sky",
+    "Choir of the Empty Throne",
+    "The Ash-Borne",
+    "Heralds of the Quiet End",
+    "The Cinder Prophets"
+  ]
+}

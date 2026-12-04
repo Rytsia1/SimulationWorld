@@ -96,6 +96,7 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
         + s.weave_defense_delta
         + s.artifact_defense_bonus
         + s.trade_defense_bonus
+        + s.faith_defense_bonus
     )
     s.defense_level = round(max(0.5, min(10.0, raw_def)), 2)
 
@@ -192,6 +193,12 @@ def research_settlement_knowledge(
         from simworld.trade import get_settlement_trade_research_bonus
 
         race_research_mult += get_settlement_trade_research_bonus(world, s.id)
+    if world.pantheon:
+        from simworld.pantheon import get_settlement_domain_modifier
+
+        race_research_mult += get_settlement_domain_modifier(world, s, "tech_speed_bonus")
+        if chosen_id in ("ironworking", "gunpowder", "siege_engineering", "runic_metallurgy"):
+            race_research_mult += get_settlement_domain_modifier(world, s, "metallurgy_speed")
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))
@@ -333,12 +340,18 @@ def burn_archive_and_check_loss(
     if not s.has_archive and not s.known_techs:
         return []
 
-    # Printing press, archival ink & Dwarven archive_protection strongly resist archive burning
+    # Printing press, archival ink, KNOWLEDGE domain & Dwarven archive_protection resist archive burning
     race_spec = get_race_spec(s.subrace_id)
+    know_prot = 0.0
+    if world.pantheon:
+        from simworld.pantheon import get_settlement_domain_modifier
+
+        know_prot = get_settlement_domain_modifier(world, s, "archive_protection")
     resilience = (
         (0.14 if "printing_press" in s.known_techs else 0.0)
         + (0.08 if "archival_ink" in s.known_techs else 0.0)
         + (0.42 if race_spec.has_trait("archive_protection") else 0.0)
+        + know_prot
     )
     burn_chance = max(0.08, min(0.92, severity - resilience))
     if rng.random() > burn_chance:
