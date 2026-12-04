@@ -145,6 +145,28 @@ class SimulationTests(unittest.TestCase):
         self.assertGreater(max(elf_ages), max(human_ages) * 4)
         self.assertGreater(len(res.world.emerged_races), 0)
 
+    def test_deterministic_60x60_biome_map_and_habitat_fitness(self) -> None:
+        from simworld.models import Biome
+        from simworld.world_map import generate_world_map
+
+        wm1 = generate_world_map(seed=42, width=60, height=60)
+        wm2 = generate_world_map(seed=42, width=60, height=60)
+        self.assertEqual(wm1.to_compact_dict(), wm2.to_compact_dict())
+
+        dist = wm1.biome_distribution()
+        for req_biome in ("PLAINS", "FOREST", "VOLCANIC", "TUNDRA", "COASTAL", "UNDERGROUND", "OCEAN"):
+            self.assertGreater(dist[req_biome], 0, f"Missing biome {req_biome}")
+
+        forest_tile = next(t for t in wm1.tiles if t.biome == Biome.FOREST)
+        volcanic_tile = next(t for t in wm1.tiles if t.biome == Biome.VOLCANIC)
+        tundra_tile = next(t for t in wm1.tiles if t.biome == Biome.TUNDRA)
+        under_tile = next(t for t in wm1.tiles if t.biome == Biome.UNDERGROUND)
+
+        self.assertGreater(wm1.compute_habitat_fitness("wood_elf", forest_tile), wm1.compute_habitat_fitness("human", forest_tile))
+        self.assertGreater(wm1.compute_habitat_fitness("dragonborn_red", volcanic_tile), wm1.compute_habitat_fitness("human", volcanic_tile))
+        self.assertGreater(wm1.compute_habitat_fitness("dragonborn_white", tundra_tile), wm1.compute_habitat_fitness("human", tundra_tile))
+        self.assertGreater(wm1.compute_habitat_fitness("dark_elf", under_tile), wm1.compute_habitat_fitness("human", under_tile))
+
 
 if __name__ == "__main__":
     unittest.main()

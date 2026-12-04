@@ -15,6 +15,13 @@ export const ALL_EVENT_CATEGORIES: readonly EventCategory[] = [
   'SUCCESSION',
 ] as const;
 
+export interface BiomeGridData {
+  width: number;
+  height: number;
+  rows: string[];
+  legend: Record<string, string>;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -24,6 +31,7 @@ export interface WorldMetadata {
   dangerCorridorX: number;
   sourceLabel: string;
   everBondedHouses: string[];
+  biomeGrid?: BiomeGridData | null;
 }
 
 export interface RegionSite {
@@ -122,7 +130,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'ARCHIVE_BURNED' ||
     upper === 'TECH_LOST' ||
     upper === 'FACTION_COLLAPSED' ||
-    upper.includes('PLAGUE')
+    upper.includes('PLAGUE') ||
+    upper === 'VOLCANIC_ERUPTION' ||
+    upper === 'TUNDRA_BLIZZARD' ||
+    upper === 'COASTAL_STORM'
   ) {
     return 'CATASTROPHE';
   }

@@ -42,6 +42,7 @@ def choose_ruler_action(
     region = world.regions[settlement.region_id]
 
     living_others = [s for s in world.settlements.values() if s.alive and s.id != settlement.id]
+    has_world_map = world.world_map is not None
     unsettled_regions = [r for r in world.regions.values() if r.settled_by is None]
     safe_unsettled = [r for r in unsettled_regions if not r.is_danger_zone]
 
@@ -89,7 +90,7 @@ def choose_ruler_action(
         and not shielded
         and years_to_migration <= (10 if spec.has_trait("fast_relocation") else 6)
         and settlement.fortification < (0.55 if spec.has_trait("fast_relocation") else 0.38)
-        and safe_unsettled
+        and (has_world_map or bool(safe_unsettled))
         and settlement.population < 550
     ):
         scores["EVACUATE_RELOCATE"] = (
@@ -102,21 +103,22 @@ def choose_ruler_action(
     else:
         scores["EVACUATE_RELOCATE"] = -1.0
 
-    # 5. LAUNCH_EXPEDITION: explore uncharted fantasy biomes & found colonies
+    # 5. LAUNCH_EXPEDITION: smart race-aware grid expansion (COASTAL maritime boost; UNDERGROUND harder outward expansion)
     active_count = len(living_others) + 1
-    if unsettled_regions and settlement.population >= 130 and food_ratio >= 1.15:
+    if (has_world_map or bool(unsettled_regions)) and settlement.population >= 130 and food_ratio >= 1.15:
         crowd_ratio = settlement.population / max(region.carrying_capacity * (1.0 + 0.25 * settlement.tech_level), 100.0)
         slot_factor = 1.0 if active_count < max_active_settlements else 0.35
         exp_race_mod = -0.32 if spec.has_trait("low_expansion") else (0.25 if spec.has_trait("rapid_reconstruction") else 0.0)
+        biome_exp_mod = 0.16 if settlement.biome == Biome.COASTAL else (-0.24 if settlement.biome == Biome.UNDERGROUND else 0.0)
         scores["LAUNCH_EXPEDITION"] = (
-            (0.28 + 0.55 * curiosity + 0.42 * courage + 0.35 * ambition + 0.55 * min(crowd_ratio, 1.3) + exp_race_mod)
+            (0.28 + 0.55 * curiosity + 0.42 * courage + 0.35 * ambition + 0.55 * min(crowd_ratio, 1.3) + exp_race_mod + biome_exp_mod)
             * slot_factor
             - 0.28 * caution
         )
     else:
         scores["LAUNCH_EXPEDITION"] = -1.0
 
-    # 6. ATTEMPT_DRAGON_BOND: very rare, high-risk turning point in danger zones for bold/cunning rulers
+    # 6. ATTEMPT_DRAGON_BOND: very rare, high-risk turning point in danger zones / VOLCANIC ridges
     if (
         settlement.is_danger_zone
         and not shielded
@@ -126,7 +128,7 @@ def choose_ruler_action(
         and courage >= 0.62
         and cunning >= 0.50
     ):
-        peak_bonus = 0.55 if settlement.biome == Biome.DRAGON_PEAKS else 0.10
+        peak_bonus = 0.55 if settlement.biome == Biome.VOLCANIC else 0.10
         scores["ATTEMPT_DRAGON_BOND"] = (
             0.15
             + peak_bonus

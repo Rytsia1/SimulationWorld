@@ -7,14 +7,13 @@ from enum import Enum
 
 
 class Biome(str, Enum):
-    SAFE_COAST = "Safe Coast"
-    ANCIENT_FOREST = "Ancient Forest"
-    MYSTIC_HIGHLANDS = "Mystic Highlands"
-    FROZEN_TUNDRA = "Frozen Tundra"
-    MIRE_SWAMP = "Mire Swamp"
-    UNDERDARK_CAVERNS = "Underdark Caverns"
-    SUNKEN_RUINS = "Sunken Ruins"
-    DRAGON_PEAKS = "Dragon Peaks"
+    OCEAN = "OCEAN"
+    PLAINS = "PLAINS"
+    FOREST = "FOREST"
+    VOLCANIC = "VOLCANIC"
+    TUNDRA = "TUNDRA"
+    COASTAL = "COASTAL"
+    UNDERGROUND = "UNDERGROUND"
 
 
 class DiplomacyStatus(str, Enum):
@@ -247,7 +246,10 @@ class World:
     house_founding_years: dict[str, int] = field(default_factory=dict)
     house_extinction_years: dict[str, int] = field(default_factory=dict)
     ever_bonded_houses: set[str] = field(default_factory=set)
-    danger_corridor_x: float = 52.0
+    danger_corridor_x: float = 34.0
+    map_width: int = 60
+    map_height: int = 60
+    world_map: object | None = None
     dragon_population: int = 35
     extinct: bool = False
     extinction_year: int | None = None

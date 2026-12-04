@@ -3,6 +3,7 @@ import { finalizeDataset } from './timelineIndex';
 import {
   extractHouseHint,
   mapRawEventTypeToCategory,
+  type BiomeGridData,
   type HistoryEvent,
   type RegionSite,
   type SettlementFrame,
@@ -254,18 +255,23 @@ export async function loadSqliteDatabase(
         1,
     );
 
+    const biomeGrid = (metaMap.get('biome_grid') as BiomeGridData | null | undefined) ?? null;
+    const mapWidth = Number(metaMap.get('map_width') ?? biomeGrid?.width ?? 100);
+    const mapHeight = Number(metaMap.get('map_height') ?? biomeGrid?.height ?? 100);
+
     return finalizeDataset({
       metadata: {
-        width: 100,
-        height: 100,
+        width: mapWidth,
+        height: mapHeight,
         seed: Number(metaMap.get('seed') ?? 0),
         years: maxYear,
         outcome: String(metaMap.get('outcome') ?? 'SURVIVED'),
-        dangerCorridorX: Number(metaMap.get('danger_corridor_x') ?? 52),
+        dangerCorridorX: Number(metaMap.get('danger_corridor_x') ?? mapWidth * 0.56),
         sourceLabel: `${filename} (SQLite)`,
         everBondedHouses: Array.isArray(metaMap.get('ever_bonded_houses'))
           ? (metaMap.get('ever_bonded_houses') as string[])
           : [],
+        biomeGrid,
       },
       regions,
       snapshots,

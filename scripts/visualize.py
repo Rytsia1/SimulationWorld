@@ -18,14 +18,23 @@ if str(SRC_DIR) not in sys.path:
 from simworld.storage import load_events, load_map_data, load_run_meta, load_snapshots  # noqa: E402
 
 BIOME_COLORS: dict[str, str] = {
-    "Safe Coast": "#38bdf8",
-    "Ancient Forest": "#22c55e",
-    "Mystic Highlands": "#a78bfa",
-    "Frozen Tundra": "#e2e8f0",
-    "Mire Swamp": "#65a30d",
-    "Underdark Caverns": "#6366f1",
-    "Sunken Ruins": "#f59e0b",
-    "Dragon Peaks": "#ef4444",
+    "COASTAL": "#38bdf8",
+    "PLAINS": "#84cc16",
+    "FOREST": "#22c55e",
+    "TUNDRA": "#cbd5e1",
+    "UNDERGROUND": "#818cf8",
+    "VOLCANIC": "#ef4444",
+    "OCEAN": "#0b1120",
+}
+
+TERRAIN_CHAR_FILL: dict[str, str] = {
+    "~": "#0b1120",
+    ".": "#1c2822",
+    "F": "#153224",
+    "V": "#3a1b1b",
+    "T": "#283546",
+    "C": "#1b3640",
+    "U": "#251f38",
 }
 
 
@@ -164,28 +173,55 @@ def _build_map_svg(
     pad = 36
     map_w = width - 2 * pad
     map_h = height - 2 * pad
-    corridor_x = float(meta.get("danger_corridor_x", 52.0))
+    biome_grid = meta.get("biome_grid")
+    grid_w = float(meta.get("map_width", biome_grid["width"] if biome_grid else 100))
+    grid_h = float(meta.get("map_height", biome_grid["height"] if biome_grid else 100))
+    corridor_x = float(meta.get("danger_corridor_x", grid_w * 0.56))
     bonded_houses = set(meta.get("dragonbond_houses", []))
 
     def mx(x: float) -> float:
-        return pad + (x / 100.0) * map_w
+        return pad + (x / max(1.0, grid_w)) * map_w
 
     def my(y: float) -> float:
-        return pad + (y / 100.0) * map_h
+        return pad + (y / max(1.0, grid_h)) * map_h
 
     cx_line = mx(corridor_x)
     parts: list[str] = [
         f'<svg viewBox="0 0 {width} {height}" class="map-svg" role="img" aria-label="2D Continent Map">',
-        # Ocean / Continent backdrop
-        f'<rect x="{pad}" y="{pad}" width="{map_w}" height="{map_h}" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>',
-        # Safe western land tint
-        f'<rect x="{pad}" y="{pad}" width="{cx_line - pad:.1f}" height="{map_h}" rx="10" fill="#132235" opacity="0.75"/>',
-        # Eastern Dragon Migration Corridor danger zone
-        f'<rect x="{cx_line:.1f}" y="{pad}" width="{pad + map_w - cx_line:.1f}" height="{map_h}" rx="6" fill="#7f1d1d" fill-opacity="0.28"/>',
-        f'<line x1="{cx_line:.1f}" y1="{pad}" x2="{cx_line:.1f}" y2="{pad + map_h}" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="6,4"/>',
-        f'<text x="{pad + 10}" y="{pad + 18}" fill="#7dd3fc" font-size="11" font-weight="600">WESTERN FRONTIER (SAFE)</text>',
-        f'<text x="{cx_line + 10:.1f}" y="{pad + 18}" fill="#fca5a5" font-size="11" font-weight="600">DRAGON MIGRATION CORRIDOR (DANGER ZONE)</text>',
+        f'<rect x="{pad}" y="{pad}" width="{map_w}" height="{map_h}" rx="8" fill="#0b1120" stroke="#334155" stroke-width="1.5"/>',
     ]
+
+    # Render compact run-length-encoded SVG terrain tiles from Year-0 60x60 biome_grid
+    if biome_grid and biome_grid.get("rows"):
+        rows = biome_grid["rows"]
+        cw = map_w / max(1.0, grid_w)
+        ch = map_h / max(1.0, grid_h)
+        for ry_i, row_str in enumerate(rows):
+            x_i = 0
+            n_cols = len(row_str)
+            while x_i < n_cols:
+                ch_code = row_str[x_i]
+                run_end = x_i + 1
+                while run_end < n_cols and row_str[run_end] == ch_code:
+                    run_end += 1
+                if ch_code != "~":
+                    fill = TERRAIN_CHAR_FILL.get(ch_code, "#1c2822")
+                    parts.append(
+                        f'<rect x="{pad + x_i * cw:.1f}" y="{pad + ry_i * ch:.1f}" '
+                        f'width="{(run_end - x_i) * cw + 0.4:.1f}" height="{ch + 0.4:.1f}" fill="{fill}"/>'
+                    )
+                x_i = run_end
+    else:
+        parts.append(
+            f'<rect x="{pad}" y="{pad}" width="{cx_line - pad:.1f}" height="{map_h}" rx="10" fill="#132235" opacity="0.75"/>'
+        )
+
+    parts.extend([
+        f'<rect x="{cx_line:.1f}" y="{pad}" width="{pad + map_w - cx_line:.1f}" height="{map_h}" fill="#7f1d1d" fill-opacity="0.18"/>',
+        f'<line x1="{cx_line:.1f}" y1="{pad}" x2="{cx_line:.1f}" y2="{pad + map_h}" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="6,4"/>',
+        f'<text x="{pad + 10}" y="{pad + 18}" fill="#7dd3fc" font-size="11" font-weight="600">WESTERN FRONTIER</text>',
+        f'<text x="{cx_line + 10:.1f}" y="{pad + 18}" fill="#fca5a5" font-size="11" font-weight="600">DRAGON CORRIDOR</text>',
+    ])
 
     # Subtle 20-unit grid
     for g in (20, 40, 60, 80):

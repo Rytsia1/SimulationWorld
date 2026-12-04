@@ -156,9 +156,10 @@ def step_emergent_races_decadal(
             active_pairs.add(pair)
             rel = get_rel_fn(world, h.faction_id, e.faction_id)
             dist = math.hypot(h.x - e.x, h.y - e.y)
+            peace_radius = world.map_width * 0.48
             peaceful_neighbors = (
                 rel.status == DiplomacyStatus.ALLIED
-                or (rel.status != DiplomacyStatus.AT_WAR and rel.score >= 8.0 and dist <= 46.0)
+                or (rel.status != DiplomacyStatus.AT_WAR and rel.score >= 8.0 and dist <= peace_radius)
             )
             if peaceful_neighbors:
                 prev = world.human_elf_peace_years.get(pair, 0)
@@ -191,28 +192,28 @@ def step_emergent_races_decadal(
         if pair not in active_pairs:
             del world.human_elf_peace_years[pair]
 
-    # Peaceful Half-Elf neutral trade city founding
+    # Peaceful Half-Elf neutral trade city founding (prioritizes safe COASTAL / PLAINS / FOREST tiles on 60x60 grid)
     if len(living) < max_active_settlements:
         he_hosts = [s for s in living if s.minority_race == "half_elf" and s.population >= 180]
-        unsettled = [r for r in world.regions.values() if r.settled_by is None and not r.is_danger_zone]
-        if he_hosts and unsettled and rng.random() < 0.34:
+        if he_hosts and rng.random() < 0.36:
             host = rng.choice(he_hosts)
-            dest = min(unsettled, key=lambda r: math.hypot(r.x - host.x, r.y - host.y))
-            _found_hybrid_settlement(
-                world=world,
-                origin=host,
-                dest=dest,
-                subrace_id="half_elf",
-                rng=rng,
-                emit=emit,
-                create_faction_fn=create_faction_fn,
-                spawn_char_fn=spawn_char_fn,
-                recompute_stats_fn=recompute_stats_fn,
-                get_rel_fn=get_rel_fn,
-                friendly_rel=32.0,
-                flavor="peacefully split off to establish a neutral Half-Elf trade haven",
-            )
-            host.minority_race = None
+            dest = _pick_hybrid_region(world, host, "half_elf", prefer_safe=True, prefer_ruins=False, rng=rng)
+            if dest is not None:
+                _found_hybrid_settlement(
+                    world=world,
+                    origin=host,
+                    dest=dest,
+                    subrace_id="half_elf",
+                    rng=rng,
+                    emit=emit,
+                    create_faction_fn=create_faction_fn,
+                    spawn_char_fn=spawn_char_fn,
+                    recompute_stats_fn=recompute_stats_fn,
+                    get_rel_fn=get_rel_fn,
+                    friendly_rel=32.0,
+                    flavor="peacefully split off to establish a neutral Half-Elf trade haven",
+                )
+                host.minority_race = None
 
     # --- 2. Half-Orc emergence from prolonged frontier war / harsh assimilation ---
     for s in living:
@@ -237,33 +238,67 @@ def step_emergent_races_decadal(
                     s.id,
                 )
 
-    # Half-Orc independent warband founding (eagerly claims ruined / harsh frontier sites!)
+    # Half-Orc independent warband founding (eagerly claims ruined / harsh VOLCANIC or TUNDRA frontier tiles!)
     living = world.living_settlements()
     if len(living) < max_active_settlements:
         ho_hosts = [s for s in living if s.minority_race == "half_orc" and s.population >= 120]
-        unsettled_any = [r for r in world.regions.values() if r.settled_by is None]
-        if ho_hosts and unsettled_any and rng.random() < 0.45:
+        if ho_hosts and rng.random() < 0.45:
             host = rng.choice(ho_hosts)
-            # Prefer formerly ruined sites or harsh danger-zone frontiers (rapid reconstruction!)
-            ruined_first = [r for r in unsettled_any if r.buried_techs or r.is_danger_zone]
-            pool = ruined_first if ruined_first else unsettled_any
-            dest = min(pool, key=lambda r: math.hypot(r.x - host.x, r.y - host.y))
-            _found_hybrid_settlement(
-                world=world,
-                origin=host,
-                dest=dest,
-                subrace_id="half_orc",
-                rng=rng,
-                emit=emit,
-                create_faction_fn=create_faction_fn,
-                spawn_char_fn=spawn_char_fn,
-                recompute_stats_fn=recompute_stats_fn,
-                get_rel_fn=get_rel_fn,
-                friendly_rel=-35.0,
-                flavor="broke away from the war-torn borderlands to rebuild an aggressive Half-Orc stronghold",
-            )
-            host.minority_race = None
-            host.conflict_heat = max(0, host.conflict_heat - 3)
+            dest = _pick_hybrid_region(world, host, "half_orc", prefer_safe=False, prefer_ruins=True, rng=rng)
+            if dest is not None:
+                _found_hybrid_settlement(
+                    world=world,
+                    origin=host,
+                    dest=dest,
+                    subrace_id="half_orc",
+                    rng=rng,
+                    emit=emit,
+                    create_faction_fn=create_faction_fn,
+                    spawn_char_fn=spawn_char_fn,
+                    recompute_stats_fn=recompute_stats_fn,
+                    get_rel_fn=get_rel_fn,
+                    friendly_rel=-35.0,
+                    flavor="broke away from the war-torn borderlands to rebuild an aggressive Half-Orc stronghold",
+                )
+                host.minority_race = None
+                host.conflict_heat = max(0, host.conflict_heat - 3)
+
+
+def _pick_hybrid_region(
+    world: World,
+    host: Settlement,
+    subrace_id: str,
+    prefer_safe: bool,
+    prefer_ruins: bool,
+    rng: random.Random,
+) -> Region | None:
+    if world.world_map is not None:
+        from simworld.worldgen import create_region_for_tile
+
+        occupied = [(s.x, s.y) for s in world.living_settlements()]
+        tile = world.world_map.find_best_expansion_tile(
+            origin_x=host.x,
+            origin_y=host.y,
+            subrace_id=subrace_id,
+            occupied_coords=occupied,
+            rng=rng,
+            min_dist=5.5,
+            prefer_safe=prefer_safe,
+            maritime_range=(host.biome.value == "COASTAL"),
+            prefer_ruins=prefer_ruins,
+        )
+        if tile is None:
+            return None
+        used = {r.name for r in world.regions.values()}
+        return create_region_for_tile(world, tile, rng, used)
+
+    unsettled = [
+        r for r in world.regions.values()
+        if r.settled_by is None and (not prefer_safe or not r.is_danger_zone)
+    ]
+    if not unsettled:
+        return None
+    return min(unsettled, key=lambda r: math.hypot(r.x - host.x, r.y - host.y))
 
 
 def _found_hybrid_settlement(

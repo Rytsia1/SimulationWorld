@@ -187,6 +187,12 @@ def save_simulation(
             meta_rows.extend(
                 [
                     ("danger_corridor_x", json.dumps(world.danger_corridor_x)),
+                    ("map_width", json.dumps(world.map_width)),
+                    ("map_height", json.dumps(world.map_height)),
+                    (
+                        "biome_grid",
+                        json.dumps(world.world_map.to_compact_dict()) if world.world_map is not None else "null",
+                    ),
                     ("dragonbond_houses", json.dumps(sorted(world.dragonbond_houses))),
                     ("ever_bonded_houses", json.dumps(sorted(world.ever_bonded_houses))),
                     ("house_founding_years", json.dumps(world.house_founding_years)),
@@ -576,13 +582,14 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
 
     payload = {
         "metadata": {
-            "width": 100,
-            "height": 100,
+            "width": world.map_width,
+            "height": world.map_height,
             "seed": world.seed,
             "years": result.years_simulated,
             "outcome": result.outcome,
             "dangerCorridorX": world.danger_corridor_x,
             "everBondedHouses": sorted(world.ever_bonded_houses),
+            "biomeGrid": world.world_map.to_compact_dict() if world.world_map is not None else None,
             "stats": result.stats,
         },
         "regions": [

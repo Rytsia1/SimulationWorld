@@ -8,6 +8,7 @@ from typing import Callable
 
 from simworld.models import Biome, Character, DiplomacyStatus, Region, Settlement, World
 from simworld.races import get_race_spec
+from simworld.world_map import BIOME_PROFILES
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,9 +66,10 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
     race_def = 0.0
     if spec.has_trait("fortress_mastery"):
         race_def += 2.2
-    if spec.has_trait("forest_defense") and s.biome == Biome.ANCIENT_FOREST:
+    if spec.has_trait("forest_defense") and s.biome == Biome.FOREST:
         race_def += 2.5
-    s.defense_level = round(min(10.0, 1.0 + s.fortification * 4.5 + tech_def + race_def), 2)
+    biome_base_def = BIOME_PROFILES.get(s.biome, BIOME_PROFILES[Biome.PLAINS]).base_defense
+    s.defense_level = round(min(10.0, biome_base_def + s.fortification * 4.5 + tech_def + race_def), 2)
 
 
 def research_settlement_knowledge(
@@ -145,6 +147,9 @@ def research_settlement_knowledge(
         race_research_mult += 0.25
     if race_spec.has_trait("fast_ironworking") and chosen_id == "ironworking":
         race_research_mult += 0.85
+    # VOLCANIC & UNDERGROUND high mineral_richness accelerates metallurgy & weapon techs
+    if region.relic_richness >= 1.8 and chosen_id in ("ironworking", "gunpowder", "siege_engineering", "runic_metallurgy"):
+        race_research_mult += 0.45
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))
@@ -191,9 +196,8 @@ def excavate_lost_tech_from_region(
     emit: EmitFn,
 ) -> bool:
     """Attempt to recover buried or civilization-lost tech during an expedition to ruins."""
-    # Check site-specific buried techs first, or any lost tech in Sunken Ruins
     pool = sorted(t for t in region.buried_techs if t not in s.known_techs)
-    if not pool and region.biome.value == "Sunken Ruins" and world.lost_techs:
+    if not pool and region.biome in (Biome.VOLCANIC, Biome.UNDERGROUND) and world.lost_techs:
         pool = sorted(t for t in world.lost_techs if t not in s.known_techs)
     if not pool:
         return False

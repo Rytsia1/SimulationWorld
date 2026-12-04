@@ -37,7 +37,49 @@ interface HoverInfo {
   screenY: number;
 }
 
-/** Deterministic organic fantasy coastline polygon in 0..100 coordinates. */
+const DARK_TERRAIN_COLORS: Record<string, string> = {
+  '~': '#0b1119', // OCEAN
+  '.': '#1b2621', // PLAINS
+  F: '#152e22', // FOREST
+  V: '#331919', // VOLCANIC
+  T: '#24303e', // TUNDRA
+  C: '#1e3239', // COASTAL
+  U: '#231d33', // UNDERGROUND
+};
+
+const PARCHMENT_TERRAIN_COLORS: Record<string, string> = {
+  '~': '#d8ccb6', // OCEAN
+  '.': '#eee5cf', // PLAINS
+  F: '#cdd8ba', // FOREST
+  V: '#dfc2b4', // VOLCANIC
+  T: '#e6eaee', // TUNDRA
+  C: '#d5e1de', // COASTAL
+  U: '#d6cee0', // UNDERGROUND
+};
+
+/** Build a cached offscreen Canvas for the 60x60 procedural biome grid (re-rendered only on dataset/theme change). */
+function buildTerrainOffscreenCanvas(
+  biomeGrid: NonNullable<SimulationDataset['metadata']['biomeGrid']>,
+  theme: ThemeMode,
+): HTMLCanvasElement {
+  const cellPx = 8;
+  const off = document.createElement('canvas');
+  off.width = biomeGrid.width * cellPx;
+  off.height = biomeGrid.height * cellPx;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  const palette = theme === 'dark' ? DARK_TERRAIN_COLORS : PARCHMENT_TERRAIN_COLORS;
+  for (let y = 0; y < biomeGrid.rows.length; y++) {
+    const row = biomeGrid.rows[y];
+    for (let x = 0; x < row.length; x++) {
+      ctx.fillStyle = palette[row[x]] ?? palette['.'];
+      ctx.fillRect(x * cellPx, y * cellPx, cellPx, cellPx);
+    }
+  }
+  return off;
+}
+
+/** Deterministic organic fantasy coastline polygon fallback when no biomeGrid is present. */
 function buildContinentPolygon(seed: number): Array<[number, number]> {
   const pts: Array<[number, number]> = [];
   const count = 48;
@@ -99,6 +141,8 @@ export function WorldMapCanvas({
   };
 
   const coastlineRef = useRef<Array<[number, number]>>(buildContinentPolygon(dataset.metadata.seed));
+  const terrainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
   useEffect(() => {
     coastlineRef.current = buildContinentPolygon(dataset.metadata.seed);
     pulsesRef.current = [];
@@ -106,6 +150,14 @@ export function WorldMapCanvas({
     cameraRef.current = { zoom: 1, panX: 0, panY: 0 };
     setZoomPct(100);
   }, [dataset]);
+
+  useEffect(() => {
+    if (dataset.metadata.biomeGrid && dataset.metadata.biomeGrid.rows.length > 0) {
+      terrainCanvasRef.current = buildTerrainOffscreenCanvas(dataset.metadata.biomeGrid, theme);
+    } else {
+      terrainCanvasRef.current = null;
+    }
+  }, [dataset, theme]);
 
   // Spawn visual pulse rings when timeline crosses major events
   useEffect(() => {
@@ -143,14 +195,14 @@ export function WorldMapCanvas({
     }
   }, [currentYear, dataset, theme, selectedHouse, activeCategories, minImpact]);
 
-  // Helper: convert world (0..100) <-> screen coordinates
-  const getTransform = (width: number, height: number) => {
+  // Helper: convert world (0..mapW, 0..mapH) <-> screen coordinates
+  const getTransform = (width: number, height: number, mapW = dataset.metadata.width, mapH = dataset.metadata.height) => {
     const pad = 28;
-    const baseScale = Math.min((width - pad * 2) / 100, (height - pad * 2) / 100);
+    const baseScale = Math.min((width - pad * 2) / Math.max(1, mapW), (height - pad * 2) / Math.max(1, mapH));
     const { zoom, panX, panY } = cameraRef.current;
     const scale = baseScale * zoom;
-    const ox = width / 2 - 50 * scale + panX;
-    const oy = height / 2 - 50 * scale + panY;
+    const ox = width / 2 - (mapW / 2) * scale + panX;
+    const oy = height / 2 - (mapH / 2) * scale + panY;
     return { scale, ox, oy };
   };
 
@@ -194,67 +246,79 @@ export function WorldMapCanvas({
       } = propsRef.current;
 
       const isDark = th === 'dark';
+      const mapW = ds.metadata.width || 100;
+      const mapH = ds.metadata.height || 100;
       const frame = getInterpolatedSnapshot(ds.snapshots, yr);
-      const { scale, ox, oy } = getTransform(width, height);
+      const { scale, ox, oy } = getTransform(width, height, mapW, mapH);
       const wx = (x: number) => ox + x * scale;
       const wy = (y: number) => oy + y * scale;
 
       // 1. Ocean backdrop
-      ctx.fillStyle = isDark ? '#0b1017' : '#e4d8c3';
+      ctx.fillStyle = isDark ? '#0b1017' : '#d8ccb6';
       ctx.fillRect(0, 0, width, height);
 
-      // Subtle cartographic graticule lines
-      ctx.strokeStyle = isDark ? 'rgba(94, 118, 148, 0.11)' : 'rgba(105, 86, 60, 0.14)';
-      ctx.lineWidth = 1;
-      for (let g = 0; g <= 100; g += 20) {
-        const gx = wx(g);
-        const gy = wy(g);
-        ctx.beginPath();
-        ctx.moveTo(gx, wy(0));
-        ctx.lineTo(gx, wy(100));
-        ctx.stroke();
+      // 2. Render cached 60x60 procedural biome terrain OR fallback polygon silhouette
+      const terrainOff = terrainCanvasRef.current;
+      const corrX = wx(ds.metadata.dangerCorridorX);
+      const eastW = wx(mapW) - corrX;
 
+      ctx.save();
+      if (terrainOff) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(terrainOff, ox, oy, mapW * scale, mapH * scale);
+        ctx.strokeStyle = isDark ? '#2a3747' : '#9c8665';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(ox, oy, mapW * scale, mapH * scale);
         ctx.beginPath();
-        ctx.moveTo(wx(0), gy);
-        ctx.lineTo(wx(100), gy);
+        ctx.rect(ox, oy, mapW * scale, mapH * scale);
+        ctx.clip();
+      } else {
+        const poly = coastlineRef.current;
+        ctx.beginPath();
+        poly.forEach(([px, py], i) => {
+          const sx = wx((px / 100) * mapW);
+          const sy = wy((py / 100) * mapH);
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        ctx.closePath();
+        ctx.fillStyle = isDark ? '#151e29' : '#efe6d5';
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = isDark ? '#324256' : '#9c8665';
+        ctx.stroke();
+        ctx.clip();
+      }
+
+      // Subtle cartographic graticule lines
+      ctx.strokeStyle = isDark ? 'rgba(94, 118, 148, 0.11)' : 'rgba(105, 86, 60, 0.13)';
+      ctx.lineWidth = 1;
+      const gridStep = mapW <= 65 ? 12 : 20;
+      for (let g = 0; g <= mapW; g += gridStep) {
+        ctx.beginPath();
+        ctx.moveTo(wx(g), wy(0));
+        ctx.lineTo(wx(g), wy(mapH));
+        ctx.stroke();
+      }
+      for (let g = 0; g <= mapH; g += gridStep) {
+        ctx.beginPath();
+        ctx.moveTo(wx(0), wy(g));
+        ctx.lineTo(wx(mapW), wy(g));
         ctx.stroke();
       }
 
-      // 2. Continent landmass silhouette
-      const poly = coastlineRef.current;
-      ctx.save();
-      ctx.beginPath();
-      poly.forEach(([px, py], i) => {
-        const sx = wx(px);
-        const sy = wy(py);
-        if (i === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      });
-      ctx.closePath();
-
-      ctx.fillStyle = isDark ? '#151e29' : '#efe6d5';
-      ctx.fill();
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = isDark ? '#324256' : '#9c8665';
-      ctx.stroke();
-
-      // Clip interior features (Dragon Migration Corridor + fire-wave) cleanly inside the continent
-      ctx.clip();
-
       // 3. Eastern Dragon Migration Corridor shading
-      const corrX = wx(ds.metadata.dangerCorridorX);
-      const eastW = wx(102) - corrX;
-      ctx.fillStyle = isDark ? 'rgba(185, 45, 40, 0.17)' : 'rgba(173, 40, 36, 0.12)';
-      ctx.fillRect(corrX, wy(0), eastW, wy(100) - wy(0));
+      ctx.fillStyle = isDark ? 'rgba(185, 45, 40, 0.14)' : 'rgba(173, 40, 36, 0.10)';
+      ctx.fillRect(corrX, wy(0), eastW, wy(mapH) - wy(0));
 
       // Diagonal cartographic hatching inside danger zone
-      ctx.strokeStyle = isDark ? 'rgba(224, 79, 71, 0.13)' : 'rgba(173, 40, 36, 0.13)';
+      ctx.strokeStyle = isDark ? 'rgba(224, 79, 71, 0.12)' : 'rgba(173, 40, 36, 0.12)';
       ctx.lineWidth = 1;
-      const step = Math.max(12, scale * 3.5);
+      const step = Math.max(12, scale * 2.5);
       for (let hx = corrX - height; hx < corrX + eastW + height; hx += step) {
         ctx.beginPath();
         ctx.moveTo(hx, wy(0));
-        ctx.lineTo(hx + height * 0.65, wy(100));
+        ctx.lineTo(hx + height * 0.65, wy(mapH));
         ctx.stroke();
       }
 
@@ -265,8 +329,8 @@ export function WorldMapCanvas({
         const phase = ((now % 1800) / 1800);
         const elderSurge = Math.round(yr) % 300 === 0 && frame.dragonbondHouses === 0;
         const waveLeft = elderSurge ? wx(0) : corrX;
-        const waveWidth = elderSurge ? wx(100) - wx(0) : eastW;
-        const waveY = wy(0) + phase * (wy(100) - wy(0));
+        const waveWidth = elderSurge ? wx(mapW) - wx(0) : eastW;
+        const waveY = wy(0) + phase * (wy(mapH) - wy(0));
         const grad = ctx.createLinearGradient(0, waveY - 42, 0, waveY + 42);
         grad.addColorStop(0, 'rgba(224, 79, 71, 0)');
         grad.addColorStop(0.5, isDark ? 'rgba(235, 95, 58, 0.36)' : 'rgba(190, 52, 34, 0.28)');
@@ -282,7 +346,7 @@ export function WorldMapCanvas({
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(corrX, wy(0));
-      ctx.lineTo(corrX, wy(100));
+      ctx.lineTo(corrX, wy(mapH));
       ctx.stroke();
       ctx.restore();
 
@@ -290,11 +354,11 @@ export function WorldMapCanvas({
 
       // Corridor & Coast labels
       ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
-      ctx.fillStyle = isDark ? 'rgba(154, 168, 184, 0.75)' : 'rgba(83, 72, 56, 0.78)';
+      ctx.fillStyle = isDark ? 'rgba(154, 168, 184, 0.78)' : 'rgba(83, 72, 56, 0.82)';
       ctx.textAlign = 'left';
-      ctx.fillText('WESTERN FRONTIER', wx(10), wy(11));
-      ctx.fillStyle = isDark ? 'rgba(240, 134, 128, 0.85)' : 'rgba(156, 36, 32, 0.85)';
-      ctx.fillText('DRAGON CORRIDOR', corrX + 8, wy(11));
+      ctx.fillText('WESTERN FRONTIER', wx(mapW * 0.08), wy(mapH * 0.08));
+      ctx.fillStyle = isDark ? 'rgba(240, 134, 128, 0.88)' : 'rgba(156, 36, 32, 0.88)';
+      ctx.fillText('DRAGON CORRIDOR', corrX + 8, wy(mapH * 0.08));
 
       // 5. Unsettled biome landmarks (faint geographic sites)
       for (const r of ds.regions) {

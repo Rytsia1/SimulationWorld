@@ -224,9 +224,15 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             max_amb = max((ra.trait("ambition") if ra else 0.5), (rb.trait("ambition") if rb else 0.5))
 
             drift = 0.0
-            # Geographic border friction
-            if dist < 34.0:
-                drift -= (1.5 - avg_emp * 0.9) * ((34.0 - dist) / 34.0)
+            # Geographic border friction (scaled to map_width, e.g. 22 tiles on 60x60)
+            friction_dist = world.map_width * 0.36
+            if dist < friction_dist:
+                drift -= (1.5 - avg_emp * 0.9) * ((friction_dist - dist) / friction_dist)
+            # Maritime COASTAL trade synergy fosters diplomatic goodwill
+            if any(s.biome.value == "COASTAL" for s in world.faction_settlements(fa.id)) and any(
+                s.biome.value == "COASTAL" for s in world.faction_settlements(fb.id)
+            ):
+                drift += 0.55
             # Ideology alignment / clash
             if fa.ideology == fb.ideology:
                 drift += 0.9

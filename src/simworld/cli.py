@@ -45,6 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Also export a unified JSON bundle for the interactive web History Visualizer.",
     )
+    p_run.add_argument(
+        "--ascii-map",
+        action="store_true",
+        help="Print a mini ASCII terrain map and biome distribution summary after the run.",
+    )
 
     # 2. chronicle
     p_chron = sub.add_parser("chronicle", help="Display major history events (default impact_score >= 7).")
@@ -117,6 +122,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.web_json:
             web_json_path = export_web_json(result, db_file.with_name(f"{db_file.stem}_web.json"))
             print(f"  Web JSON  : {web_json_path}")
+        if args.ascii_map and result.world.world_map is not None:
+            wm = result.world.world_map
+            dist = wm.biome_distribution()
+            total_tiles = wm.width * wm.height
+            print("\n=== 60x60 BIOME DISTRIBUTION & MINI ASCII MAP ===")
+            print("  " + " | ".join(f"{b}: {c} ({100.0 * c / total_tiles:.1f}%)" for b, c in dist.items()))
+            print("  Legend: ~ OCEAN | . PLAINS | F FOREST | V VOLCANIC | T TUNDRA | C COASTAL | U UNDERGROUND | * City")
+            coords = [(s.x, s.y) for s in result.world.living_settlements()]
+            print(wm.render_ascii(settlement_coords=coords, step_x=1, step_y=2))
         return 0
 
     if args.command == "chronicle":

@@ -2,6 +2,7 @@ import { finalizeDataset } from './timelineIndex';
 import {
   extractHouseHint,
   mapRawEventTypeToCategory,
+  type BiomeGridData,
   type HistoryEvent,
   type RegionSite,
   type SettlementFrame,
@@ -19,6 +20,7 @@ interface RawJsonBundle {
     dangerCorridorX?: number;
     danger_corridor_x?: number;
     everBondedHouses?: string[];
+    biomeGrid?: BiomeGridData | null;
   };
   regions?: Array<{
     id: number;
@@ -278,9 +280,10 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       seed: meta.seed ?? 0,
       years: maxYear,
       outcome: meta.outcome ?? 'SURVIVED',
-      dangerCorridorX: meta.dangerCorridorX ?? meta.danger_corridor_x ?? 52,
+      dangerCorridorX: meta.dangerCorridorX ?? meta.danger_corridor_x ?? (meta.width ? meta.width * 0.56 : 52),
       sourceLabel: `${filename} (JSON)`,
       everBondedHouses: meta.everBondedHouses ?? [],
+      biomeGrid: meta.biomeGrid ?? null,
     },
     regions,
     snapshots,

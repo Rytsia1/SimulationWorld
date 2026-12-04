@@ -43,6 +43,7 @@ from simworld.warfare import declare_war, step_war_declarations, step_war_resolu
 from simworld.worldgen import (
     clamp,
     create_initial_world,
+    create_region_for_tile,
     generate_house_name,
     generate_person_name,
     inherit_traits,
@@ -281,8 +282,9 @@ class SimulationEngine:
         self._phase_economy_and_population()
         diffuse_knowledge_yearly(self.world, self.rng)
 
-        # Phase 2: Global rules / periodic threats (Dragon Migration & Elder Wyrm Surge)
+        # Phase 2: Global rules / periodic threats (Dragon Migration, Elder Wyrm Surge & Biome Disasters)
         migration_year = self._phase_global_threats()
+        self._phase_biome_disasters()
         if self._check_continent_extinction():
             return migration_year
 
@@ -413,27 +415,37 @@ class SimulationEngine:
 
             crop_bonus = 0.12 if "crop_rotation" in s.known_techs else 0.0
             ship_bonus = 0.04 if "shipwrighting" in s.known_techs else 0.0
-            biome_bonus = 0.12 if s.biome.value in spec.preferred_biomes else 0.0
             trade_bonus = 0.06 if spec.has_trait("trade_bonus") else 0.0
+            coastal_trade = 0.07 if (s.biome == Biome.COASTAL and spec.has_trait("coastal_trade")) else 0.0
 
-            # Blight resistance mitigates Ash Winter harvest loss
+            # Habitat Fitness from 60x60 WorldMap links race/sub-race synergy directly to terrain!
+            tile = self.world.world_map.tile_at(s.x, s.y) if self.world.world_map is not None else None
+            fitness = (
+                self.world.world_map.compute_habitat_fitness(s.subrace_id, tile)
+                if (self.world.world_map is not None and tile is not None)
+                else 1.0
+            )
+            base_food = tile.base_food_yield if tile is not None else region.fertility
+
+            # Blight resistance & UNDERGROUND shelter mitigate Ash Winter harvest loss
+            blight_res = max(spec.resistance("blight"), 0.85 if s.biome == Biome.UNDERGROUND else 0.0)
             eff_harvest = (
-                1.0 - (1.0 - harvest_mod) * (1.0 - spec.resistance("blight"))
+                1.0 - (1.0 - harvest_mod) * (1.0 - blight_res)
                 if blight_active
                 else 1.0
             )
 
-            # Food production & consumption
+            # Food production & consumption driven by tile base_food_yield & Habitat Fitness
             yield_per_capita = (
-                0.86
-                + 0.17 * region.fertility
+                0.78
+                + 0.24 * base_food * fitness
                 + 0.025 * min(s.tech_level, 8.0)
                 + crop_bonus
                 + empathy_bonus
                 + ally_bonus
                 + ship_bonus
-                + biome_bonus
                 + trade_bonus
+                + coastal_trade
             ) * eff_harvest * self.rng.uniform(0.90, 1.10)
 
             produced = s.population * yield_per_capita
@@ -445,17 +457,18 @@ class SimulationEngine:
             if s.food > max_food:
                 s.food = max_food
 
-            # Carrying capacity scales with biome & arcane tech
-            cap = int(region.carrying_capacity * (1.0 + 0.30 * s.tech_level))
+            # Carrying capacity scales with biome, Habitat Fitness & arcane tech
+            cap = int(region.carrying_capacity * (0.80 + 0.25 * fitness) * (1.0 + 0.30 * s.tech_level))
             food_ratio = s.food / max(s.population, 1)
 
             if food_ratio >= 0.45:
-                # Logistic growth scaled by race pop_growth_modifier (Humans/Half-Orcs fast, Elves slow)
+                # Logistic growth scaled by race pop_growth_modifier AND Habitat Fitness
                 headroom = max(0.0, 1.0 - (s.population / max(cap, 1)))
                 rebound_boost = 1.30 if (spec.has_trait("rapid_reconstruction") and s.population < cap * 0.45) else 1.0
                 growth_rate = (
                     (0.010 + 0.020 * headroom + 0.004 * empathy_bonus)
                     * spec.pop_growth_modifier
+                    * fitness
                     * rebound_boost
                     * self.rng.uniform(0.85, 1.15)
                 )
@@ -516,12 +529,13 @@ class SimulationEngine:
         self.world.dragon_population = min(160, self.world.dragon_population + (8 if bonded_count > 0 else 22))
 
         self._migrations_triggered += 1
-        # Every 300 years, if NO Dragonbond House exists to hold the eastern ridge, an Elder Wyrm Surge spills west!
+        # Every 300 years, if NO Dragonbond House exists, an Elder Wyrm Surge sweeps all surface towns!
+        # UNDERGROUND cities remain naturally sheltered beneath the earth.
         elder_surge = (year % 300 == 0) and (len(self.world.dragonbond_houses) == 0)
         targets = (
-            list(self.world.living_settlements())
+            [s for s in self.world.living_settlements() if s.biome != Biome.UNDERGROUND]
             if elder_surge
-            else [s for s in self.world.living_settlements() if s.is_danger_zone]
+            else [s for s in self.world.living_settlements() if s.is_danger_zone and s.biome != Biome.UNDERGROUND]
         )
 
         if elder_surge and targets:
@@ -631,6 +645,123 @@ class SimulationEngine:
         )
         return True
 
+    def _phase_biome_disasters(self) -> None:
+        """
+        Evaluate biome-specific local disasters on the 60x60 grid:
+          - VOLCANIC: volcanic eruption (Red/Gold/Brass Dragonborn immune to heat!)
+          - TUNDRA: lethal blizzard (White/Silver Dragonborn immune to cold!)
+          - COASTAL: coastal typhoon or trade-ship port plague
+        """
+        if self.world.world_map is None:
+            return
+        for s in list(self.world.living_settlements()):
+            if not s.alive or s.biome in (Biome.UNDERGROUND, Biome.PLAINS, Biome.FOREST):
+                continue
+            tile = self.world.world_map.tile_at(s.x, s.y)
+            # Keep biome disasters dramatic & sporadic (~0.5%–1.5% per exposed city/year)
+            if self.rng.random() > (tile.disaster_risk * 0.095):
+                continue
+
+            spec = get_race_spec(s.subrace_id)
+            if s.biome == Biome.VOLCANIC:
+                res = spec.resistance("volcanic")
+                if res >= 0.85:
+                    # Fire-aligned Dragonborn shrug off the eruption!
+                    self._emit(
+                        event_type="VOLCANIC_ERUPTION",
+                        impact_score=7,
+                        actor_ids=[s.ruler_id] if s.ruler_id else [],
+                        settlement_id=s.id,
+                        summary=(
+                            f"A volcanic eruption shook {s.name}, yet its {spec.subrace} inhabitants "
+                            f"weathered the lava and ash unscathed thanks to their fire affinity."
+                        ),
+                    )
+                    continue
+                loss_frac = clamp((0.36 - 0.25 * res - 0.14 * s.fortification) * self.rng.uniform(0.8, 1.25), 0.06, 0.55)
+                dead = max(10, int(s.population * loss_frac))
+                s.population = max(0, s.population - dead)
+                s.food = round(s.food * 0.55, 1)
+                self._emit(
+                    event_type="VOLCANIC_ERUPTION",
+                    impact_score=8 if dead >= 150 or s.population < 40 else 7,
+                    actor_ids=[s.ruler_id] if s.ruler_id else [],
+                    settlement_id=s.id,
+                    summary=(
+                        f"A volcanic eruption devastated {s.name} ({spec.subrace}), killing {dead:,} "
+                        f"inhabitants and scorching its stores."
+                    ),
+                )
+                burn_archive_and_check_loss(
+                    self.world, s, cause="a volcanic eruption", rng=self.rng, emit=self._emit, severity=0.58
+                )
+                if s.population < 25:
+                    self._destroy_settlement(s, "a volcanic eruption", impact_score=9)
+
+            elif s.biome == Biome.TUNDRA:
+                res = spec.resistance("blizzard")
+                if res >= 0.85:
+                    self._emit(
+                        event_type="TUNDRA_BLIZZARD",
+                        impact_score=7,
+                        actor_ids=[s.ruler_id] if s.ruler_id else [],
+                        settlement_id=s.id,
+                        summary=(
+                            f"A ferocious blizzard buried {s.name}, but its cold-adapted {spec.subrace} "
+                            f"clans endured the whiteout without loss."
+                        ),
+                    )
+                    continue
+                loss_frac = clamp((0.28 - 0.20 * res) * self.rng.uniform(0.8, 1.25), 0.05, 0.42)
+                dead = max(8, int(s.population * loss_frac))
+                s.population = max(18, s.population - dead)
+                s.food = round(s.food * 0.48, 1)
+                self._emit(
+                    event_type="TUNDRA_BLIZZARD",
+                    impact_score=8 if dead >= 150 else 7,
+                    actor_ids=[s.ruler_id] if s.ruler_id else [],
+                    settlement_id=s.id,
+                    summary=(
+                        f"A killing blizzard struck {s.name} ({spec.subrace}) in the frozen tundra, "
+                        f"claiming {dead:,} lives and halving grain reserves."
+                    ),
+                )
+
+            elif s.biome == Biome.COASTAL:
+                if self.rng.random() < 0.50:
+                    res = spec.resistance("plague")
+                    loss_frac = clamp((0.24 - 0.20 * res) * self.rng.uniform(0.8, 1.2), 0.03, 0.34)
+                    dead = max(8, int(s.population * loss_frac))
+                    s.population = max(20, s.population - dead)
+                    if dead >= 80:
+                        self._emit(
+                            event_type="PORT_PLAGUE",
+                            impact_score=8 if dead >= 260 else 7,
+                            actor_ids=[s.ruler_id] if s.ruler_id else [],
+                            settlement_id=s.id,
+                            summary=(
+                                f"Merchant vessels brought a port plague to {s.name} ({spec.subrace}), "
+                                f"claiming {dead:,} lives along the docks."
+                            ),
+                        )
+                else:
+                    res = spec.resistance("storm")
+                    loss_frac = clamp((0.20 - 0.16 * res) * self.rng.uniform(0.8, 1.2), 0.03, 0.28)
+                    dead = max(6, int(s.population * loss_frac))
+                    s.population = max(20, s.population - dead)
+                    s.food = round(s.food * 0.72, 1)
+                    if dead >= 75:
+                        self._emit(
+                            event_type="COASTAL_STORM",
+                            impact_score=7,
+                            actor_ids=[s.ruler_id] if s.ruler_id else [],
+                            settlement_id=s.id,
+                            summary=(
+                                f"A fierce coastal typhoon battered the harbor of {s.name} ({spec.subrace}), "
+                                f"claiming {dead:,} lives and sinking supply fleets."
+                            ),
+                        )
+
     # ------------------------------------------------------------------
     # PHASE 3: Trait-Based Ruler AI (Utility Scoring)
     # ------------------------------------------------------------------
@@ -695,12 +826,31 @@ class SimulationEngine:
             )
 
     def _act_evacuate(self, s: Settlement, ruler: Character) -> None:
-        safe_targets = [r for r in self.world.regions.values() if r.settled_by is None and not r.is_danger_zone]
-        if not safe_targets:
+        dest: Region | None = None
+        if self.world.world_map is not None:
+            occupied = [(st.x, st.y) for st in self.world.living_settlements() if st.id != s.id]
+            tile = self.world.world_map.find_best_expansion_tile(
+                origin_x=s.x,
+                origin_y=s.y,
+                subrace_id=s.subrace_id,
+                occupied_coords=occupied,
+                rng=self.rng,
+                min_dist=5.5,
+                prefer_safe=True,
+                maritime_range=(s.biome == Biome.COASTAL),
+            )
+            if tile is not None:
+                used = {r.name for r in self.world.regions.values()}
+                dest = create_region_for_tile(self.world, tile, self.rng, used)
+        else:
+            safe_targets = [r for r in self.world.regions.values() if r.settled_by is None and not r.is_danger_zone]
+            if safe_targets:
+                dest = min(safe_targets, key=lambda r: math.hypot(r.x - s.x, r.y - s.y))
+
+        if dest is None:
             self._act_fortify(s, ruler)
             return
 
-        dest = min(safe_targets, key=lambda r: math.hypot(r.x - s.x, r.y - s.y))
         old_region = self.world.regions[s.region_id]
         old_region.settled_by = None
 
@@ -716,6 +866,7 @@ class SimulationEngine:
         s.fortification = round(s.fortification * 0.25, 3)
         retain = 0.96 if get_race_spec(s.subrace_id).has_trait("fast_relocation") else 0.86
         s.population = max(25, int(s.population * retain))
+        recompute_settlement_derived_stats(s)
 
         self._emit(
             event_type="SETTLEMENT_EVACUATED",
@@ -724,7 +875,7 @@ class SimulationEngine:
             settlement_id=s.id,
             summary=(
                 f"Fearing the imminent Dragon Migration, cautious ruler {ruler.name} (House {ruler.house}) "
-                f"evacuated {old_name} and resettled {s.population} survivors at {dest.name}."
+                f"evacuated {old_name} and resettled {s.population} survivors at {dest.name} ({dest.biome.value})."
             ),
         )
 
@@ -734,29 +885,53 @@ class SimulationEngine:
             return
         self._expedition_cd[s.id] = self.world.year + 8
 
-        unsettled = [r for r in self.world.regions.values() if r.settled_by is None]
-        if not unsettled:
+        target: Region | None = None
+        spec = get_race_spec(s.subrace_id)
+        if self.world.world_map is not None:
+            occupied = [(st.x, st.y) for st in self.world.living_settlements()]
+            tile = self.world.world_map.find_best_expansion_tile(
+                origin_x=s.x,
+                origin_y=s.y,
+                subrace_id=s.subrace_id,
+                occupied_coords=occupied,
+                rng=self.rng,
+                min_dist=5.5,
+                prefer_safe=(ruler.trait("caution") > 0.72 and "VOLCANIC" not in spec.preferred_biomes),
+                maritime_range=(s.biome == Biome.COASTAL),
+                prefer_ruins=spec.has_trait("rapid_reconstruction") or bool(self.world.lost_techs),
+            )
+            if tile is not None:
+                # Reuse an existing unsettled region on that exact tile if one exists (e.g. ruins!), else create one
+                existing_reg = next(
+                    (
+                        r for r in self.world.regions.values()
+                        if r.settled_by is None and int(round(r.x)) == tile.x and int(round(r.y)) == tile.y
+                    ),
+                    None,
+                )
+                if existing_reg is not None:
+                    target = existing_reg
+                    target.buried_techs.update(tile.buried_techs)
+                else:
+                    used = {r.name for r in self.world.regions.values()}
+                    target = create_region_for_tile(self.world, tile, self.rng, used)
+        else:
+            unsettled = [r for r in self.world.regions.values() if r.settled_by is None]
+            if unsettled:
+                target = self.rng.choice(unsettled)
+
+        if target is None:
             self._act_research_arcane(s, ruler)
             return
 
-        # Bold/curious rulers reach further east into danger biomes; cautious ones prefer nearer/safer sites
-        def target_weight(r: Region) -> float:
-            dist = math.hypot(r.x - s.x, r.y - s.y)
-            danger_pref = (
-                (ruler.trait("courage") + ruler.trait("curiosity") - ruler.trait("caution"))
-                if r.is_danger_zone
-                else 0.35
-            )
-            return max(0.05, (1.2 / (1.0 + dist / 30.0)) + 0.45 * danger_pref + 0.25 * r.relic_richness)
-
-        weights = [target_weight(r) for r in unsettled]
-        target = self.rng.choices(unsettled, weights=weights, k=1)[0]
         target.discovered = True
         self._expeditions_launched += 1
 
         # Expedition risk
-        hazard = 0.26 if target.is_danger_zone else 0.08
-        hazard *= clamp(1.15 - 0.45 * ruler.trait("cunning") - 0.04 * s.tech_level, 0.35, 1.2)
+        hazard = 0.24 if target.is_danger_zone else 0.07
+        if s.biome == Biome.COASTAL and "shipwrighting" in s.known_techs:
+            hazard *= 0.72
+        hazard *= clamp(1.15 - 0.45 * ruler.trait("cunning") - 0.04 * s.tech_level, 0.30, 1.2)
         if self.rng.random() < hazard:
             lost = max(10, int(s.population * 0.08))
             s.population = max(20, s.population - lost)
@@ -812,7 +987,6 @@ class SimulationEngine:
             col_house = founder.house
             self._register_character(founder)
 
-            # Inherit a subset of parent's known technologies
             inherited_techs = {t for t in s.known_techs if self.rng.random() < 0.78}
             colony = Settlement(
                 id=new_sid,
@@ -835,7 +1009,6 @@ class SimulationEngine:
                 allies={s.id},
             )
             recompute_settlement_derived_stats(colony)
-            # ~50% join parent Faction (building Kingdoms/Empires); ~50% charter an independent City-State Faction
             parent_fac = self.world.factions.get(s.faction_id)
             parent_size = len(self.world.faction_settlements(s.faction_id)) if parent_fac else 1
             if col_house != ruler.house or (parent_size >= 3 and self.rng.random() < 0.65) or self.rng.random() < 0.42:
@@ -850,21 +1023,19 @@ class SimulationEngine:
             self.world.settlements[colony.id] = colony
             target.settled_by = colony.id
 
-            impact = 8 if target.biome == Biome.DRAGON_PEAKS else (7 if target.is_danger_zone else 6)
+            impact = 8 if target.biome == Biome.VOLCANIC else (7 if target.is_danger_zone else 6)
             self._emit(
                 event_type="COLONY_FOUNDED",
                 impact_score=impact,
                 actor_ids=[ruler.id, founder.id],
                 settlement_id=colony.id,
                 summary=(
-                    f"Expedition from {s.name} founded {colony.name} in the {colony.biome.value}{fac_note}, "
+                    f"Expedition from {s.name} ({col_spec.subrace}) founded {colony.name} in {colony.biome.value}{fac_note}, "
                     f"led by {founder.name} of House {founder.house} with {settlers} settlers."
                 ),
             )
-            # If the region holds buried lost tech, settlers may immediately unearth it
             excavate_lost_tech_from_region(self.world, colony, founder, target, self.rng, self._emit)
         else:
-            # Try to excavate lost tech from ruins first; otherwise bring back arcane relics
             excavated = excavate_lost_tech_from_region(self.world, s, ruler, target, self.rng, self._emit)
             if not excavated:
                 s.relics += 1
@@ -892,7 +1063,7 @@ class SimulationEngine:
             + 0.40 * ruler.trait("cunning")
             + 0.25 * ruler.trait("curiosity")
         )
-        peak_bonus = 0.015 if s.biome == Biome.DRAGON_PEAKS else 0.0
+        peak_bonus = 0.015 if s.biome == Biome.VOLCANIC else 0.0
         tech_bonus = min(0.015, max(0.0, (s.tech_level - 1.8) * 0.003))
         wyrm_lore_mult = 1.45 if "wyrm_lore" in s.known_techs else 1.0
         dragonborn_mult = 1.45 if get_race_spec(ruler.subrace_id).has_trait("dragonbond_affinity") else 1.0
@@ -1192,10 +1363,13 @@ class SimulationEngine:
         if region.settled_by == s.id:
             region.settled_by = None
 
-        # Any remaining techs in the destroyed settlement are buried in ruins & checked for global TECH_LOST
+        # Any remaining techs in the destroyed settlement are buried in ruins & on the MapTile
         remaining_techs = sorted(s.known_techs)
         for tid in remaining_techs:
             region.buried_techs.add(tid)
+        if self.world.world_map is not None:
+            tile = self.world.world_map.tile_at(s.x, s.y)
+            tile.buried_techs.update(remaining_techs)
         s.has_archive = False
         s.archive_level = 0
 
