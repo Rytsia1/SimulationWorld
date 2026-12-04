@@ -421,6 +421,7 @@ def update_magic_ecosystem_5y(
             acad = f"{rng.choice(ACADEMY_PREFIXES)} {s.name}"
             s.has_academy = True
             s.academy_name = acad
+            s.buildings.add("academy")
             s.arcane_level = round(min(10.0, s.arcane_level + 0.65), 2)
             emit(
                 "MAGICAL_ACADEMY_FOUNDED",

@@ -119,6 +119,8 @@ interface RawJsonBundle {
       hasMythal?: boolean;
       mythalName?: string | null;
       guilds?: GuildBadge[];
+      urbanTier?: string;
+      buildings?: string[];
     }>;
   }>;
   events?: Array<{
@@ -331,6 +333,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       hasMythal: Boolean(s.hasMythal ?? false),
       mythalName: s.mythalName ?? null,
       guilds: Array.isArray(s.guilds) ? s.guilds : [],
+      urbanTier: s.urbanTier ?? 'Hamlet',
+      buildings: Array.isArray(s.buildings) ? s.buildings : [],
     })),
   }));
 

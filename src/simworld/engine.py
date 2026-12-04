@@ -101,6 +101,11 @@ from simworld.trade import (
     serialize_settlement_trade_io,
     update_trade_routes,
 )
+from simworld.urban import (
+    get_settlement_urban_food_bonus,
+    initialize_urban_state,
+    update_urban_development_5y,
+)
 from simworld.warfare import declare_war, step_war_declarations, step_war_resolution
 from simworld.weave import (
     get_weave_settlement_modifiers,
@@ -157,6 +162,7 @@ class SimulationEngine:
         initialize_pantheon(self.world, self.rng)
         initialize_magic_ecosystem(self.world, self.rng)
         initialize_guilds(self.world, self.rng)
+        initialize_urban_state(self.world)
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
         self.settlement_snapshots: list[SettlementSnapshot] = []
@@ -370,6 +376,12 @@ class SimulationEngine:
             "guild_leverages": sum(1 for e in self.events if e.event_type == "GUILD_LEVERAGE"),
             "guild_wars": sum(1 for e in self.events if e.event_type == "GUILD_WAR"),
             "guild_alliances": sum(1 for e in self.events if e.event_type == "GUILD_ALLIANCE"),
+            "cities_count": sum(1 for s in living if s.urban_tier == "City"),
+            "towns_count": sum(1 for s in living if s.urban_tier == "Town"),
+            "villages_count": sum(1 for s in living if s.urban_tier == "Village"),
+            "hamlets_count": sum(1 for s in living if s.urban_tier == "Hamlet"),
+            "settlement_upgrades": sum(1 for e in self.events if e.event_type == "SETTLEMENT_UPGRADED"),
+            "buildings_constructed": sum(1 for e in self.events if e.event_type == "BUILDING_CONSTRUCTED"),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -466,6 +478,8 @@ class SimulationEngine:
                     has_mythal=bool(s.alive and s.has_mythal),
                     mythal_name=s.mythal_name if (s.alive and s.has_mythal) else None,
                     guilds=serialize_settlement_guilds(self.world, s.id) if s.alive else [],
+                    urban_tier=s.urban_tier if s.alive else "Ruins",
+                    buildings=sorted(s.buildings) if s.alive else [],
                 )
             )
 
@@ -572,6 +586,9 @@ class SimulationEngine:
 
         # Phase 2.10c: Independent Supra-Kingdom Guilds, Orders & Institutions (5-year tick)
         update_guilds_5y(self.world, self.rng, self._emit, self._kill_character)
+
+        # Phase 2.10d: Urban Development (Hamlet -> Village -> Town -> City & 5 Civic Buildings, 5-year tick)
+        update_urban_development_5y(self.world, self.rng, self._emit)
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
@@ -751,7 +768,11 @@ class SimulationEngine:
                 if blight_active
                 else 1.0
             )
-            trade_food_mod = get_settlement_trade_food_modifier(self.world, s) + get_settlement_guild_food_bonus(self.world, s.id)
+            trade_food_mod = (
+                get_settlement_trade_food_modifier(self.world, s)
+                + get_settlement_guild_food_bonus(self.world, s.id)
+                + get_settlement_urban_food_bonus(s)
+            )
 
             # Food production & consumption driven by tile base_food_yield, Habitat Fitness & Ecology flora/livestock
             yield_per_capita = (

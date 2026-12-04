@@ -1242,7 +1242,9 @@ export function WorldMapCanvas({
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-semibold">{hoverInfo.settlement.name}</span>
             <span className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
-              {hoverInfo.settlement.status}
+              {hoverInfo.settlement.status === 'active'
+                ? (hoverInfo.settlement.urbanTier ?? 'Active')
+                : hoverInfo.settlement.status}
             </span>
           </div>
           <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>

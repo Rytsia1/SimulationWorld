@@ -60,7 +60,9 @@ CREATE TABLE IF NOT EXISTS settlements (
     arcane_level REAL NOT NULL DEFAULT 0.0,
     ley_flux REAL NOT NULL DEFAULT 0.0,
     academy_name TEXT,
-    has_mythal INTEGER NOT NULL DEFAULT 0
+    has_mythal INTEGER NOT NULL DEFAULT 0,
+    urban_tier TEXT NOT NULL DEFAULT 'Hamlet',
+    buildings_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS factions (
@@ -394,8 +396,8 @@ def save_simulation(
                     founded_year, destroyed_year, alive, fortification, defense_level,
                     has_archive, archive_level, known_techs_json, relics,
                     dominant_faith_id, faith_sect, is_apocalyptic_cult, apocalyptic_cult_name,
-                    arcane_level, ley_flux, academy_name, has_mythal
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    arcane_level, ley_flux, academy_name, has_mythal, urban_tier, buildings_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -430,6 +432,8 @@ def save_simulation(
                         round(s.ley_flux, 3),
                         s.academy_name,
                         int(s.has_mythal),
+                        s.urban_tier,
+                        json.dumps(sorted(s.buildings)),
                     )
                     for s in world.settlements.values()
                 ],
@@ -1166,6 +1170,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "hasMythal": ss.has_mythal,
                 "mythalName": ss.mythal_name,
                 "guilds": ss.guilds,
+                "urbanTier": ss.urban_tier,
+                "buildings": ss.buildings,
             }
         )
 

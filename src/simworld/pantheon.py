@@ -227,10 +227,12 @@ def handle_mass_casualty_faith_shock(
     if s.is_apocalyptic_cult:
         return None
 
-    # LIFE & LIGHT devotion resist despair somewhat, but severe loss can still shatter faith
+    # LIFE & LIGHT devotion + urban Temple resist despair somewhat, but severe loss can still shatter faith
     prev_deity = world.pantheon.get(s.dominant_faith_id) if s.dominant_faith_id else None
     deity_forgotten = prev_deity is not None and prev_deity.divine_rank == "FORGOTTEN"
-    resist = 0.14 if s.dominant_faith_id in ("LIFE", "LIGHT") and not deity_forgotten else 0.0
+    resist = (0.14 if s.dominant_faith_id in ("LIFE", "LIGHT") and not deity_forgotten else 0.0) + (
+        0.12 if "temple" in s.buildings else 0.0
+    )
     cult_prob = clamp(0.32 + (loss_fraction - 0.40) * 0.90 + (0.20 if deity_forgotten else 0.0) - resist, 0.15, 0.72)
 
     roll = rng.random()

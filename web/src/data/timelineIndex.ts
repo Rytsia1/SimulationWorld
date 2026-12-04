@@ -106,6 +106,8 @@ export function getInterpolatedSnapshot(
         hasMythal: t >= 0.5 ? sb.hasMythal : sa.hasMythal,
         mythalName: t >= 0.5 ? sb.mythalName : sa.mythalName,
         guilds: t >= 0.5 ? sb.guilds : sa.guilds,
+        urbanTier: t >= 0.5 ? sb.urbanTier : sa.urbanTier,
+        buildings: t >= 0.5 ? sb.buildings : sa.buildings,
       });
     } else {
       merged.push(sa);

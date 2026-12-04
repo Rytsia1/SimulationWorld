@@ -83,7 +83,21 @@ export function SettlementInspector({
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div>
-          <h3 className="font-atlas text-base font-bold">{settlement.name}</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="font-atlas text-base font-bold">{settlement.name}</h3>
+            {settlement.urbanTier && settlement.status === 'active' && (
+              <span
+                className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--accent-gold)',
+                }}
+              >
+                {settlement.urbanTier}
+              </span>
+            )}
+          </div>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
             {settlement.race ? `${settlement.race} · ` : ''}
             {settlement.biome} · ({settlement.x.toFixed(0)}, {settlement.y.toFixed(0)})
@@ -183,6 +197,28 @@ export function SettlementInspector({
               </span>
             )}
           </div>
+          {settlement.buildings && settlement.buildings.length > 0 && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Urban Districts &amp; Buildings
+              </div>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {settlement.buildings.map((b) => (
+                  <span
+                    key={b}
+                    className="rounded border px-1.5 py-0.5 text-[10px] font-semibold capitalize"
+                    style={{
+                      borderColor: theme === 'dark' ? 'rgba(212, 162, 76, 0.42)' : 'rgba(146, 64, 14, 0.38)',
+                      backgroundColor: theme === 'dark' ? 'rgba(212, 162, 76, 0.12)' : 'rgba(212, 162, 76, 0.10)',
+                      color: theme === 'dark' ? '#fde68a' : '#78350f',
+                    }}
+                  >
+                    {b}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {((settlement.leyFlux ?? 0) >= 0.15 ||
             settlement.academyName ||
             settlement.arcaneOrderName ||

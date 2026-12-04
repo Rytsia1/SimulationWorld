@@ -523,6 +523,8 @@ class Settlement:
     has_mythal: bool = False
     mythal_name: str | None = None
     guilds: list[dict[str, object]] = field(default_factory=list)
+    urban_tier: str = "Hamlet"
+    buildings: list[str] = field(default_factory=list)
     last_spore_outbreak_year: int = -100
     faith_level: float = 40.0
     zealotry: float = 0.0
@@ -538,6 +540,8 @@ class Settlement:
     has_mythal: bool = False
     mythal_name: str | None = None
     guilds: list[dict[str, object]] = field(default_factory=list)
+    urban_tier: str = "Hamlet"
+    buildings: list[str] = field(default_factory=list)
     cult_born_year: int | None = None
     faith_defense_bonus: float = 0.0
     celestial_saved_year: int | None = None
@@ -551,7 +555,12 @@ class Settlement:
     has_mythal: bool = False
     mythal_name: str | None = None
     guilds: list[dict[str, object]] = field(default_factory=list)
+    urban_tier: str = "Hamlet"
+    buildings: list[str] = field(default_factory=list)
     mythal_defense_bonus: float = 0.0
+    urban_tier: str = "Hamlet"  # Hamlet, Village, Town, City
+    buildings: set[str] = field(default_factory=set)  # market, harbor, barracks, temple, academy
+    urban_defense_bonus: float = 0.0
     arcane_golden_age_until: int = 0
     weave_defense_delta: float = 0.0
     undead_ratio: float = 0.0
@@ -639,6 +648,8 @@ class SettlementSnapshot:
     has_mythal: bool = False
     mythal_name: str | None = None
     guilds: list[dict[str, object]] = field(default_factory=list)
+    urban_tier: str = "Hamlet"
+    buildings: list[str] = field(default_factory=list)
 
 
 @dataclass

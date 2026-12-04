@@ -302,6 +302,8 @@ export interface SettlementFrame {
   hasMythal?: boolean;
   mythalName?: string | null;
   guilds?: GuildBadge[];
+  urbanTier?: string;
+  buildings?: string[];
 }
 
 export interface SnapshotFrame {
@@ -402,7 +404,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'APOCALYPTIC_CULT_BORN' ||
     upper === 'MAGICAL_CATASTROPHE' ||
     upper === 'WILD_MAGIC_ZONE_FORMED' ||
-    upper === 'MYTHAL_SHATTERED'
+    upper === 'MYTHAL_SHATTERED' ||
+    upper === 'SETTLEMENT_DECLINED' ||
+    upper === 'BUILDING_DESTROYED'
   ) {
     return 'CATASTROPHE';
   }

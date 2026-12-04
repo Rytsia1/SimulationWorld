@@ -227,6 +227,11 @@ def main(argv: list[str] | None = None) -> int:
             f"Economic Leverages: {st.get('guild_leverages', 0)} | Guild Wars/Alliances: "
             f"{st.get('guild_wars', 0)}/{st.get('guild_alliances', 0)}"
         )
+        print(
+            f"  Urban -> Cities/Towns/Villages/Hamlets: "
+            f"{st.get('cities_count', 0)}/{st.get('towns_count', 0)}/{st.get('villages_count', 0)}/{st.get('hamlets_count', 0)} | "
+            f"Tier Upgrades: {st.get('settlement_upgrades', 0)} | Buildings Built: {st.get('buildings_constructed', 0)}"
+        )
         print(f"  Events Logged: {st['total_events']:,} (Major >=7: {st['major_events']:,})")
         print(f"  SQLite DB : {db_file}")
         if jsonl_file:

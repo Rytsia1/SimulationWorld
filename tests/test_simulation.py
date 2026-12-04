@@ -1642,6 +1642,101 @@ class SimulationTests(unittest.TestCase):
             rep = format_guilds_report(db_path, limit=8)
             self.assertIn("INDEPENDENT GUILDS & INSTITUTIONS", rep)
 
+    def test_urban_development_tiers_buildings_bonuses_decline_and_sack_damage(self) -> None:
+        import json
+        import random
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from simworld.models import Biome
+        from simworld.storage import save_simulation
+        from simworld.urban import (
+            construct_building,
+            damage_buildings_on_sack,
+            evaluate_urban_tier_transition,
+            get_faction_urban_military_bonus,
+            get_settlement_urban_food_bonus,
+            get_settlement_urban_research_bonus,
+        )
+
+        eng = SimulationEngine(SimulationConfig(seed=42, years=1))
+        w = eng.world
+        w.year = 50
+        ev_out: list[tuple[str, int, str]] = []
+        emit = lambda et, imp, sm, _a=None, _s=None: ev_out.append((et, imp, sm))
+
+        s = w.living_settlements()[0]
+        s.biome = Biome.COASTAL
+        s.buildings.clear()
+        s.has_academy = False
+        s.population = 120
+        s.urban_tier = "Hamlet"
+
+        # 1. Hamlet cannot build Village+ buildings yet
+        self.assertFalse(construct_building(w, s, "market", emit))
+
+        # 2. Hamlet -> Village -> Town -> City progression
+        s.population = 320
+        self.assertEqual(evaluate_urban_tier_transition(w, s, emit), "UPGRADED")
+        self.assertEqual(s.urban_tier, "Village")
+        self.assertTrue(construct_building(w, s, "market", emit))
+        self.assertTrue(construct_building(w, s, "harbor", emit))
+        self.assertFalse(construct_building(w, s, "academy", emit))  # requires Town+
+
+        s.population = 1200
+        self.assertEqual(evaluate_urban_tier_transition(w, s, emit), "UPGRADED")
+        self.assertEqual(s.urban_tier, "Town")
+        self.assertTrue(construct_building(w, s, "barracks", emit))
+        self.assertTrue(construct_building(w, s, "temple", emit))
+        self.assertTrue(construct_building(w, s, "academy", emit))
+        self.assertTrue(s.has_academy)
+
+        s.population = 3500
+        self.assertEqual(evaluate_urban_tier_transition(w, s, emit), "UPGRADED")
+        self.assertEqual(s.urban_tier, "City")
+        self.assertIn("SETTLEMENT_UPGRADED", {t for t, _, _ in ev_out})
+
+        # 3. Verify non-coastal cannot build harbor & all bonuses work
+        inland = next(st for st in w.living_settlements() if st.id != s.id)
+        inland.biome = Biome.PLAINS
+        inland.urban_tier = "City"
+        self.assertFalse(construct_building(w, inland, "harbor", emit))
+
+        self.assertGreaterEqual(get_settlement_urban_food_bonus(s), 0.22)
+        self.assertEqual(get_settlement_urban_research_bonus(s), 0.18)
+        self.assertGreater(get_faction_urban_military_bonus(w, s.faction_id), 0.0)
+        self.assertGreaterEqual(s.urban_defense_bonus, 1.4)
+
+        # 4. Urban decline hysteresis (City -> Town only below 1650)
+        s.population = 2000
+        self.assertIsNone(evaluate_urban_tier_transition(w, s, emit))
+        self.assertEqual(s.urban_tier, "City")
+        s.population = 1400
+        self.assertEqual(evaluate_urban_tier_transition(w, s, emit), "DECLINED")
+        self.assertEqual(s.urban_tier, "Town")
+
+        # 5. Sack damage can destroy an urban building
+        destroyed = None
+        for try_seed in range(25):
+            destroyed = damage_buildings_on_sack(w, s, "enemy siege", random.Random(try_seed), emit)
+            if destroyed:
+                break
+        self.assertIsNotNone(destroyed)
+        self.assertIn("BUILDING_DESTROYED", {t for t, _, _ in ev_out})
+
+        # 6. SQLite persistence roundtrip
+        res = eng.run()
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "urban_test.db"
+            save_simulation(res, db_path, export_jsonl=False)
+            conn = sqlite3.connect(db_path)
+            row = conn.execute("SELECT urban_tier, buildings_json FROM settlements WHERE id = ?", (s.id,)).fetchone()
+            conn.close()
+            self.assertIsNotNone(row)
+            assert row is not None
+            self.assertIn(row[0], ("Hamlet", "Village", "Town", "City"))
+            self.assertGreaterEqual(len(json.loads(row[1])), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

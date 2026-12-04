@@ -423,7 +423,8 @@ def _try_establish_new_routes(world: World, rng: random.Random, emit: EmitFn) ->
                 continue
 
             mode = _route_mode_between(exp, imp)
-            max_dist = 42.0 if mode == "SEA" else 30.0
+            has_harbor = "harbor" in exp.buildings or "harbor" in imp.buildings
+            max_dist = (48.0 if has_harbor else 42.0) if mode == "SEA" else 30.0
             dist = math.hypot(exp.x - imp.x, exp.y - imp.y)
             if dist > max_dist:
                 continue
@@ -446,6 +447,10 @@ def _try_establish_new_routes(world: World, rng: random.Random, emit: EmitFn) ->
                 synergy += 16.0
             if exp.race != imp.race:
                 synergy += 8.0
+            if "market" in exp.buildings or "market" in imp.buildings:
+                synergy += 10.0
+            if has_harbor and mode == "SEA":
+                synergy += 12.0
 
             score = synergy + (rel_score * 0.25) + max(0.0, max_dist - dist) * 0.5 + rng.uniform(0.0, 8.0)
             candidates.append((score, exp, imp))

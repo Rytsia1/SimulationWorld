@@ -42,6 +42,7 @@ from simworld.pantheon import (
 from simworld.races import get_race_spec
 from simworld.shadow_orders import get_zhentarim_mercenary_bonus
 from simworld.trade import get_faction_trade_military_bonus
+from simworld.urban import damage_buildings_on_sack, get_faction_urban_military_bonus
 from simworld.weave import is_in_dead_magic_zone, is_spellplague_active
 from simworld.worldgen import clamp, spawn_character
 
@@ -131,6 +132,9 @@ def _side_military_strength(
     guild_mil = get_faction_guild_military_bonus(world, leader_id)
     if guild_mil > 0.0:
         total_strength *= 1.0 + guild_mil
+    urban_mil = get_faction_urban_military_bonus(world, leader_id)
+    if urban_mil > 0.0:
+        total_strength *= 1.0 + urban_mil
 
     # Commander traits & D&D class martial/arcane bonus modify tactical effectiveness
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5
@@ -527,6 +531,7 @@ def step_war_resolution(
             # Loot any Legendary Artifacts stored in the sacked city's vault & check conquest faith conversion / cult purge!
             loot_artifacts_on_city_sack(world, target_city, winner_faction, lead_win_town, win_cmd, emit)
             convert_city_on_conquest(world, target_city, winner_faction, rng, emit)
+            damage_buildings_on_sack(world, target_city, f"the sack by {winner_faction.name}", rng, emit)
 
             # Archive destruction & global tech regression check!
             burn_archive_and_check_loss(
