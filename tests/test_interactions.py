@@ -288,6 +288,9 @@ class CrossSubsystemInteractionTests(unittest.TestCase):
         w.celestial_cooldown_until = 0
         delver.dominant_faith_id = "LIGHT"
         delver.faith_level = 90.0
+        if delver.ruler_id is not None and delver.ruler_id in w.characters:
+            w.characters[delver.ruler_id].traits["courage"] = 0.90
+            w.characters[delver.ruler_id].traits["empathy"] = 0.90
         celestial_responded = False
         for try_seed in range(40):
             before = len(eng.events)

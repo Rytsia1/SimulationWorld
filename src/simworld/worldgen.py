@@ -186,45 +186,39 @@ def create_region_for_tile(
     return region
 
 
-def create_initial_world(seed: int, rng: random.Random) -> World:
-    """
-    Create the Year 0 deterministic 60x60 biome continent:
-    100 Outsider Humans cast into a western COASTAL tile of a world already inhabited by
-    native Elves (High, Wood, Dark), Dwarves (Hill/Mountain), Dragonborn (Chromatic & Metallic),
-    and Halflings (Lightfoot/Stout). Strictly ZERO Half-Elves or Half-Orcs exist at Year 0.
-    """
-    world_map = generate_world_map(seed=seed, width=60, height=60)
-    world = World(
-        year=1,
-        seed=seed,
-        danger_corridor_x=world_map.danger_corridor_x,
-        map_width=world_map.width,
-        map_height=world_map.height,
-        world_map=world_map,
-        global_threats=[
-            GlobalThreat(
-                name="Great Dragon Migration",
-                interval_years=60,
-                next_trigger_year=60,
-                severity=1.0,
-                description="Every 60 years, migrating wyrms sweep across the eastern volcanic corridor, burning unprotected surface settlements.",
-            ),
-            GlobalThreat(
-                name="Continental Plague",
-                interval_years=135,
-                next_trigger_year=135,
-                severity=0.70,
-                description="Every 135 years, pestilence strikes dense cities, heavily resisted by Stout Halflings and Hill Dwarves.",
-            ),
-            GlobalThreat(
-                name="Ash Winter Blight",
-                interval_years=210,
-                next_trigger_year=210,
-                severity=0.75,
-                description="Volcanic ash clouds chill the continent every 210 years, cutting harvests across all surface biomes.",
-            ),
-        ],
-    )
+def build_default_global_threats() -> list[GlobalThreat]:
+    """Return the standard continent-wide periodic GlobalThreats."""
+    return [
+        GlobalThreat(
+            name="Great Dragon Migration",
+            interval_years=60,
+            next_trigger_year=60,
+            severity=1.0,
+            description="Every 60 years, migrating wyrms sweep across the eastern volcanic corridor, burning unprotected surface settlements.",
+        ),
+        GlobalThreat(
+            name="Continental Plague",
+            interval_years=135,
+            next_trigger_year=135,
+            severity=0.70,
+            description="Every 135 years, pestilence strikes dense cities, heavily resisted by Stout Halflings and Hill Dwarves.",
+        ),
+        GlobalThreat(
+            name="Ash Winter Blight",
+            interval_years=210,
+            next_trigger_year=210,
+            severity=0.75,
+            description="Volcanic ash clouds chill the continent every 210 years, cutting harvests across all surface biomes.",
+        ),
+    ]
+
+
+def populate_initial_enclaves(world: World, rng: random.Random) -> None:
+    """Seed the Year-0 multi-race enclaves, founders, heirs, and city-states onto an existing World with world_map."""
+    world_map = world.world_map
+    assert world_map is not None, "World.world_map must be generated before populating Year-0 enclaves."
+    if not world.global_threats:
+        world.global_threats = build_default_global_threats()
 
     used_names: set[str] = set()
     existing_houses: set[str] = set()
@@ -361,4 +355,23 @@ def create_initial_world(seed: int, rng: random.Random) -> World:
     half_sub = rng.choice(("lightfoot_halfling", "stout_halfling"))
     seed_enclave(pick_start_tile(half_sub, 16.0, 42.0, prefer_safe=True), half_sub, pop=115, start_archive=False)
 
+
+def create_initial_world(seed: int, rng: random.Random, *, world_map: object | None = None) -> World:
+    """
+    Create the Year 0 deterministic 60x60 biome continent:
+    100 Outsider Humans cast into a western COASTAL tile of a world already inhabited by
+    native Elves (High, Wood, Dark), Dwarves (Hill/Mountain), Dragonborn (Chromatic & Metallic),
+    and Halflings (Lightfoot/Stout). Strictly ZERO Half-Elves or Half-Orcs exist at Year 0.
+    """
+    wm = world_map if world_map is not None else generate_world_map(seed=seed, width=60, height=60)
+    world = World(
+        year=1,
+        seed=seed,
+        danger_corridor_x=wm.danger_corridor_x,
+        map_width=wm.width,
+        map_height=wm.height,
+        world_map=wm,
+        global_threats=build_default_global_threats(),
+    )
+    populate_initial_enclaves(world, rng)
     return world

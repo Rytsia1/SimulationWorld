@@ -161,6 +161,8 @@ def _apply_cultural_exchange(
     cause: str,
     rng: random.Random,
     emit: EmitFn,
+    *,
+    allow_tech_transfer: bool = True,
 ) -> tuple[bool, str | None]:
     """Cross-race arrivals can spark Cultural Exchange (tech sharing, craft/arcane synergy, diplomatic thaw)."""
     if migrant_race == dest.race:
@@ -172,7 +174,7 @@ def _apply_cultural_exchange(
         return False, None
 
     shared_tech: str | None = None
-    unseen_techs = sorted(origin.known_techs - dest.known_techs)
+    unseen_techs = sorted(origin.known_techs - dest.known_techs) if allow_tech_transfer else []
     if unseen_techs:
         shared_tech = rng.choice(unseen_techs)
         dest.known_techs.add(shared_tech)
@@ -297,7 +299,9 @@ def execute_migration_wave(
                     dest.id,
                 )
 
-        exchanged, shared_tech = _apply_cultural_exchange(world, origin, dest, race, cause, rng, emit)
+        exchanged, shared_tech = _apply_cultural_exchange(
+            world, origin, dest, race, cause, rng, emit, allow_tech_transfer=deduct_origin
+        )
 
         wid = world.allocate_migration_id()
         wave = MigrationWave(

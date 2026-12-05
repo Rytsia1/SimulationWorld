@@ -140,12 +140,40 @@ def _pick_ruin_region(
     ]
     matching = [r for r in unsettled if r.biome in preferred_biomes]
     pool = matching if matching else unsettled
-    if not pool:
-        pool = [r for r in world.regions.values() if r.id not in used_region_ids]
-    if not pool:
+    if pool:
+        pool.sort(key=lambda r: r.id)
+        return rng.choice(pool)
+
+    # Prefer placing Primordial Ruins on genuine uninhabited map tiles rather than beneath living Year-0 capitals
+    wm = world.world_map
+    if wm is not None and hasattr(wm, "_habitable_by_biome"):
+        from simworld.worldgen import create_region_for_tile
+
+        occupied = [(r.x, r.y) for r in world.regions.values()]
+        tile_candidates = []
+        for b in preferred_biomes:
+            tile_candidates.extend(wm._habitable_by_biome.get(b, ()))
+        if not tile_candidates:
+            for lst in wm._habitable_by_biome.values():
+                tile_candidates.extend(lst)
+
+        spaced = [
+            t
+            for t in tile_candidates
+            if all((t.x - ox) ** 2 + (t.y - oy) ** 2 >= 20.25 for ox, oy in occupied)
+        ]
+        pick_pool = spaced if spaced else tile_candidates
+        if pick_pool:
+            pick_pool.sort(key=lambda t: (t.y, t.x))
+            chosen_tile = rng.choice(pick_pool)
+            used_names = {r.name for r in world.regions.values()}
+            return create_region_for_tile(world, chosen_tile, rng, used_names)
+
+    fallback = [r for r in world.regions.values() if r.id not in used_region_ids]
+    if not fallback:
         return None
-    pool.sort(key=lambda r: r.id)
-    return rng.choice(pool)
+    fallback.sort(key=lambda r: r.id)
+    return rng.choice(fallback)
 
 
 def initialize_ancient_civilizations(world: World, rng: random.Random) -> None:

@@ -16,6 +16,8 @@ import zlib
 from simworld import canon as _canon
 from simworld import models as _models
 from simworld import world_map as _world_map
+from simworld.generation import provenance as _gen_provenance
+from simworld.generation import seeds as _gen_seeds
 from simworld.canon import AnchorMode, CanonEntityType, EnforcementMode
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.models import Biome, DiplomacyStatus, FactionTier
@@ -62,7 +64,7 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
 _DATACLASS_REGISTRY: dict[str, type[Any]] = {
     "SimulationConfig": SimulationConfig,
 }
-for _mod in (_models, _world_map, _canon):
+for _mod in (_models, _world_map, _canon, _gen_seeds, _gen_provenance):
     for _name in dir(_mod):
         _obj = getattr(_mod, _name)
         if isinstance(_obj, type) and is_dataclass(_obj):

@@ -31,6 +31,8 @@ from simworld.storage import (
     load_canon_entities,
     load_dungeons,
     load_historical_anchors,
+    load_provenance,
+    load_worldgen_meta,
     save_simulation,
 )
 
@@ -176,6 +178,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_can = sub.add_parser("canon", help="Inspect registered Canon Entities, Constraints, and Historical Anchors.")
     p_can.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_can.add_argument("--type", dest="entity_type", type=str, default=None, help="Filter canon entities by type (e.g. DEITY, RACE, MAGICAL_LAW)")
+
+    # 18. provenance
+    p_prv = sub.add_parser("provenance", help="Inspect procedural generation seeds, generator versions, and entity provenance.")
+    p_prv.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_prv.add_argument("--type", dest="entity_type", type=str, default=None, help="Filter records by entity_type (e.g. settlement, culture, deity)")
+    p_prv.add_argument("--generator", dest="generator_name", type=str, default=None, help="Filter records by generator name (e.g. geography, cultures)")
+    p_prv.add_argument("--limit", type=int, default=30, help="Max provenance records to print (default: 30; 0=all)")
 
     return parser
 
@@ -505,6 +514,35 @@ def main(argv: list[str] | None = None) -> int:
             for a in anchors:
                 status = f"TRIGGERED (Event #{a['triggered_event_id']})" if a["triggered"] else a["anchor_mode"]
                 print(f"  Y{int(a['year']):>6} | {a['id']:<30} | {a['name']} [{status}]")
+        return 0
+
+    if args.command == "provenance":
+        meta = load_worldgen_meta(args.db)
+        records = load_provenance(
+            args.db,
+            entity_type=args.entity_type,
+            generator_name=args.generator_name,
+        )
+        shown = records if args.limit == 0 else records[: args.limit]
+        print(
+            f"=== GENERATION PROVENANCE ({len(shown)}/{len(records)} records | "
+            f"worldgen v{meta.get('worldgen_version', '?')} | fp={meta.get('worldgen_fingerprint', '?')}) ==="
+        )
+        gen_vers = meta.get("generator_versions") or {}
+        if gen_vers:
+            print("\nGenerator Versions:")
+            for gname, gver in sorted(gen_vers.items()):
+                print(f"  - {gname:<20} v{gver}")
+        if shown:
+            print("\nProvenance Records:")
+            for r in shown:
+                tmpl = f" tmpl={r['template_id']}" if r.get("template_id") else ""
+                parents = f" parents={','.join(r['parent_entities'])}" if r["parent_entities"] else ""
+                canon = f" canon={','.join(r['canon_refs'])}" if r["canon_refs"] else ""
+                print(
+                    f"  #{r['sequence']:>3} [{r['record_key']:<28}] gen={r['generator_name']}@{r['generator_version']} "
+                    f"Y{r['simulation_year']} seed={r['seed']}{tmpl}{parents}{canon}"
+                )
         return 0
 
     return 1

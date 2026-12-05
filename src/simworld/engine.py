@@ -30,6 +30,13 @@ from simworld.canon import (
 )
 from simworld.causality import CausalityTracker
 from simworld.config import SimulationConfig
+from simworld.generation import (
+    DeterministicSeedManager,
+    GenerationContext,
+    ProvenanceStore,
+    build_default_generator_registry,
+    build_default_template_registry,
+)
 from simworld.celestials import initialize_settlement_faith, update_divine_balance
 from simworld.cultures import (
     celebrate_royal_funeral,
@@ -194,27 +201,47 @@ class SimulationEngine:
 
     def __init__(self, config: SimulationConfig) -> None:
         self.config = config
-        self.rng = random.Random(config.seed)
         self.canon: CanonRegistry = load_canon_with_overlay(
             config.canon_path,
             strict=config.canon_strict,
         )
         self.canon_validator: CanonValidator = CanonValidator(self.canon)
-        self.world = create_initial_world(config.seed, self.rng)
-        self.world.canon_registry = self.canon
-        initialize_eco_zones(self.world, self.rng)
-        initialize_shadow_orders(self.world, self.rng)
-        for s in self.world.settlements.values():
-            initialize_settlement_faith(self.world, s)
-            sync_settlement_eco_defense(self.world, s)
-            recompute_settlement_derived_stats(s)
-        initialize_pantheon(self.world, self.rng)
-        initialize_magic_ecosystem(self.world, self.rng)
-        initialize_guilds(self.world, self.rng)
-        initialize_urban_state(self.world)
-        initialize_noble_houses(self.world)
-        initialize_ancient_civilizations(self.world, self.rng)
-        initialize_cultures(self.world, self.rng)
+        self.seed_manager: DeterministicSeedManager = DeterministicSeedManager(
+            master_seed=config.seed,
+            worldgen_version=config.worldgen_version,
+        )
+        self.provenance: ProvenanceStore = ProvenanceStore()
+        self.template_registry = build_default_template_registry()
+        self.generator_registry = build_default_generator_registry()
+
+        # Isolated deterministic RNG stream for the yearly simulation tick loop
+        _, self.rng = self.seed_manager.rng_for(
+            domain="simulation",
+            generator_name="yearly_tick",
+            generator_version=config.worldgen_version,
+            scope_key="main",
+        )
+
+        self.world = World(
+            year=1,
+            seed=config.seed,
+            canon_registry=self.canon,
+            seed_manager=self.seed_manager,
+            provenance=self.provenance,
+        )
+        gen_ctx = GenerationContext(
+            world=self.world,
+            seed_manager=self.seed_manager,
+            provenance=self.provenance,
+            canon_registry=self.canon,
+            canon_validator=self.canon_validator,
+            templates=self.template_registry,
+            simulation_year=0,
+        )
+        self.generator_registry.run_pipeline(gen_ctx)
+        self.worldgen_fingerprint: str = self.seed_manager.compute_fingerprint(
+            self.generator_registry.version_manifest()
+        )
         self.events: list[EventLog] = []
         self.snapshots: list[YearlySnapshot] = []
         self.settlement_snapshots: list[SettlementSnapshot] = []
@@ -318,6 +345,24 @@ class SimulationEngine:
             )
             engine.world.canon_registry = engine.canon
         engine.canon_validator = CanonValidator(engine.canon)
+        if isinstance(engine.world.seed_manager, DeterministicSeedManager):
+            engine.seed_manager = engine.world.seed_manager
+        else:
+            engine.seed_manager = DeterministicSeedManager(
+                master_seed=engine.config.seed,
+                worldgen_version=engine.config.worldgen_version,
+            )
+            engine.world.seed_manager = engine.seed_manager
+        if isinstance(engine.world.provenance, ProvenanceStore):
+            engine.provenance = engine.world.provenance
+        else:
+            engine.provenance = ProvenanceStore()
+            engine.world.provenance = engine.provenance
+        engine.template_registry = build_default_template_registry()
+        engine.generator_registry = build_default_generator_registry()
+        engine.worldgen_fingerprint = engine.seed_manager.compute_fingerprint(
+            engine.generator_registry.version_manifest()
+        )
         return engine
 
     def _emit(
@@ -646,6 +691,9 @@ class SimulationEngine:
             "canon_anchors": len(self.canon.anchors),
             "canon_checks_passed": self.canon.checks_passed,
             "canon_violations_blocked": self.canon.violations_blocked,
+            "worldgen_version": self.seed_manager.worldgen_version,
+            "worldgen_fingerprint": self.worldgen_fingerprint,
+            "provenance_records": len(self.provenance.records),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),

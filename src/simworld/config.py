@@ -17,3 +17,4 @@ class SimulationConfig:
     canon_path: str | None = None
     canon_strict: bool = False
     enable_canon_anchors: bool = True
+    worldgen_version: str = "2.0.0"

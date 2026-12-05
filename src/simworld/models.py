@@ -837,6 +837,8 @@ class World:
     map_height: int = 60
     world_map: object | None = None
     canon_registry: object | None = None
+    seed_manager: object | None = None
+    provenance: object | None = None
     dragon_population: int = 35
     extinct: bool = False
     extinction_year: int | None = None

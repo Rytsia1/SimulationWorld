@@ -512,6 +512,24 @@ CREATE TABLE IF NOT EXISTS historical_anchors (
     triggered_event_id INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS generation_provenance (
+    record_key TEXT PRIMARY KEY,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    seed INTEGER NOT NULL,
+    master_seed INTEGER NOT NULL,
+    generator_name TEXT NOT NULL,
+    generator_version TEXT NOT NULL,
+    worldgen_version TEXT NOT NULL,
+    template_id TEXT,
+    canon_refs_json TEXT NOT NULL,
+    parent_entities_json TEXT NOT NULL,
+    simulation_year INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    created_at_utc TEXT,
+    metadata_json TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
 CREATE INDEX IF NOT EXISTS idx_events_year ON events(year);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
@@ -645,6 +663,17 @@ def save_simulation(
                 if isinstance(canon_reg, CanonRegistry):
                     meta_rows.append(
                         ("canon_constraints", json.dumps(canon_reg.constraints.to_dict(), separators=(",", ":")))
+                    )
+            seed_mgr = getattr(world, "seed_manager", None)
+            if seed_mgr is not None:
+                from simworld.generation.seeds import DeterministicSeedManager
+
+                if isinstance(seed_mgr, DeterministicSeedManager):
+                    meta_rows.append(
+                        (
+                            "generator_versions",
+                            json.dumps(dict(sorted(seed_mgr.generator_versions.items())), separators=(",", ":")),
+                        )
                     )
             conn.executemany("INSERT INTO run_meta (key, value) VALUES (?, ?)", meta_rows)
 
@@ -1267,6 +1296,42 @@ def save_simulation(
                                 anc.triggered_event_id,
                             )
                             for anc in canon_reg.list_anchors()
+                        ],
+                    )
+
+            prov_store = getattr(world, "provenance", None)
+            if prov_store is not None:
+                from simworld.generation.provenance import ProvenanceStore
+
+                if isinstance(prov_store, ProvenanceStore):
+                    conn.executemany(
+                        """
+                        INSERT INTO generation_provenance (
+                            record_key, entity_type, entity_id, seed, master_seed,
+                            generator_name, generator_version, worldgen_version,
+                            template_id, canon_refs_json, parent_entities_json,
+                            simulation_year, sequence, created_at_utc, metadata_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        [
+                            (
+                                rec.record_key,
+                                rec.entity_type,
+                                rec.entity_id,
+                                rec.seed,
+                                rec.master_seed,
+                                rec.generator_name,
+                                rec.generator_version,
+                                rec.worldgen_version,
+                                rec.template_id,
+                                json.dumps(list(rec.canon_refs)),
+                                json.dumps(list(rec.parent_entities)),
+                                rec.simulation_year,
+                                rec.sequence,
+                                rec.created_at_utc,
+                                json.dumps(rec.metadata),
+                            )
+                            for rec in prov_store.all_records()
                         ],
                     )
 
@@ -1916,6 +1981,58 @@ def load_canon_constraints(db_path: str | Path) -> dict[str, Any]:
         conn.close()
 
 
+def load_provenance(
+    db_path: str | Path,
+    *,
+    entity_type: str | None = None,
+    generator_name: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted generation provenance records ordered by sequence ASC (safe on older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='generation_provenance'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        clauses: list[str] = []
+        params: list[Any] = []
+        if entity_type is not None:
+            clauses.append("entity_type = ?")
+            params.append(entity_type)
+        if generator_name is not None:
+            clauses.append("generator_name = ?")
+            params.append(generator_name)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = conn.execute(
+            f"SELECT * FROM generation_provenance {where} ORDER BY sequence ASC, record_key ASC",
+            params,
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["canon_refs"] = json.loads(d.pop("canon_refs_json"))
+            d["parent_entities"] = json.loads(d.pop("parent_entities_json"))
+            d["metadata"] = json.loads(d.pop("metadata_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_worldgen_meta(db_path: str | Path) -> dict[str, Any]:
+    """Load worldgen_version, worldgen_fingerprint, and generator_versions from run_meta."""
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT key, value FROM run_meta WHERE key IN ('worldgen_version', 'worldgen_fingerprint', 'generator_versions', 'provenance_records')"
+        ).fetchall()
+        return {k: json.loads(v) for k, v in rows}
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -2189,6 +2306,22 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 }
                 if getattr(world, "canon_registry", None) is not None
                 and hasattr(world.canon_registry, "list_anchors")
+                else None
+            ),
+            "provenance": (
+                {
+                    "recordsCount": len(world.provenance.records),
+                    "worldgenVersion": result.stats.get("worldgen_version"),
+                    "worldgenFingerprint": result.stats.get("worldgen_fingerprint"),
+                    "generatorVersions": (
+                        dict(sorted(world.seed_manager.generator_versions.items()))
+                        if getattr(world, "seed_manager", None) is not None
+                        and hasattr(world.seed_manager, "generator_versions")
+                        else {}
+                    ),
+                }
+                if getattr(world, "provenance", None) is not None
+                and hasattr(world.provenance, "records")
                 else None
             ),
             "stats": result.stats,
