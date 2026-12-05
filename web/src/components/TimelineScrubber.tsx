@@ -5,6 +5,10 @@ import {
   type HistoryEvent,
   type ThemeMode,
 } from '../data/types';
+import {
+  BUFFER_STATUS_META,
+  type BufferPlaybackStatus,
+} from '../live/animationState';
 import { PauseIcon, PlayIcon, StepNextIcon, StepPrevIcon } from './Icons';
 
 export type PlaybackSpeed = 1 | 2 | 4 | 8 | 16 | 20;
@@ -20,11 +24,17 @@ interface TimelineScrubberProps {
   majorEvents: HistoryEvent[];
   ages?: HistoricalAge[];
   selectedHouse: string | null;
+  isLiveMode?: boolean;
+  isAtLiveEdge?: boolean;
+  followLive?: boolean;
+  bufferStatus?: BufferPlaybackStatus;
+  lagYears?: number;
   onChangeYear: (year: number) => void;
   onTogglePlay: () => void;
   onChangeSpeed: (speed: PlaybackSpeed) => void;
   onJumpPrevMajor: () => void;
   onJumpNextMajor: () => void;
+  onFollowLive?: () => void;
 }
 
 const SPEEDS = PLAYBACK_SPEEDS;
@@ -38,12 +48,19 @@ export function TimelineScrubber({
   majorEvents,
   ages = [],
   selectedHouse,
+  isLiveMode = false,
+  isAtLiveEdge = false,
+  followLive = false,
+  bufferStatus,
+  lagYears = 0,
   onChangeYear,
   onTogglePlay,
   onChangeSpeed,
   onJumpPrevMajor,
   onJumpNextMajor,
+  onFollowLive,
 }: TimelineScrubberProps) {
+  const statusMeta = bufferStatus ? BUFFER_STATUS_META[bufferStatus] : null;
   const activeAge = useMemo(() => {
     if (ages.length === 0) return null;
     const yr = Math.round(currentYear);
@@ -171,11 +188,31 @@ export function TimelineScrubber({
         <span className="w-16 font-atlas text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
           Yr {maxYear.toLocaleString()}
         </span>
+        {isLiveMode && (
+          <span
+            className="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+            style={{
+              borderColor: isAtLiveEdge ? '#22c55e' : 'var(--border-subtle)',
+              color: isAtLiveEdge ? '#22c55e' : 'var(--text-secondary)',
+            }}
+            title={
+              isAtLiveEdge
+                ? 'Playhead is at the live simulation edge'
+                : `Reviewing buffered history (${Math.round(lagYears)} years behind backend)`
+            }
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: isAtLiveEdge ? '#22c55e' : '#38bdf8' }}
+            />
+            {isAtLiveEdge ? 'Live Edge' : `-${Math.round(lagYears)}y`}
+          </span>
+        )}
       </div>
 
-      {/* Transport controls row */}
+      {/* Transport controls row (Animation Playhead Controls) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onJumpPrevMajor}
@@ -190,15 +227,27 @@ export function TimelineScrubber({
           <button
             type="button"
             onClick={onTogglePlay}
-            className="inline-flex h-9 min-w-[92px] items-center justify-center gap-1.5 rounded px-3.5 text-xs font-semibold"
+            className="inline-flex h-9 min-w-[116px] items-center justify-center gap-1.5 rounded px-3.5 text-xs font-semibold"
             style={{
               backgroundColor: 'var(--accent-gold)',
               color: theme === 'dark' ? '#120e07' : '#fffdf8',
             }}
-            title="Play or pause timeline (Shortcut: Space)"
+            title={
+              isLiveMode
+                ? 'Pause or resume frontend animation only — backend simulation keeps running (Shortcut: Space)'
+                : 'Play or pause timeline (Shortcut: Space)'
+            }
           >
             {playing ? <PauseIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
-            <span>{playing ? 'Pause' : 'Play'}</span>
+            <span>
+              {isLiveMode
+                ? playing
+                  ? 'Pause Animation'
+                  : 'Resume Animation'
+                : playing
+                  ? 'Pause'
+                  : 'Play'}
+            </span>
           </button>
 
           <button
@@ -211,6 +260,55 @@ export function TimelineScrubber({
             <span className="hidden sm:inline">Next Major</span>
             <StepNextIcon className="h-3.5 w-3.5" />
           </button>
+
+          {isLiveMode && onFollowLive && (
+            <button
+              type="button"
+              onClick={onFollowLive}
+              className="inline-flex h-9 items-center gap-1.5 rounded border px-3 text-xs font-semibold transition-colors"
+              style={{
+                borderColor: followLive && isAtLiveEdge ? '#22c55e' : 'var(--accent-teal)',
+                backgroundColor:
+                  followLive && isAtLiveEdge ? 'rgba(34, 197, 94, 0.12)' : 'transparent',
+                color: followLive && isAtLiveEdge ? '#22c55e' : 'var(--accent-teal)',
+              }}
+              aria-pressed={followLive && isAtLiveEdge}
+              title="Snap displayYear to the latest backend year and follow incoming live ticks"
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor: followLive && isAtLiveEdge ? '#22c55e' : 'var(--accent-teal)',
+                }}
+              />
+              <span>
+                {followLive && isAtLiveEdge
+                  ? 'Following Live'
+                  : lagYears >= 1.5
+                    ? `Follow Live (-${Math.round(lagYears)}y)`
+                    : 'Follow Live'}
+              </span>
+            </button>
+          )}
+
+          {isLiveMode && statusMeta && (
+            <span
+              className="inline-flex h-9 items-center gap-1.5 rounded border px-2.5 text-[11px] font-medium"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-ground)',
+                color: 'var(--text-primary)',
+              }}
+              title={statusMeta.description}
+              role="status"
+            >
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: statusMeta.dotColor }}
+              />
+              <span>{statusMeta.label}</span>
+            </span>
+          )}
         </div>
 
         {/* Active Dynamic Age Pill */}
@@ -237,16 +335,16 @@ export function TimelineScrubber({
           </div>
         )}
 
-        {/* Playback speed selector */}
+        {/* Animation speed selector (frontend controller only) */}
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Speed (yrs/sec)
+            Anim Speed
           </span>
           <div
             className="inline-flex rounded border p-0.5"
             style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-ground)' }}
             role="group"
-            aria-label="Playback speed"
+            aria-label="Animation speed"
           >
             {SPEEDS.map((s) => {
               const active = speed === s;

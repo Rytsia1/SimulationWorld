@@ -1,0 +1,318 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { SimulationDataset } from '../data/types';
+import { LiveWorldStateManager } from '../live/worldStateManager';
+import {
+  checkpointSimulation,
+  createSimulation,
+  DEFAULT_API_BASE_URL,
+  deleteSimulation,
+  pauseSimulation,
+  resumeSimulation,
+  SimWorldWebSocketClient,
+  stepSimulation,
+  type LiveRuntimeStatus,
+  type ServerWsMessage,
+  type WsConnectionState,
+} from '../live/wsClient';
+
+export interface StartLiveSessionOptions {
+  seed?: number;
+  years?: number;
+  targetTicksPerSec?: number;
+  autoStart?: boolean;
+}
+
+export interface LiveSimulationHook {
+  apiBaseUrl: string;
+  setApiBaseUrl: (url: string) => void;
+  sessionId: string | null;
+  connectionState: WsConnectionState;
+  connectionDetail: string | null;
+  runtimeStatus: LiveRuntimeStatus | null;
+  simulationYear: number;
+  lastSeq: number;
+  needsResync: boolean;
+  liveDataset: SimulationDataset | null;
+  busy: boolean;
+  errorMessage: string | null;
+  lastCheckpointMessage: string | null;
+  setDisplayYearHint: (year: number) => void;
+  startNewSession: (opts?: StartLiveSessionOptions) => Promise<boolean>;
+  attachSession: (sessionId: string) => void;
+  pauseBackend: () => Promise<void>;
+  resumeBackend: () => Promise<void>;
+  stepBackend: () => Promise<void>;
+  checkpointBackend: () => Promise<void>;
+  disconnectOnly: () => void;
+  stopAndDeleteSession: () => Promise<void>;
+}
+
+/**
+ * Live simulation hook (6.2) managing REST session control, reconnect-capable WebSocket
+ * streaming, incremental ``LiveWorldStateManager`` updates, and live status telemetry.
+ */
+export function useLiveSimulation(): LiveSimulationHook {
+  const [apiBaseUrl, setApiBaseUrl] = useState<string>(DEFAULT_API_BASE_URL);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [connectionState, setConnectionState] = useState<WsConnectionState>('disconnected');
+  const [connectionDetail, setConnectionDetail] = useState<string | null>(null);
+  const [runtimeStatus, setRuntimeStatus] = useState<LiveRuntimeStatus | null>(null);
+  const [simulationYear, setSimulationYear] = useState<number>(0);
+  const [lastSeq, setLastSeq] = useState<number>(0);
+  const [needsResync, setNeedsResync] = useState<boolean>(false);
+  const [liveDataset, setLiveDataset] = useState<SimulationDataset | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [lastCheckpointMessage, setLastCheckpointMessage] = useState<string | null>(null);
+
+  const stateManagerRef = useRef<LiveWorldStateManager>(
+    new LiveWorldStateManager({ maxFrames: 600, maxEvents: 2500, importantEventMinImpact: 7 }),
+  );
+  const wsClientRef = useRef<SimWorldWebSocketClient | null>(null);
+  const displayYearRef = useRef<number>(1);
+  const apiBaseUrlRef = useRef<string>(apiBaseUrl);
+  apiBaseUrlRef.current = apiBaseUrl;
+
+  const setDisplayYearHint = useCallback((year: number) => {
+    displayYearRef.current = year;
+  }, []);
+
+  const closeCurrentSocket = useCallback(() => {
+    if (wsClientRef.current) {
+      wsClientRef.current.disconnect();
+      wsClientRef.current = null;
+    }
+  }, []);
+
+  const openSessionSocket = useCallback(
+    (targetSessionId: string, baseUrl: string) => {
+      closeCurrentSocket();
+      const client = new SimWorldWebSocketClient(baseUrl, targetSessionId, {
+        getLastSeq: () => stateManagerRef.current.getLastSeq(),
+        onStateChange: (state, detail) => {
+          setConnectionState(state);
+          setConnectionDetail(detail ?? null);
+        },
+        onMessage: (msg: ServerWsMessage) => {
+          const mgr = stateManagerRef.current;
+          if (msg.type === 'init') {
+            const view = mgr.applyInit(msg.session_id, msg.metadata, msg.status);
+            setRuntimeStatus(msg.status);
+            setSimulationYear(Math.max(mgr.getSimulationYear(), msg.status.simulation_year || 0));
+            setLiveDataset(view);
+            setErrorMessage(null);
+            return;
+          }
+
+          if (msg.type === 'status') {
+            setRuntimeStatus(msg.status);
+            setSimulationYear((prev) => Math.max(prev, msg.status.simulation_year || 0));
+            return;
+          }
+
+          if (msg.type === 'resync') {
+            setNeedsResync(true);
+            return;
+          }
+
+          if (msg.type === 'error') {
+            setErrorMessage(`${msg.code}: ${msg.message}`);
+            return;
+          }
+
+          if (msg.type === 'update') {
+            const ingestRes = mgr.applyUpdate(msg.update, displayYearRef.current);
+            setRuntimeStatus(msg.status);
+            setLastSeq(mgr.getLastSeq());
+            setSimulationYear(mgr.getSimulationYear());
+            setNeedsResync(mgr.requiresResync());
+
+            if (ingestRes.status === 'gap') {
+              // Trigger immediate reconnect so server sends missed updates or keyframe resync
+              client.reconnectNow();
+              return;
+            }
+            if (ingestRes.status === 'applied' || ingestRes.status === 'resynced') {
+              setLiveDataset(mgr.getDatasetView());
+            }
+          }
+        },
+      });
+      wsClientRef.current = client;
+      client.connect();
+    },
+    [closeCurrentSocket],
+  );
+
+  const startNewSession = useCallback(
+    async (opts?: StartLiveSessionOptions): Promise<boolean> => {
+      setBusy(true);
+      setErrorMessage(null);
+      setLastCheckpointMessage(null);
+      try {
+        const base = apiBaseUrlRef.current;
+        const summary = await createSimulation(base, {
+          seed: opts?.seed ?? 42,
+          years: opts?.years ?? 10_000,
+          target_ticks_per_sec: opts?.targetTicksPerSec ?? 20.0,
+          full_snapshot_interval: 10,
+          buffer_size: 512,
+          auto_start: opts?.autoStart ?? true,
+        });
+
+        stateManagerRef.current.reset();
+        if (summary.metadata) {
+          const initialView = stateManagerRef.current.applyInit(
+            summary.session_id,
+            summary.metadata,
+            summary.status,
+          );
+          setLiveDataset(initialView);
+        }
+        setSessionId(summary.session_id);
+        setRuntimeStatus(summary.status);
+        setSimulationYear(summary.status.simulation_year || 1);
+        setLastSeq(0);
+        setNeedsResync(false);
+        openSessionSocket(summary.session_id, base);
+        return true;
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : String(err));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [openSessionSocket],
+  );
+
+  const attachSession = useCallback(
+    (targetSessionId: string) => {
+      const trimmed = targetSessionId.trim();
+      if (!trimmed) return;
+      setErrorMessage(null);
+      setLastCheckpointMessage(null);
+      stateManagerRef.current.reset();
+      setSessionId(trimmed);
+      setLastSeq(0);
+      setSimulationYear(0);
+      setNeedsResync(false);
+      openSessionSocket(trimmed, apiBaseUrlRef.current);
+    },
+    [openSessionSocket],
+  );
+
+  const pauseBackend = useCallback(async () => {
+    if (!sessionId) return;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const res = await pauseSimulation(apiBaseUrlRef.current, sessionId);
+      setRuntimeStatus(res.status);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [sessionId]);
+
+  const resumeBackend = useCallback(async () => {
+    if (!sessionId) return;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const res = await resumeSimulation(apiBaseUrlRef.current, sessionId);
+      setRuntimeStatus(res.status);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [sessionId]);
+
+  const stepBackend = useCallback(async () => {
+    if (!sessionId) return;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const res = await stepSimulation(apiBaseUrlRef.current, sessionId);
+      setRuntimeStatus(res.status);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [sessionId]);
+
+  const checkpointBackend = useCallback(async () => {
+    if (!sessionId) return;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const res = await checkpointSimulation(apiBaseUrlRef.current, sessionId);
+      setRuntimeStatus(res.status);
+      const yr = res.checkpoint.year ?? res.status.simulation_year;
+      setLastCheckpointMessage(`Saved checkpoint at Year ${String(yr)}`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [sessionId]);
+
+  const disconnectOnly = useCallback(() => {
+    closeCurrentSocket();
+    setConnectionState('disconnected');
+    setConnectionDetail('Disconnected (session still running on backend)');
+  }, [closeCurrentSocket]);
+
+  const stopAndDeleteSession = useCallback(async () => {
+    closeCurrentSocket();
+    const sid = sessionId;
+    setSessionId(null);
+    setRuntimeStatus(null);
+    setLiveDataset(null);
+    setSimulationYear(0);
+    setLastSeq(0);
+    setNeedsResync(false);
+    setLastCheckpointMessage(null);
+    stateManagerRef.current.reset();
+    if (!sid) return;
+    try {
+      await deleteSimulation(apiBaseUrlRef.current, sid);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    }
+  }, [closeCurrentSocket, sessionId]);
+
+  useEffect(() => {
+    return () => {
+      closeCurrentSocket();
+    };
+  }, [closeCurrentSocket]);
+
+  return {
+    apiBaseUrl,
+    setApiBaseUrl,
+    sessionId,
+    connectionState,
+    connectionDetail,
+    runtimeStatus,
+    simulationYear,
+    lastSeq,
+    needsResync,
+    liveDataset,
+    busy,
+    errorMessage,
+    lastCheckpointMessage,
+    setDisplayYearHint,
+    startNewSession,
+    attachSession,
+    pauseBackend,
+    resumeBackend,
+    stepBackend,
+    checkpointBackend,
+    disconnectOnly,
+    stopAndDeleteSession,
+  };
+}

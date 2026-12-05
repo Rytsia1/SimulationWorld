@@ -132,6 +132,17 @@ Every yearly tick emitted by `SimulationRunner` is wrapped into a sequenced `Wor
 - **Periodic & Lifecycle Checkpoints**: `SimulationRunner` automatically saves checkpoints every `checkpoint_interval` years (default `50`) plus on `pause()`, `stop()`, and `COMPLETED`, retaining the newest `max_checkpoints` (default `10`) rows per session.
 - **Restore & Resume**: `SessionStore.restore_engine()` and REST endpoints (`POST /simulations/{id}/checkpoint`, `GET /simulations/{id}/checkpoints`, `POST /simulations/{id}/restore`) restore an engine directly to the checkpoint year without replaying history, continuing with bit-exact determinism.
 
+---
+
+## Separated Animation Controls & Throughput Awareness (`animationState.ts`, `TimelineScrubber.tsx`, `LiveControlBar.tsx`)
+
+- **Strict Control Separation**:
+  - **Simulation Controls** (`LiveControlBar`): `Pause Simulation`, `Resume Simulation`, and `Step Year` govern the backend worker process only.
+  - **Animation Controls** (`TimelineScrubber`): `Pause Animation`, `Resume Animation`, `Anim Speed` (`1× | 2× | 4× | 8× | 16× | 20×`), and `Follow Live` govern `useAnimationController` (`displayYear`) only.
+- **5-State Buffer Status**: `Playing`, `Paused`, `Catching up`, `Waiting for new data`, and `Disconnected`.
+- **Independent Throughput Measurement**: Backend `actual_ticks_per_sec` and frontend `effectiveDisplayRate` (`displayYear/sec`) are measured separately; when `selectedAnimationSpeed > engineActualTps`, the UI flags `Throughput-Limited` and clamps cleanly at the live edge without extrapolating future years.
+
+
 
 
 

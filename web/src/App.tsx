@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChroniclePanel } from './components/ChroniclePanel';
 import {
   CinemaIcon,
@@ -10,13 +10,10 @@ import {
   UploadAtlasIcon,
 } from './components/Icons';
 import { ImportModal } from './components/ImportModal';
+import { LiveControlBar } from './components/LiveControlBar';
 import { PopulationChart } from './components/PopulationChart';
 import { SettlementInspector } from './components/SettlementInspector';
-import {
-  PLAYBACK_SPEEDS,
-  TimelineScrubber,
-  type PlaybackSpeed,
-} from './components/TimelineScrubber';
+import { TimelineScrubber } from './components/TimelineScrubber';
 import { WorldMapCanvas } from './components/WorldMapCanvas';
 import { parseJsonOrJsonl } from './data/jsonLoader';
 import { generateMockDataset } from './data/mockGenerator';
@@ -30,15 +27,69 @@ import {
   type SimulationDataset,
   type ThemeMode,
 } from './data/types';
+import { useAnimationController } from './hooks/useAnimationController';
+import { useLiveSimulation } from './hooks/useLiveSimulation';
+import {
+  BUFFER_STATUS_META,
+  computeThroughputComparison,
+} from './live/animationState';
 
 export function App() {
-  const [dataset, setDataset] = useState<SimulationDataset>(() => generateMockDataset(1042, 1000));
-  const [currentYear, setCurrentYear] = useState<number>(180);
-  const [playing, setPlaying] = useState<boolean>(false);
-  const [speed, setSpeed] = useState<PlaybackSpeed>(4);
+  const [staticDataset, setStaticDataset] = useState<SimulationDataset>(() =>
+    generateMockDataset(1042, 1000),
+  );
+  const [livePanelOpen, setLivePanelOpen] = useState<boolean>(false);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [cinemaMode, setCinemaMode] = useState<boolean>(false);
   const [mobileChronicleOpen, setMobileChronicleOpen] = useState<boolean>(false);
+
+  // Live backend simulation hook (WebSocket + incremental WorldUpdateBuffer)
+  const live = useLiveSimulation();
+  const isLiveActive = live.sessionId !== null && live.liveDataset !== null;
+  const dataset = isLiveActive && live.liveDataset ? live.liveDataset : staticDataset;
+  const maxYear = isLiveActive
+    ? Math.max(1, live.simulationYear)
+    : Math.max(1, staticDataset.metadata.years);
+
+  // Decoupled frontend animation controller (displayYear <= simulationYear)
+  const anim = useAnimationController({
+    maxYear,
+    isLiveMode: isLiveActive,
+    connectionState: live.connectionState,
+    initialYear: 180,
+    initialSpeed: 4,
+  });
+  const currentYear = anim.displayYear;
+  const playing = anim.playing;
+  const speed = anim.speed;
+
+  // Independent comparison of backend engine throughput vs. frontend animation speed (7.6)
+  const throughput = useMemo(
+    () =>
+      computeThroughputComparison({
+        isLiveMode: isLiveActive,
+        playing,
+        selectedAnimationSpeed: speed,
+        effectiveDisplayRate: anim.effectiveDisplayRate,
+        engineActualTps: live.runtimeStatus?.actual_ticks_per_sec ?? 0,
+        engineTargetTps: live.runtimeStatus?.target_ticks_per_sec ?? 20,
+        engineState: live.runtimeStatus?.state,
+      }),
+    [
+      isLiveActive,
+      playing,
+      speed,
+      anim.effectiveDisplayRate,
+      live.runtimeStatus?.actual_ticks_per_sec,
+      live.runtimeStatus?.target_ticks_per_sec,
+      live.runtimeStatus?.state,
+    ],
+  );
+
+  // Keep live buffer retention anchor aligned with current displayYear
+  useEffect(() => {
+    live.setDisplayYearHint(currentYear);
+  }, [live, currentYear]);
 
   // Story & inspection filters
   const [activeCategories, setActiveCategories] = useState<Set<EventCategory>>(
@@ -54,42 +105,10 @@ export function App() {
   const [importError, setImportError] = useState<string | null>(null);
   const [windowDragOver, setWindowDragOver] = useState<boolean>(false);
 
-  const maxYear = Math.max(1, dataset.metadata.years);
-
   // Sync theme attribute on document root
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
-
-  // Smooth requestAnimationFrame animation loop (1x / 2x / 4x / 8x / 16x / 20x).
-  // Frontend controls displayYear (currentYear) and strictly clamps at simulationYear (maxYear)
-  // without fabricating future years.
-  const speedRef = useRef(speed);
-  speedRef.current = speed;
-  const maxYearRef = useRef(maxYear);
-  maxYearRef.current = maxYear;
-
-  useEffect(() => {
-    if (!playing) return;
-    let rafId = 0;
-    let lastTs = performance.now();
-
-    const step = (now: number) => {
-      const dt = Math.min(0.1, (now - lastTs) / 1000);
-      lastTs = now;
-      setCurrentYear((prev) => {
-        const next = prev + dt * speedRef.current;
-        if (next >= maxYearRef.current) {
-          setPlaying(false);
-          return maxYearRef.current;
-        }
-        return next;
-      });
-      rafId = requestAnimationFrame(step);
-    };
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [playing]);
 
   const currentFrame = useMemo(
     () => getInterpolatedSnapshot(dataset.snapshots, currentYear),
@@ -123,23 +142,23 @@ export function App() {
     const pool = filteredMajorEvents.length > 0 ? filteredMajorEvents : dataset.majorEvents;
     const next = pool.find((ev) => ev.year > Math.floor(currentYear));
     if (next) {
-      setPlaying(false);
-      setCurrentYear(next.year);
+      anim.pause();
+      anim.seekTo(next.year);
       if (next.settlementId !== null) setSelectedSettlementId(next.settlementId);
     }
-  }, [filteredMajorEvents, dataset.majorEvents, currentYear]);
+  }, [filteredMajorEvents, dataset.majorEvents, currentYear, anim]);
 
   const jumpPrevMajor = useCallback(() => {
     const pool = filteredMajorEvents.length > 0 ? filteredMajorEvents : dataset.majorEvents;
     for (let i = pool.length - 1; i >= 0; i--) {
       if (pool[i].year < Math.ceil(currentYear)) {
-        setPlaying(false);
-        setCurrentYear(pool[i].year);
+        anim.pause();
+        anim.seekTo(pool[i].year);
         if (pool[i].settlementId !== null) setSelectedSettlementId(pool[i].settlementId);
         return;
       }
     }
-  }, [filteredMajorEvents, dataset.majorEvents, currentYear]);
+  }, [filteredMajorEvents, dataset.majorEvents, currentYear, anim]);
 
   // Keyboard shortcuts: Space (play/pause), [ / ] (prev/next major), C (cinema), Escape (close overlays)
   useEffect(() => {
@@ -149,10 +168,7 @@ export function App() {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        setPlaying((p) => {
-          if (!p && currentYear >= maxYear) setCurrentYear(0);
-          return !p;
-        });
+        anim.togglePlay();
       } else if (e.key === ']') {
         e.preventDefault();
         jumpNextMajor();
@@ -170,7 +186,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentYear, maxYear, jumpNextMajor, jumpPrevMajor, importOpen, mobileChronicleOpen, selectedSettlementId, cinemaMode]);
+  }, [anim, jumpNextMajor, jumpPrevMajor, importOpen, mobileChronicleOpen, selectedSettlementId, cinemaMode]);
 
   const handleImportFile = async (file: File) => {
     setLoadingFile(file.name);
@@ -185,9 +201,11 @@ export function App() {
         const text = await file.text();
         loaded = parseJsonOrJsonl(text, file.name);
       }
-      setDataset(loaded);
-      setCurrentYear(Math.min(180, loaded.metadata.years));
-      setPlaying(false);
+      if (live.sessionId) {
+        live.disconnectOnly();
+      }
+      setStaticDataset(loaded);
+      anim.resetToYear(Math.min(180, loaded.metadata.years), false);
       setSelectedHouse(null);
       setSelectedSettlementId(null);
       setImportOpen(false);
@@ -195,6 +213,15 @@ export function App() {
       setImportError(err instanceof Error ? err.message : 'Unable to parse the selected file.');
     } finally {
       setLoadingFile(null);
+    }
+  };
+
+  const handleStartNewLiveWorld = async (seed: number, targetTicksPerSec: number) => {
+    setSelectedHouse(null);
+    setSelectedSettlementId(null);
+    const ok = await live.startNewSession({ seed, targetTicksPerSec, autoStart: true });
+    if (ok) {
+      anim.resetToYear(1, true);
     }
   };
 
@@ -211,8 +238,8 @@ export function App() {
   };
 
   const handleSelectEvent = (ev: HistoryEvent) => {
-    setPlaying(false);
-    setCurrentYear(ev.year);
+    anim.pause();
+    anim.seekTo(ev.year);
     if (ev.settlementId !== null) {
       setSelectedSettlementId(ev.settlementId);
     }
@@ -266,6 +293,27 @@ export function App() {
           </div>
 
           <nav className="flex flex-wrap items-center gap-2" aria-label="Atlas workspace actions">
+            <button
+              type="button"
+              onClick={() => setLivePanelOpen((o) => !o)}
+              className="inline-flex h-9 items-center gap-1.5 rounded border px-3 text-xs font-semibold hover:bg-black/15"
+              style={{
+                borderColor:
+                  live.connectionState === 'connected' ? '#22c55e' : 'var(--accent-teal)',
+                color:
+                  live.connectionState === 'connected' ? '#22c55e' : 'var(--accent-teal)',
+              }}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor:
+                    live.connectionState === 'connected' ? '#22c55e' : 'var(--accent-teal)',
+                }}
+              />
+              <span>{isLiveActive ? 'Live Connected' : 'Live Server'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setImportOpen(true)}
@@ -322,6 +370,20 @@ export function App() {
         </header>
       )}
 
+      {/* Live Backend Control Bar (Simulation Engine Controls & Throughput Meter) */}
+      {!cinemaMode && livePanelOpen && (
+        <LiveControlBar
+          live={live}
+          displayYear={currentYear}
+          bufferStatus={anim.bufferStatus}
+          throughput={throughput}
+          lagYears={anim.lagYears}
+          onStartNewWorld={handleStartNewLiveWorld}
+          onFollowLive={anim.jumpToLive}
+          onClosePanel={() => setLivePanelOpen(false)}
+        />
+      )}
+
       {/* Main Content Split: Animated Map + Telemetry on Left, Chronicle Feed on Right */}
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -351,9 +413,11 @@ export function App() {
                 YEAR {Math.round(currentYear).toLocaleString()}
               </div>
               <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
-                {currentFrame.dragonbondHouses > 0
-                  ? `Dragonbound Era (${currentFrame.dragonbondHouses} active house)`
-                  : 'Unbonded Age'}
+                {isLiveActive
+                  ? `${BUFFER_STATUS_META[anim.bufferStatus].label.toUpperCase()} · Sim Y${live.simulationYear.toLocaleString()}`
+                  : currentFrame.dragonbondHouses > 0
+                    ? `Dragonbound Era (${currentFrame.dragonbondHouses} active house)`
+                    : 'Unbonded Age'}
                 {selectedHouse ? ` · Tracking House ${selectedHouse}` : ''}
               </div>
             </div>
@@ -390,10 +454,7 @@ export function App() {
                 >
                   <button
                     type="button"
-                    onClick={() => {
-                      if (!playing && currentYear >= maxYear) setCurrentYear(0);
-                      setPlaying((p) => !p);
-                    }}
+                    onClick={anim.togglePlay}
                     className="inline-flex h-8 items-center gap-1 rounded px-2.5 font-semibold"
                     style={{
                       backgroundColor: 'var(--accent-gold)',
@@ -405,12 +466,7 @@ export function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setSpeed((s) => {
-                        const idx = PLAYBACK_SPEEDS.indexOf(s);
-                        return PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length];
-                      })
-                    }
+                    onClick={anim.cycleSpeed}
                     className="h-8 rounded border px-2 font-semibold tabular-nums"
                     style={{ borderColor: 'var(--border-subtle)' }}
                   >
@@ -443,8 +499,8 @@ export function App() {
                 selectedHouse={selectedHouse}
                 onTrackHouse={setSelectedHouse}
                 onJumpYear={(yr) => {
-                  setPlaying(false);
-                  setCurrentYear(yr);
+                  anim.pause();
+                  anim.seekTo(yr);
                 }}
                 onClose={() => setSelectedSettlementId(null)}
               />
@@ -523,8 +579,8 @@ export function App() {
                     maxYear={maxYear}
                     theme={theme}
                     onSeekYear={(yr) => {
-                      setPlaying(false);
-                      setCurrentYear(yr);
+                      anim.pause();
+                      anim.seekTo(yr);
                     }}
                   />
                 </div>
@@ -539,19 +595,20 @@ export function App() {
                 majorEvents={dataset.majorEvents}
                 ages={dataset.ages}
                 selectedHouse={selectedHouse}
+                isLiveMode={isLiveActive}
+                isAtLiveEdge={anim.isAtLiveEdge}
+                followLive={anim.followLive}
+                bufferStatus={anim.bufferStatus}
+                lagYears={anim.lagYears}
                 onChangeYear={(yr) => {
-                  setPlaying(false);
-                  setCurrentYear(yr);
+                  anim.pause();
+                  anim.seekTo(yr);
                 }}
-                onTogglePlay={() => {
-                  if (!playing && currentYear >= maxYear) {
-                    setCurrentYear(0);
-                  }
-                  setPlaying((p) => !p);
-                }}
-                onChangeSpeed={setSpeed}
+                onTogglePlay={anim.togglePlay}
+                onChangeSpeed={anim.setSpeed}
                 onJumpPrevMajor={jumpPrevMajor}
                 onJumpNextMajor={jumpNextMajor}
+                onFollowLive={anim.jumpToLive}
               />
             </section>
           )}
@@ -643,10 +700,12 @@ export function App() {
         errorMessage={importError}
         onImportFile={(file) => void handleImportFile(file)}
         onGenerateMock={(seed) => {
+          if (live.sessionId) {
+            live.disconnectOnly();
+          }
           const mock = generateMockDataset(seed, 1000);
-          setDataset(mock);
-          setCurrentYear(180);
-          setPlaying(false);
+          setStaticDataset(mock);
+          anim.resetToYear(180, false);
           setSelectedHouse(null);
           setSelectedSettlementId(null);
         }}
