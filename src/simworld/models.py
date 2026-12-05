@@ -58,6 +58,15 @@ class Region:
     discovered: bool = False
     settled_by: int | None = None
     buried_techs: set[str] = field(default_factory=set)
+    landform: str = "PLAIN"
+    sub_biome: str = "Rolling Grasslands"
+    elevation: float = 0.35
+    temperature: float = 15.0
+    rainfall: float = 0.5
+    humidity: float = 0.5
+    has_river: bool = False
+    resources: dict[str, float] = field(default_factory=dict)
+    canon_feature_id: str | None = None
 
 
 @dataclass(slots=True)

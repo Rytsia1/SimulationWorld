@@ -58,15 +58,32 @@ class GenerationContext:
         )
 
     def get_geography_at(self, x: float, y: float) -> dict[str, Any]:
-        """Inspect tile biome, resources, danger status, ley flux, and eco-zone at (x, y)."""
+        """Inspect tile biome, landform, elevation, hydrology, climate, resources, ley flux & eco-zone at (x, y)."""
         info: dict[str, Any] = {
             "x": float(x),
             "y": float(y),
             "biome": None,
+            "landform": None,
+            "sub_biome": None,
+            "elevation": 0.0,
+            "slope": 0.0,
             "fertility": 0.0,
             "mineral_richness": 0.0,
             "carrying_capacity": 0,
             "is_danger_zone": False,
+            "temperature": 15.0,
+            "rainfall": 0.5,
+            "humidity": 0.5,
+            "seasonal_variation": 0.35,
+            "wind": (1.0, 0.0),
+            "river_id": None,
+            "watershed_id": None,
+            "is_lake": False,
+            "is_delta": False,
+            "aquifer_id": None,
+            "has_underground_water": False,
+            "resources": {},
+            "canon_feature_id": None,
             "ley_flux": 0.0,
             "eco_zone_id": None,
         }
@@ -75,10 +92,27 @@ class GenerationContext:
         if wm is not None and hasattr(wm, "tile_at"):
             tile = wm.tile_at(x, y)
             info["biome"] = tile.biome.value
+            info["landform"] = tile.landform.value if hasattr(tile.landform, "value") else str(tile.landform)
+            info["sub_biome"] = tile.sub_biome
+            info["elevation"] = tile.elevation
+            info["slope"] = tile.slope
             info["fertility"] = tile.base_food_yield
             info["mineral_richness"] = tile.mineral_richness
             info["carrying_capacity"] = tile.carrying_capacity
             info["is_danger_zone"] = tile.is_danger_zone
+            info["temperature"] = tile.temperature
+            info["rainfall"] = tile.rainfall
+            info["humidity"] = tile.humidity
+            info["seasonal_variation"] = tile.seasonal_variation
+            info["wind"] = (tile.wind_dx, tile.wind_dy)
+            info["river_id"] = tile.river_id
+            info["watershed_id"] = tile.watershed_id
+            info["is_lake"] = tile.is_lake
+            info["is_delta"] = tile.is_delta
+            info["aquifer_id"] = tile.aquifer_id
+            info["has_underground_water"] = tile.has_underground_water
+            info["resources"] = dict(tile.resources)
+            info["canon_feature_id"] = tile.canon_feature_id
 
         if self.world.ley_lines:
             from simworld.magic import compute_ley_flux

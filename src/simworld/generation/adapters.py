@@ -25,13 +25,16 @@ from simworld.worldgen import build_default_global_threats, populate_initial_enc
 
 
 class GeographyMapGenerator(BaseGenerator):
-    """Generates the deterministic 60x60 continental biome grid."""
+    """Generates the deterministic 60x60 continental geography (elevation, hydrology, climate, biomes, 9 resources & canon pins)."""
 
     name = "geography"
     domain = "geography"
-    version = "1.0.0"
+    version = "2.0.0"
     dependencies = ()
-    description = "Generates the 60x60 biome grid via multi-octave Value Noise and Cellular Automata."
+    description = (
+        "Generates 60x60 elevation/landforms, D8 hydrology, orographic climate, ecological biomes, "
+        "9 natural resources, and locked canon geography pins."
+    )
 
     def generate(
         self,
@@ -41,10 +44,13 @@ class GeographyMapGenerator(BaseGenerator):
         derived_seed: int,
         **params: Any,
     ) -> GenerationResult:
+        from simworld.canon import extract_geography_pins
+
         width = int(params.get("width", context.parameters.get("map_width", 60)))
         height = int(params.get("height", context.parameters.get("map_height", 60)))
         map_seed = derived_seed & 0xFFFFFFFF
-        world_map = generate_world_map(seed=map_seed, width=width, height=height)
+        canon_pins = extract_geography_pins(context.canon_registry)
+        world_map = generate_world_map(seed=map_seed, width=width, height=height, canon_pins=canon_pins)
 
         world = context.world
         world.world_map = world_map
@@ -54,23 +60,84 @@ class GeographyMapGenerator(BaseGenerator):
         if not world.global_threats:
             world.global_threats = build_default_global_threats()
 
-        rec = self.record_provenance(
-            context,
-            entity_type="world_map",
-            entity_id="primary",
-            derived_seed=derived_seed,
-            canon_refs=("continent:shattered_continent",),
-            parent_entities=(),
-            metadata={"width": width, "height": height, "map_seed": map_seed},
-        )
+        pin_refs = tuple(["continent:shattered_continent"] + [p.id for p in world_map.canon_pins])
+        records: list[ProvenanceRecord] = [
+            self.record_provenance(
+                context,
+                entity_type="world_map",
+                entity_id="primary",
+                derived_seed=derived_seed,
+                canon_refs=pin_refs,
+                parent_entities=(),
+                metadata={
+                    "width": width,
+                    "height": height,
+                    "map_seed": map_seed,
+                    "rivers": len(world_map.rivers),
+                    "lakes": len(world_map.lakes),
+                    "watersheds": len(world_map.watersheds),
+                    "deltas": len(world_map.deltas),
+                    "underground_waters": len(world_map.underground_waters),
+                },
+            )
+        ]
+        for river in world_map.rivers:
+            records.append(
+                self.record_provenance(
+                    context,
+                    entity_type="river",
+                    entity_id=river.id,
+                    derived_seed=derived_seed,
+                    canon_refs=("continent:shattered_continent",),
+                    parent_entities=("world_map:primary",),
+                    metadata={"name": river.name, "length": river.length, "has_delta": river.has_delta},
+                )
+            )
+        for lake in world_map.lakes:
+            records.append(
+                self.record_provenance(
+                    context,
+                    entity_type="lake",
+                    entity_id=lake.id,
+                    derived_seed=derived_seed,
+                    canon_refs=("continent:shattered_continent",),
+                    parent_entities=("world_map:primary",),
+                    metadata={"name": lake.name, "tiles": len(lake.tiles)},
+                )
+            )
+        for delta in world_map.deltas:
+            records.append(
+                self.record_provenance(
+                    context,
+                    entity_type="river_delta",
+                    entity_id=delta.id,
+                    derived_seed=derived_seed,
+                    canon_refs=("continent:shattered_continent",),
+                    parent_entities=("world_map:primary", f"river:{delta.river_id}"),
+                    metadata={"name": delta.name, "tiles": len(delta.tiles)},
+                )
+            )
+        for aq in world_map.underground_waters:
+            records.append(
+                self.record_provenance(
+                    context,
+                    entity_type="underground_water",
+                    entity_id=aq.id,
+                    derived_seed=derived_seed,
+                    canon_refs=("continent:shattered_continent",),
+                    parent_entities=("world_map:primary",),
+                    metadata={"name": aq.name, "tiles": len(aq.tiles), "springs": len(aq.spring_tiles)},
+                )
+            )
+
         return GenerationResult(
             generator_name=self.name,
             domain=self.domain,
             generator_version=self.version,
             derived_seed=derived_seed,
             outputs=world_map,
-            provenance_records=[rec],
-            canon_refs=("continent:shattered_continent",),
+            provenance_records=records,
+            canon_refs=pin_refs,
         )
 
 

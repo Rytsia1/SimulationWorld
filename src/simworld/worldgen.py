@@ -181,6 +181,15 @@ def create_region_for_tile(
         discovered=True,
         settled_by=None,
         buried_techs=set(tile.buried_techs),
+        landform=tile.landform.value if hasattr(tile.landform, "value") else str(tile.landform),
+        sub_biome=tile.sub_biome,
+        elevation=tile.elevation,
+        temperature=tile.temperature,
+        rainfall=tile.rainfall,
+        humidity=tile.humidity,
+        has_river=(tile.river_id is not None),
+        resources=dict(tile.resources),
+        canon_feature_id=tile.canon_feature_id,
     )
     world.regions[region.id] = region
     return region
@@ -332,8 +341,17 @@ def populate_initial_enclaves(world: World, rng: random.Random) -> None:
         assert tile is not None
         return tile
 
-    # (a) 100 Outsider Humans cast into a western COASTAL tile
-    human_tile = pick_start_tile("human", anchor_x=8.0, anchor_y=30.0, prefer_safe=True)
+    # (a) 100 Outsider Humans cast into a western COASTAL tile (anchored to canon geo:riftfall_shore if pinned)
+    rift_pin = next(
+        (p for p in getattr(world_map, "canon_pins", ()) if getattr(p, "id", None) == "geo:riftfall_shore"),
+        None,
+    )
+    if rift_pin is not None:
+        human_tile = world_map.tile_at(rift_pin.x, rift_pin.y)
+        if not human_tile.habitable:
+            human_tile = pick_start_tile("human", anchor_x=float(rift_pin.x), anchor_y=float(rift_pin.y), prefer_safe=True)
+    else:
+        human_tile = pick_start_tile("human", anchor_x=8.0, anchor_y=30.0, prefer_safe=True)
     seed_enclave(human_tile, "human", pop=100, start_archive=False, forced_name="Riftfall Haven")
 
     # (b) Native Elf Enclaves: High Elf, Wood Elf, Dark Elf

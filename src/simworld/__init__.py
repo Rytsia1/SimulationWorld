@@ -12,6 +12,7 @@ from simworld.canon import (
     EnforcementMode,
     HistoricalAnchor,
     ValidationResult,
+    extract_geography_pins,
     load_canon_with_overlay,
     load_default_canon,
 )
@@ -58,7 +59,20 @@ from simworld.updates import (
 )
 from simworld.knowledge import TECH_CATALOG
 from simworld.races import RACE_CATALOG, RaceSpec, get_race_spec
-from simworld.world_map import BIOME_PROFILES, MapTile, WorldMap, generate_world_map
+from simworld.world_map import (
+    BIOME_PROFILES,
+    CanonGeographyPin,
+    Lake,
+    Landform,
+    MapTile,
+    RESOURCE_TYPES,
+    River,
+    RiverDelta,
+    UndergroundWaterSystem,
+    Watershed,
+    WorldMap,
+    generate_world_map,
+)
 from simworld.models import (
     Biome,
     Character,
@@ -83,6 +97,7 @@ __all__ = [
     "CanonConstraints",
     "CanonEntity",
     "CanonEntityType",
+    "CanonGeographyPin",
     "CanonRegistry",
     "CanonValidator",
     "CanonViolation",
@@ -103,10 +118,15 @@ __all__ = [
     "GeneratorRegistry",
     "GlobalThreat",
     "HistoricalAnchor",
+    "Lake",
+    "Landform",
     "NumericRangeRule",
     "ProvenanceRecord",
     "ProvenanceStore",
+    "RESOURCE_TYPES",
     "Region",
+    "River",
+    "RiverDelta",
     "RunnerConfig",
     "RunnerState",
     "RuntimeStatus",
@@ -122,9 +142,11 @@ __all__ = [
     "TECH_CATALOG",
     "TemplateRegistry",
     "TickResult",
+    "UndergroundWaterSystem",
     "UpdateBuffer",
     "ValidationResult",
     "War",
+    "Watershed",
     "WeightModifier",
     "WeightedOption",
     "WeightedSlot",
@@ -137,6 +159,7 @@ __all__ = [
     "build_default_generator_registry",
     "build_default_template_registry",
     "deserialize_engine_state",
+    "extract_geography_pins",
     "load_canon_with_overlay",
     "load_default_canon",
     "measure_max_tick_throughput",

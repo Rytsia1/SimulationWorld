@@ -1,13 +1,40 @@
-"""Deterministic procedural 2D Biome & Habitat Grid (60x60) using Value Noise + Cellular Automata."""
+"""Deterministic 2D Geography Engine (60x60): Elevation, Landforms, D8 Hydrology, Climate, Ecological Biomes, 9 Resources & Canon Pins."""
 
 from __future__ import annotations
 
 import math
 import random
 from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any
 
 from simworld.models import Biome
 from simworld.races import get_race_spec
+
+
+class Landform(str, Enum):
+    """Primary geomorphological terrain categories (Step 3.1)."""
+
+    OCEAN = "OCEAN"
+    MOUNTAIN = "MOUNTAIN"
+    HILL = "HILL"
+    PLAIN = "PLAIN"
+    VALLEY = "VALLEY"
+    PLATEAU = "PLATEAU"
+    BASIN = "BASIN"
+
+
+RESOURCE_TYPES: tuple[str, ...] = (
+    "iron",
+    "copper",
+    "gold",
+    "silver",
+    "coal",
+    "precious_stones",
+    "magical_minerals",
+    "timber",
+    "fertile_soil",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +66,105 @@ BIOME_LEGEND: dict[str, str] = {p.code: p.biome.value for p in BIOME_PROFILES.va
 
 
 @dataclass(slots=True)
+class CanonGeographyPin:
+    """Locked canonical geographic feature constraint respected by procedural map generation (Step 3.6)."""
+
+    id: str
+    name: str
+    x: int
+    y: int
+    radius: int = 2
+    biome: str | None = None
+    landform: str | None = None
+    min_elevation: float | None = None
+    max_elevation: float | None = None
+    lock_biome: bool = True
+    ensure_resources: dict[str, float] = field(default_factory=dict)
+
+    @classmethod
+    def from_any(cls, raw: CanonGeographyPin | dict[str, Any]) -> CanonGeographyPin:
+        if isinstance(raw, CanonGeographyPin):
+            return raw
+        return cls(
+            id=str(raw["id"]),
+            name=str(raw.get("name", raw["id"])),
+            x=int(raw["x"]),
+            y=int(raw["y"]),
+            radius=int(raw.get("radius", 2)),
+            biome=str(raw["biome"]) if raw.get("biome") else None,
+            landform=str(raw["landform"]) if raw.get("landform") else None,
+            min_elevation=float(raw["min_elevation"]) if raw.get("min_elevation") is not None else None,
+            max_elevation=float(raw["max_elevation"]) if raw.get("max_elevation") is not None else None,
+            lock_biome=bool(raw.get("lock_biome", True)),
+            ensure_resources={str(k): float(v) for k, v in dict(raw.get("ensure_resources", {})).items()},
+        )
+
+
+@dataclass(slots=True)
+class River:
+    """Elevation-following river system traced downhill from headwaters to ocean or basin lake (Step 3.2)."""
+
+    id: int
+    name: str
+    source: tuple[int, int]
+    mouth: tuple[int, int]
+    points: list[tuple[int, int]]
+    length: int
+    discharge: float
+    watershed_id: int
+    has_delta: bool = False
+
+
+@dataclass(slots=True)
+class Lake:
+    """Inland depression or basin lake with optional spillway outlet (Step 3.2)."""
+
+    id: int
+    name: str
+    center: tuple[int, int]
+    tiles: list[tuple[int, int]]
+    elevation: float
+    is_basin_lake: bool = True
+    outlet_river_id: int | None = None
+
+
+@dataclass(slots=True)
+class Watershed:
+    """Drainage basin grouping all land tiles flowing to a shared ocean mouth or endorheic basin."""
+
+    id: int
+    name: str
+    outlet: tuple[int, int]
+    tile_count: int
+    river_ids: list[int] = field(default_factory=list)
+    mean_elevation: float = 0.45
+
+
+@dataclass(slots=True)
+class RiverDelta:
+    """Fertile alluvial river mouth fan where a major river meets the sea."""
+
+    id: int
+    name: str
+    river_id: int
+    mouth: tuple[int, int]
+    tiles: list[tuple[int, int]]
+    fertility_bonus: float = 0.22
+
+
+@dataclass(slots=True)
+class UndergroundWaterSystem:
+    """Subterranean aquifer / karst water network linking underground caverns and surface springs."""
+
+    id: int
+    name: str
+    tiles: list[tuple[int, int]]
+    spring_tiles: list[tuple[int, int]]
+    depth_tier: int = 1
+    connected_caverns: int = 0
+
+
+@dataclass(slots=True)
 class MapTile:
     x: int
     y: int
@@ -50,10 +176,51 @@ class MapTile:
     carrying_capacity: int
     is_danger_zone: bool
     buried_techs: set[str] = field(default_factory=set)
+    # Phase 3: Elevation & Landform (Step 3.1)
+    elevation: float = 0.35
+    slope: float = 0.0
+    landform: Landform = Landform.PLAIN
+    sub_biome: str = "Rolling Grasslands"
+    # Phase 3: Hydrology (Step 3.2)
+    watershed_id: int | None = None
+    river_id: int | None = None
+    is_lake: bool = False
+    is_delta: bool = False
+    water_flow: float = 0.0
+    aquifer_id: int | None = None
+    has_underground_water: bool = False
+    # Phase 3: Climate (Step 3.3)
+    temperature: float = 15.0
+    rainfall: float = 0.5
+    humidity: float = 0.5
+    seasonal_variation: float = 0.35
+    wind_dx: float = 1.0
+    wind_dy: float = 0.0
+    # Phase 3: Natural Resources & Canon Geography (Steps 3.5 & 3.6)
+    resources: dict[str, float] = field(default_factory=dict)
+    canon_feature_id: str | None = None
 
     @property
     def habitable(self) -> bool:
         return self.biome != Biome.OCEAN
+
+
+_RIVER_PREFIXES: tuple[str, ...] = (
+    "Silver", "Amber", "Storm", "Sun", "Frost", "Elder", "Iron", "Whisper",
+    "Ashen", "Emerald", "Star", "Crown", "Rime", "Cinder", "Gilded", "Clear",
+)
+_RIVER_SUFFIXES: tuple[str, ...] = ("water", "run", "flow", "stream", "tide", "wash", "brook", "mere")
+_LAKE_NAMES: tuple[str, ...] = (
+    "Mirror Tarn", "Starfall Basin", "Whispering Mere", "Glasswater Lake",
+    "Frosthollow Loch", "Sunken Caldera Mere", "Emerald Basin", "Silverfen Lake",
+)
+_AQUIFER_NAMES: tuple[str, ...] = (
+    "The Deepwell Karst", "Underdark Sunless River", "The Mithril Spring-Vein", "Abyssal Aquifer",
+)
+
+
+def _clamp(val: float, lo: float = 0.0, hi: float = 1.0) -> float:
+    return max(lo, min(hi, val))
 
 
 def _hash2d(ix: int, iy: int, seed: int) -> float:
@@ -95,15 +262,51 @@ def _fbm(x: float, y: float, seed: int, octaves: int = 3) -> float:
     return val / norm
 
 
-class WorldMap:
-    """Lightweight deterministic 60x60 2D biome & habitat grid."""
+def _ridged_fbm(x: float, y: float, seed: int, octaves: int = 3) -> float:
+    """Ridged multifractal noise producing sharp tectonic mountain spines."""
+    val = 0.0
+    amp = 0.55
+    freq = 1.0
+    norm = 0.0
+    for oct_i in range(octaves):
+        n = _value_noise(x * freq, y * freq, seed + oct_i * 131)
+        ridge = 1.0 - abs(2.0 * n - 1.0)
+        val += (ridge * ridge) * amp
+        norm += amp
+        amp *= 0.5
+        freq *= 2.1
+    return val / norm
 
-    def __init__(self, width: int, height: int, seed: int, tiles: list[MapTile], danger_corridor_x: float) -> None:
+
+class WorldMap:
+    """Deterministic 60x60 2D geography, hydrology, climate, biome, and natural-resource grid."""
+
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        seed: int,
+        tiles: list[MapTile],
+        danger_corridor_x: float,
+        *,
+        rivers: list[River] | None = None,
+        lakes: list[Lake] | None = None,
+        watersheds: list[Watershed] | None = None,
+        deltas: list[RiverDelta] | None = None,
+        underground_waters: list[UndergroundWaterSystem] | None = None,
+        canon_pins: list[CanonGeographyPin] | None = None,
+    ) -> None:
         self.width = width
         self.height = height
         self.seed = seed
         self.tiles = tiles
         self.danger_corridor_x = danger_corridor_x
+        self.rivers: list[River] = list(rivers or [])
+        self.lakes: list[Lake] = list(lakes or [])
+        self.watersheds: list[Watershed] = list(watersheds or [])
+        self.deltas: list[RiverDelta] = list(deltas or [])
+        self.underground_waters: list[UndergroundWaterSystem] = list(underground_waters or [])
+        self.canon_pins: list[CanonGeographyPin] = list(canon_pins or [])
         self._habitable_by_biome: dict[Biome, list[MapTile]] = {b: [] for b in Biome if b != Biome.OCEAN}
         for t in tiles:
             if t.habitable:
@@ -119,6 +322,45 @@ class WorldMap:
         for t in self.tiles:
             counts[t.biome.value] += 1
         return counts
+
+    def landform_distribution(self) -> dict[str, int]:
+        counts: dict[str, int] = {lf.value: 0 for lf in Landform}
+        for t in self.tiles:
+            counts[t.landform.value] += 1
+        return counts
+
+    def sub_biome_distribution(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for t in self.tiles:
+            counts[t.sub_biome] = counts.get(t.sub_biome, 0) + 1
+        return dict(sorted(counts.items()))
+
+    def resource_summary(self) -> dict[str, dict[str, float | int]]:
+        """Aggregate deposit tile counts and average richness for each of the 9 natural resources."""
+        summary: dict[str, dict[str, float | int]] = {}
+        for rtype in RESOURCE_TYPES:
+            vals = [t.resources[rtype] for t in self.tiles if rtype in t.resources]
+            summary[rtype] = {
+                "tiles": len(vals),
+                "avgRichness": round(sum(vals) / len(vals), 3) if vals else 0.0,
+                "maxRichness": round(max(vals), 3) if vals else 0.0,
+            }
+        return summary
+
+    def climate_summary(self) -> dict[str, float]:
+        """Compute aggregate land climate statistics."""
+        land = [t for t in self.tiles if t.habitable]
+        if not land:
+            return {"avgTemperature": 0.0, "avgRainfall": 0.0, "avgHumidity": 0.0, "avgSeasonalVariation": 0.0}
+        n = float(len(land))
+        return {
+            "avgTemperature": round(sum(t.temperature for t in land) / n, 2),
+            "minTemperature": round(min(t.temperature for t in land), 2),
+            "maxTemperature": round(max(t.temperature for t in land), 2),
+            "avgRainfall": round(sum(t.rainfall for t in land) / n, 3),
+            "avgHumidity": round(sum(t.humidity for t in land) / n, 3),
+            "avgSeasonalVariation": round(sum(t.seasonal_variation for t in land) / n, 3),
+        }
 
     def compute_habitat_fitness(self, subrace_id: str, tile: MapTile) -> float:
         """
@@ -195,13 +437,12 @@ class WorldMap:
     ) -> MapTile | None:
         """
         Smart race-aware tile selector on the 60x60 grid:
-        prioritizes preferred_biomes & Habitat Fitness, supports long-range maritime COASTAL routes,
-        and enforces minimum spacing between settlements.
+        prioritizes preferred_biomes, Habitat Fitness, rivers/deltas/fertile soil, mineral deposits,
+        supports long-range maritime COASTAL routes, and enforces minimum spacing between settlements.
         """
         spec = get_race_spec(subrace_id)
         candidates: list[MapTile] = []
 
-        # Gather strided preferred biome tiles first, then fallback to other habitable biomes
         preferred_enums = [Biome(b) for b in spec.preferred_biomes if b in Biome._value2member_map_]
         for b in preferred_enums:
             blst = self._habitable_by_biome.get(b, ())
@@ -209,7 +450,6 @@ class WorldMap:
                 step = max(1, len(blst) // 110)
                 candidates.extend(blst[::step])
 
-        # Always include a sampled slice of other habitable biomes so races aren't permanently boxed in
         all_hab = [t for b, lst in self._habitable_by_biome.items() if b not in preferred_enums for t in lst]
         if all_hab:
             step = max(1, len(all_hab) // 100)
@@ -218,7 +458,6 @@ class WorldMap:
         if not candidates:
             return None
 
-        # Precompute habitat fitness once per biome (instead of per tile)
         fitness_by_biome: dict[Biome, float] = {}
         for b, blst in self._habitable_by_biome.items():
             if blst:
@@ -227,7 +466,6 @@ class WorldMap:
         pref_set = set(spec.preferred_biomes)
         min_dist_sq = min_dist * min_dist
 
-        # Filter by safety (for evacuation) and minimum spacing from existing living settlements
         scored: list[tuple[float, MapTile]] = []
         for t in candidates:
             if prefer_safe and (t.is_danger_zone or t.biome == Biome.VOLCANIC):
@@ -246,7 +484,6 @@ class WorldMap:
 
             fitness = fitness_by_biome.get(t.biome, 1.0)
             dist = math.hypot(tx - origin_x, ty - origin_y)
-            # Maritime routes allow COASTAL origins to reach distant COASTAL ports easily
             if maritime_range and t.biome == Biome.COASTAL:
                 dist_factor = 1.15 / (1.0 + dist / 45.0)
             else:
@@ -255,7 +492,18 @@ class WorldMap:
             pref_bonus = 0.70 if t.biome.value in pref_set else 0.0
             ruin_bonus = 0.55 if (prefer_ruins and t.buried_techs) else 0.0
             mineral_bonus = 0.14 * t.mineral_richness
-            score = fitness * 1.4 + pref_bonus + dist_factor * 0.9 + ruin_bonus + mineral_bonus + rng.uniform(0.0, 0.25)
+            water_bonus = 0.18 if (t.river_id is not None or t.is_delta or t.is_lake) else 0.0
+            fertile_bonus = 0.14 * t.resources.get("fertile_soil", 0.0)
+            score = (
+                fitness * 1.4
+                + pref_bonus
+                + dist_factor * 0.9
+                + ruin_bonus
+                + mineral_bonus
+                + water_bonus
+                + fertile_bonus
+                + rng.uniform(0.0, 0.25)
+            )
             scored.append((score, t))
 
         if not scored:
@@ -266,7 +514,7 @@ class WorldMap:
         return rng.choice(top_k)[1]
 
     def to_compact_dict(self) -> dict[str, object]:
-        """Compact Year-0 export (~3.7 KB for 60x60) for SQLite metadata & Web Visualizer."""
+        """Compact Year-0 export for SQLite metadata & Web Visualizer (100% backward compatible)."""
         rows: list[str] = []
         for y in range(self.height):
             start = y * self.width
@@ -277,6 +525,48 @@ class WorldMap:
             "dangerCorridorX": self.danger_corridor_x,
             "legend": BIOME_LEGEND,
             "rows": rows,
+            "rivers": [
+                {
+                    "id": r.id,
+                    "name": r.name,
+                    "source": list(r.source),
+                    "mouth": list(r.mouth),
+                    "length": r.length,
+                    "discharge": round(r.discharge, 2),
+                    "hasDelta": r.has_delta,
+                    "points": [list(pt) for pt in r.points],
+                }
+                for r in self.rivers
+            ],
+            "lakes": [
+                {
+                    "id": lk.id,
+                    "name": lk.name,
+                    "center": list(lk.center),
+                    "tileCount": len(lk.tiles),
+                    "elevation": round(lk.elevation, 3),
+                }
+                for lk in self.lakes
+            ],
+            "deltas": [
+                {
+                    "id": dt.id,
+                    "name": dt.name,
+                    "riverId": dt.river_id,
+                    "mouth": list(dt.mouth),
+                    "tileCount": len(dt.tiles),
+                }
+                for dt in self.deltas
+            ],
+            "watershedCount": len(self.watersheds),
+            "aquiferCount": len(self.underground_waters),
+            "climateSummary": self.climate_summary(),
+            "resourceSummary": self.resource_summary(),
+            "landformDistribution": self.landform_distribution(),
+            "canonFeatures": [
+                {"id": p.id, "name": p.name, "x": p.x, "y": p.y, "radius": p.radius, "biome": p.biome}
+                for p in self.canon_pins
+            ],
         }
 
     def render_ascii(
@@ -305,54 +595,796 @@ class WorldMap:
         return "\n".join(lines)
 
 
-def generate_world_map(seed: int, width: int = 60, height: int = 60) -> WorldMap:
-    """
-    Generate a deterministic 60x60 fantasy continent via Multi-Octave Value Noise,
-    latitude/tectonic climate rules, and 2-pass Cellular Automata biome smoothing.
-    """
-    danger_corridor_x = round(width * 0.57, 1)  # Eastern volcanic/dragon ridge corridor (~x >= 34)
-    raw_biomes: list[list[Biome]] = [[Biome.OCEAN for _ in range(width)] for _ in range(height)]
+# ---------------------------------------------------------------------------
+# Phase 3: 6-Stage Geography Generation Pipeline
+# ---------------------------------------------------------------------------
+
+_NEIGHBORS_8: tuple[tuple[int, int], ...] = (
+    (-1, -1), (0, -1), (1, -1),
+    (-1, 0),           (1, 0),
+    (-1, 1),  (0, 1),  (1, 1),
+)
+_NEIGHBORS_4: tuple[tuple[int, int], ...] = ((0, -1), (0, 1), (-1, 0), (1, 0))
+
+
+def _build_canon_mask(
+    width: int,
+    height: int,
+    pins: list[CanonGeographyPin],
+) -> dict[tuple[int, int], CanonGeographyPin]:
+    """Map every (x, y) covered by a CanonGeographyPin to its governing pin (center takes precedence)."""
+    locked: dict[tuple[int, int], CanonGeographyPin] = {}
+    for pin in pins:
+        r_sq = pin.radius * pin.radius
+        for y in range(max(2, pin.y - pin.radius), min(height - 2, pin.y + pin.radius + 1)):
+            for x in range(max(2, pin.x - pin.radius), min(width - 2, pin.x + pin.radius + 1)):
+                if (x - pin.x) ** 2 + (y - pin.y) ** 2 <= r_sq:
+                    locked.setdefault((x, y), pin)
+    # Guarantee pin exact centers always map to their own pin
+    for pin in pins:
+        cx = max(2, min(width - 3, pin.x))
+        cy = max(2, min(height - 3, pin.y))
+        locked[(cx, cy)] = pin
+    return locked
+
+
+def _generate_elevation_and_landforms(
+    seed: int,
+    width: int,
+    height: int,
+    locked: dict[tuple[int, int], CanonGeographyPin],
+) -> tuple[list[list[float]], list[list[float]], list[list[Landform]], list[list[float]], list[list[float]]]:
+    """Step 3.1: Generate continuous elevation [0..1], local slope, 7 landforms, volcanic & cavern fields."""
+    sea_level = 0.26
+    elev: list[list[float]] = [[0.0] * width for _ in range(height)]
+    volc: list[list[float]] = [[0.0] * width for _ in range(height)]
+    cav: list[list[float]] = [[0.0] * width for _ in range(height)]
+    plateau_mask: list[list[bool]] = [[False] * width for _ in range(height)]
 
     for y in range(height):
-        ny = (y / max(1, height - 1)) * 2.0 - 1.0  # -1 (north) .. +1 (south)
+        ny = (y / max(1, height - 1)) * 2.0 - 1.0
+        lat = abs(ny)
+        for x in range(width):
+            if x <= 1 or x >= width - 2 or y <= 1 or y >= height - 2:
+                elev[y][x] = 0.05
+                continue
+            nx = (x / max(1, width - 1)) * 2.0 - 1.0
+            radial = math.hypot(nx * 0.95, ny * 0.97)
+            base_fbm = _fbm(x * 0.082, y * 0.082, seed + 11, octaves=4)
+            ridge = _ridged_fbm(x * 0.095 + 17.0, y * 0.095 + 9.0, seed + 53, octaves=3)
+            plateau_noise = _fbm(x * 0.075 + 41.0, y * 0.075 + 23.0, seed + 109, octaves=2)
+            basin_noise = _fbm(x * 0.11 + 5.0, y * 0.11 + 37.0, seed + 149, octaves=2)
+            cav[y][x] = _fbm(x * 0.16 + 7.0, y * 0.16 + 19.0, seed + 79, octaves=2)
+
+            # Continental base height
+            land_h = base_fbm * 0.62 - (radial ** 2.05) * 0.56 + 0.24
+
+            # Eastern tectonic volcanic spine (around x ~ 0.72 * width)
+            east_spine = math.exp(-(((x - width * 0.72) / (width * 0.15)) ** 2.0))
+            # Secondary interior mountain arc (north-central to west-central)
+            interior_arc = math.exp(-(((y - height * 0.30 - math.sin(x * 0.12) * 5.0) / (height * 0.14)) ** 2.0))
+            mountain_lift = (east_spine * 0.36 + interior_arc * 0.22) * ridge
+
+            h = land_h + mountain_lift
+
+            # Carve gentle inland basins where basin_noise dips
+            if h >= sea_level + 0.08 and basin_noise < 0.34:
+                h -= (0.34 - basin_noise) * 0.38
+
+            # Flat-topped elevated plateaus
+            if 0.54 <= h <= 0.71 and plateau_noise > 0.56 and east_spine < 0.45:
+                h = 0.58 + (h - 0.54) * 0.28
+                plateau_mask[y][x] = True
+
+            elev[y][x] = round(_clamp(h, 0.02, 0.99), 4)
+            volc[y][x] = round(east_spine * 0.65 + ridge * 0.42, 4) if lat < 0.82 else 0.0
+
+    # Apply Canon Geography elevation floors/ceilings before slope & hydrology!
+    for (cx, cy), pin in locked.items():
+        cur = elev[cy][cx]
+        if pin.biome and pin.biome != "OCEAN" and cur < sea_level + 0.03:
+            cur = sea_level + 0.05
+        if pin.biome == "OCEAN":
+            cur = min(cur, sea_level - 0.08)
+        if pin.min_elevation is not None:
+            cur = max(cur, pin.min_elevation)
+        if pin.max_elevation is not None:
+            cur = min(cur, pin.max_elevation)
+        elev[cy][cx] = round(_clamp(cur, 0.02, 0.99), 4)
+        if pin.biome == "VOLCANIC":
+            volc[cy][cx] = max(volc[cy][cx], 0.85)
+
+    # Compute local slope & classify initial Landforms
+    slope: list[list[float]] = [[0.0] * width for _ in range(height)]
+    landform: list[list[Landform]] = [[Landform.OCEAN] * width for _ in range(height)]
+
+    for y in range(height):
+        for x in range(width):
+            h = elev[y][x]
+            if h < sea_level or x <= 1 or x >= width - 2 or y <= 1 or y >= height - 2:
+                landform[y][x] = Landform.OCEAN
+                continue
+
+            nb_vals = [
+                elev[y + dy][x + dx]
+                for dx, dy in _NEIGHBORS_8
+                if 0 <= x + dx < width and 0 <= y + dy < height
+            ]
+            max_diff = max((abs(h - nv) for nv in nb_vals), default=0.0)
+            avg_nb = sum(nb_vals) / len(nb_vals) if nb_vals else h
+            slope[y][x] = round(max_diff, 4)
+
+            if h >= 0.72:
+                landform[y][x] = Landform.MOUNTAIN
+            elif h >= 0.54:
+                if plateau_mask[y][x] or max_diff <= 0.048:
+                    landform[y][x] = Landform.PLATEAU
+                else:
+                    landform[y][x] = Landform.HILL
+            elif avg_nb - h >= 0.022:
+                landform[y][x] = Landform.BASIN
+            elif avg_nb - h >= 0.008 and max_diff >= 0.035:
+                landform[y][x] = Landform.VALLEY
+            else:
+                landform[y][x] = Landform.PLAIN
+
+    # Guarantee all 6 land landforms have representation on non-locked land tiles
+    _ensure_landform_variety(elev, slope, landform, locked, width, height, sea_level)
+
+    # Enforce locked canon landforms
+    for (cx, cy), pin in locked.items():
+        if pin.landform and pin.landform in Landform._value2member_map_:
+            landform[cy][cx] = Landform(pin.landform)
+
+    return elev, slope, landform, volc, cav
+
+
+def _ensure_landform_variety(
+    elev: list[list[float]],
+    slope: list[list[float]],
+    landform: list[list[Landform]],
+    locked: dict[tuple[int, int], CanonGeographyPin],
+    width: int,
+    height: int,
+    sea_level: float,
+) -> None:
+    counts = {lf: 0 for lf in Landform}
+    for y in range(height):
+        for x in range(width):
+            counts[landform[y][x]] += 1
+
+    land_coords = [
+        (x, y)
+        for y in range(3, height - 3)
+        for x in range(3, width - 3)
+        if landform[y][x] != Landform.OCEAN and (x, y) not in locked
+    ]
+    if not land_coords:
+        return
+
+    if counts[Landform.PLATEAU] < 6:
+        mid_high = sorted(land_coords, key=lambda c: abs(elev[c[1]][c[0]] - 0.60))
+        for cx, cy in mid_high[:8]:
+            elev[cy][cx] = max(0.56, min(0.66, elev[cy][cx]))
+            landform[cy][cx] = Landform.PLATEAU
+            slope[cy][cx] = min(slope[cy][cx], 0.04)
+
+    if counts[Landform.BASIN] < 4:
+        inland = sorted(
+            land_coords,
+            key=lambda c: abs(c[0] - width * 0.45) + abs(c[1] - height * 0.50),
+        )
+        for cx, cy in inland[:5]:
+            elev[cy][cx] = max(sea_level + 0.02, elev[cy][cx] - 0.04)
+            landform[cy][cx] = Landform.BASIN
+
+    if counts[Landform.VALLEY] < 6:
+        mid_low = sorted(land_coords, key=lambda c: abs(elev[c[1]][c[0]] - 0.42))
+        for cx, cy in mid_low[:8]:
+            if landform[cy][cx] == Landform.PLAIN:
+                landform[cy][cx] = Landform.VALLEY
+
+
+def _generate_wind_and_rainfall(
+    seed: int,
+    width: int,
+    height: int,
+    elev: list[list[float]],
+    landform: list[list[Landform]],
+) -> tuple[list[list[float]], list[list[float]], list[list[float]]]:
+    """Step 3.3a: Latitude prevailing wind vectors + directional moisture advection with orographic rain shadow."""
+    wind_dx: list[list[float]] = [[1.0] * width for _ in range(height)]
+    wind_dy: list[list[float]] = [[0.0] * width for _ in range(height)]
+    rainfall: list[list[float]] = [[0.5] * width for _ in range(height)]
+
+    # 1. Prevailing wind field by latitude band
+    for y in range(height):
+        ny = (y / max(1, height - 1)) * 2.0 - 1.0  # -1 north .. +1 south
+        lat = abs(ny)
+        for x in range(width):
+            jitter = (_fbm(x * 0.09 + 3.0, y * 0.09 + 11.0, seed + 191, octaves=2) - 0.5) * 0.35
+            if lat > 0.68:
+                # Polar Easterlies (E -> W)
+                dx, dy = -0.92, (0.28 if ny < 0 else -0.28) + jitter
+            elif lat >= 0.24:
+                # Mid-latitude Westerlies (W -> E)
+                dx, dy = 0.94, (-0.18 if ny < 0 else 0.18) + jitter
+            else:
+                # Equatorial Trade Winds (E -> W converging toward equator)
+                dx, dy = -0.88, (-0.25 * ny) + jitter
+            mag = math.hypot(dx, dy) or 1.0
+            wind_dx[y][x] = round(dx / mag, 3)
+            wind_dy[y][x] = round(dy / mag, 3)
+
+    # 2. Directional moisture advection (W->E for Westerlies, E->W for Trade/Polar bands)
+    for y in range(height):
+        ny = (y / max(1, height - 1)) * 2.0 - 1.0
+        lat = abs(ny)
+        west_to_east = 0.24 <= lat <= 0.68
+        xs = range(width) if west_to_east else range(width - 1, -1, -1)
+        moisture = 0.92
+        prev_h = 0.10
+
+        for x in xs:
+            h = elev[y][x]
+            if landform[y][x] == Landform.OCEAN:
+                moisture = min(1.0, moisture + 0.35)
+                rainfall[y][x] = round(_clamp(0.65 + (1.0 - lat) * 0.25, 0.25, 0.98), 3)
+                prev_h = h
+                continue
+
+            dh = h - prev_h
+            # Windward orographic lift increases precipitation & drains atmospheric moisture
+            orographic_lift = max(0.0, dh) * 2.4
+            base_noise = _fbm(x * 0.10 + 13.0, y * 0.10 + 7.0, seed + 29, octaves=3)
+            lat_bonus = 0.18 * (1.0 - lat)
+            local_rain = _clamp(moisture * 0.62 + orographic_lift + base_noise * 0.32 + lat_bonus - 0.12, 0.05, 0.98)
+            rainfall[y][x] = round(local_rain, 3)
+
+            # Leeward moisture depletion (rain shadow behind mountains!)
+            depletion = 0.018 + max(0.0, dh) * 1.15 + (0.09 if h >= 0.72 else 0.0)
+            moisture = _clamp(moisture - depletion, 0.16, 1.0)
+            prev_h = h
+
+    return wind_dx, wind_dy, rainfall
+
+
+def _generate_hydrology(
+    seed: int,
+    width: int,
+    height: int,
+    elev: list[list[float]],
+    slope: list[list[float]],
+    landform: list[list[Landform]],
+    rainfall: list[list[float]],
+    cav: list[list[float]],
+    locked: dict[tuple[int, int], CanonGeographyPin],
+) -> tuple[
+    list[River],
+    list[Lake],
+    list[Watershed],
+    list[RiverDelta],
+    list[UndergroundWaterSystem],
+    dict[str, list[list[Any]]],
+]:
+    """Step 3.2: D8 downhill routing, Basin Lakes, Flow Accumulation, Rivers, Watersheds, Deltas & Aquifers."""
+    rng = random.Random((seed ^ 0x5A17B3) & 0xFFFFFFFF)
+    downstream: list[list[tuple[int, int] | None]] = [[None] * width for _ in range(height)]
+    river_grid: list[list[int | None]] = [[None] * width for _ in range(height)]
+    lake_grid: list[list[bool]] = [[False] * width for _ in range(height)]
+    delta_grid: list[list[bool]] = [[False] * width for _ in range(height)]
+    watershed_grid: list[list[int | None]] = [[None] * width for _ in range(height)]
+    aquifer_grid: list[list[int | None]] = [[None] * width for _ in range(height)]
+    flow_grid: list[list[float]] = [[0.0] * width for _ in range(height)]
+
+    # 1. D8 steepest downhill neighbor for each land tile
+    local_minima: list[tuple[int, int]] = []
+    for y in range(1, height - 1):
+        for x in range(1, width - 1):
+            if landform[y][x] == Landform.OCEAN:
+                continue
+            h = elev[y][x]
+            best_nb: tuple[int, int] | None = None
+            best_h = h
+            for dx, dy in _NEIGHBORS_8:
+                nx, ny = x + dx, y + dy
+                nh = elev[ny][nx]
+                if nh < best_h - 1e-6:
+                    best_h = nh
+                    best_nb = (nx, ny)
+            downstream[y][x] = best_nb
+            if best_nb is None:
+                local_minima.append((x, y))
+
+    # 2. Form Basin Lakes at inland local minima (up to 5 lakes) & route spillway rim downhill
+    lakes: list[Lake] = []
+    lake_id_by_coord: dict[tuple[int, int], int] = {}
+    local_minima.sort(key=lambda c: (elev[c[1]][c[0]], c[1], c[0]))
+
+    for mx, my in local_minima:
+        if len(lakes) >= 5:
+            break
+        if (mx, my) in lake_id_by_coord or (mx, my) in locked:
+            continue
+        # Require reasonable inland spacing from other lakes
+        if any((mx - lk.center[0]) ** 2 + (my - lk.center[1]) ** 2 < 64 for lk in lakes):
+            continue
+        base_h = elev[my][mx]
+        lake_tiles = [(mx, my)]
+        for dx, dy in _NEIGHBORS_4:
+            nx, ny = mx + dx, my + dy
+            if (
+                2 <= nx < width - 2
+                and 2 <= ny < height - 2
+                and landform[ny][nx] != Landform.OCEAN
+                and (nx, ny) not in locked
+                and (nx, ny) not in lake_id_by_coord
+                and abs(elev[ny][nx] - base_h) <= 0.035
+            ):
+                lake_tiles.append((nx, ny))
+                if len(lake_tiles) >= 4:
+                    break
+
+        lk_id = len(lakes) + 1
+        lk_name = _LAKE_NAMES[(lk_id - 1) % len(_LAKE_NAMES)]
+        for tx, ty in lake_tiles:
+            lake_grid[ty][tx] = True
+            lake_id_by_coord[(tx, ty)] = lk_id
+            landform[ty][tx] = Landform.BASIN
+            elev[ty][tx] = base_h
+
+        lakes.append(
+            Lake(
+                id=lk_id,
+                name=lk_name,
+                center=(mx, my),
+                tiles=lake_tiles,
+                elevation=base_h,
+                is_basin_lake=True,
+            )
+        )
+
+    # Guarantee at least 1 inland lake even on seeds with smooth downhill slopes
+    if not lakes:
+        basin_cands = [
+            (x, y)
+            for y in range(8, height - 8)
+            for x in range(8, width - 8)
+            if landform[y][x] == Landform.BASIN and (x, y) not in locked
+        ]
+        if not basin_cands:
+            basin_cands = [
+                (x, y)
+                for y in range(10, height - 10)
+                for x in range(10, width - 10)
+                if landform[y][x] in (Landform.PLAIN, Landform.VALLEY) and (x, y) not in locked
+            ]
+        if basin_cands:
+            basin_cands.sort(key=lambda c: (elev[c[1]][c[0]], c[1], c[0]))
+            mx, my = basin_cands[0]
+            base_h = elev[my][mx]
+            lake_tiles = [(mx, my)]
+            lake_grid[my][mx] = True
+            lake_id_by_coord[(mx, my)] = 1
+            landform[my][mx] = Landform.BASIN
+            downstream[my][mx] = None
+            lakes.append(
+                Lake(id=1, name=_LAKE_NAMES[0], center=(mx, my), tiles=lake_tiles, elevation=base_h, is_basin_lake=True)
+            )
+
+    # 3. Flow Accumulation (elevation descending so water strictly moves downhill)
+    land_sorted = [
+        (x, y)
+        for y in range(1, height - 1)
+        for x in range(1, width - 1)
+        if landform[y][x] != Landform.OCEAN
+    ]
+    land_sorted.sort(key=lambda c: (-elev[c[1]][c[0]], c[1], c[0]))
+
+    for x, y in land_sorted:
+        flow_grid[y][x] += max(0.15, rainfall[y][x])
+        nxt = downstream[y][x]
+        if nxt is not None and landform[nxt[1]][nxt[0]] != Landform.OCEAN:
+            flow_grid[nxt[1]][nxt[0]] += flow_grid[y][x]
+
+    # 4. Watersheds (group land tiles by terminal sink: ocean mouth or basin lake)
+    sink_cache: dict[tuple[int, int], tuple[int, int]] = {}
+
+    def _find_sink(start: tuple[int, int]) -> tuple[int, int]:
+        path: list[tuple[int, int]] = []
+        visited: set[tuple[int, int]] = set()
+        cur = start
+        while True:
+            if cur in sink_cache:
+                sink = sink_cache[cur]
+                break
+            if cur in visited:
+                sink = cur
+                break
+            visited.add(cur)
+            path.append(cur)
+            nxt = downstream[cur[1]][cur[0]]
+            if nxt is None or lake_grid[cur[1]][cur[0]]:
+                sink = cur
+                break
+            if landform[nxt[1]][nxt[0]] == Landform.OCEAN:
+                sink = cur  # coastal mouth tile
+                break
+            cur = nxt
+        for pt in path:
+            sink_cache[pt] = sink
+        return sink
+
+    sink_buckets: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for x, y in land_sorted:
+        sk = _find_sink((x, y))
+        sink_buckets.setdefault(sk, []).append((x, y))
+
+    # Merge tiny coastal drainage pockets into largest nearby watershed or assign compact IDs
+    sorted_sinks = sorted(sink_buckets.items(), key=lambda kv: (-len(kv[1]), kv[0][1], kv[0][0]))
+    watersheds: list[Watershed] = []
+    sink_to_ws_id: dict[tuple[int, int], int] = {}
+    for idx, (sink, members) in enumerate(sorted_sinks, start=1):
+        # Keep top 12 meaningful watersheds; tiny 1-3 tile coastal strips map to nearest major watershed
+        if idx <= 12 or len(members) >= 18:
+            ws_id = len(watersheds) + 1
+            mean_e = sum(elev[my][mx] for mx, my in members) / max(1, len(members))
+            ws_name = f"{_RIVER_PREFIXES[(ws_id - 1) % len(_RIVER_PREFIXES)]} Basin"
+            watersheds.append(
+                Watershed(
+                    id=ws_id,
+                    name=ws_name,
+                    outlet=sink,
+                    tile_count=len(members),
+                    mean_elevation=round(mean_e, 3),
+                )
+            )
+            sink_to_ws_id[sink] = ws_id
+            for mx, my in members:
+                watershed_grid[my][mx] = ws_id
+        else:
+            # Assign to nearest major watershed outlet
+            nearest_ws = min(
+                watersheds,
+                key=lambda w: (w.outlet[0] - sink[0]) ** 2 + (w.outlet[1] - sink[1]) ** 2,
+            )
+            sink_to_ws_id[sink] = nearest_ws.id
+            nearest_ws.tile_count += len(members)
+            for mx, my in members:
+                watershed_grid[my][mx] = nearest_ws.id
+
+    ws_by_id = {w.id: w for w in watersheds}
+
+    # 5. Extract 5-8 Major Rivers strictly following downhill D8 flow from high headwaters
+    headwater_cands = [
+        (x, y)
+        for y in range(3, height - 3)
+        for x in range(3, width - 3)
+        if landform[y][x] in (Landform.MOUNTAIN, Landform.HILL, Landform.PLATEAU)
+        and downstream[y][x] is not None
+    ]
+    headwater_cands.sort(
+        key=lambda c: (-(elev[c[1]][c[0]] * 0.65 + rainfall[c[1]][c[0]] * 0.35), c[1], c[0])
+    )
+
+    rivers: list[River] = []
+    used_river_tiles: set[tuple[int, int]] = set()
+    used_river_names: set[str] = set()
+
+    for hx, hy in headwater_cands:
+        if len(rivers) >= 7:
+            break
+        if any((hx - r.source[0]) ** 2 + (hy - r.source[1]) ** 2 < 49 for r in rivers):
+            continue
+
+        path: list[tuple[int, int]] = [(hx, hy)]
+        seen: set[tuple[int, int]] = {(hx, hy)}
+        cur = (hx, hy)
+        reached_water = False
+
+        for _ in range(width + height):
+            nxt = downstream[cur[1]][cur[0]]
+            if nxt is None:
+                reached_water = lake_grid[cur[1]][cur[0]]
+                break
+            if nxt in seen:
+                break
+            if landform[nxt[1]][nxt[0]] == Landform.OCEAN:
+                reached_water = True
+                break
+            path.append(nxt)
+            seen.add(nxt)
+            cur = nxt
+            if lake_grid[cur[1]][cur[0]]:
+                reached_water = True
+                break
+            if cur in used_river_tiles:
+                # Tributary confluence into an existing major river
+                reached_water = True
+                break
+
+        if len(path) < 6 or not reached_water:
+            continue
+
+        rid = len(rivers) + 1
+        rname = f"{rng.choice(_RIVER_PREFIXES)}{rng.choice(_RIVER_SUFFIXES)} River"
+        while rname in used_river_names:
+            rname = f"{rng.choice(_RIVER_PREFIXES)}{rng.choice(_RIVER_SUFFIXES)} River"
+        used_river_names.add(rname)
+
+        mouth = path[-1]
+        ws_id = watershed_grid[mouth[1]][mouth[0]] or (watersheds[0].id if watersheds else 1)
+        discharge = round(max(flow_grid[py][px] for px, py in path), 2)
+
+        for px, py in path:
+            used_river_tiles.add((px, py))
+            if river_grid[py][px] is None:
+                river_grid[py][px] = rid
+            # Carve fertile river valleys on non-locked plains/hills
+            if (px, py) not in locked and not lake_grid[py][px] and landform[py][px] == Landform.PLAIN:
+                landform[py][px] = Landform.VALLEY
+
+        river = River(
+            id=rid,
+            name=rname,
+            source=path[0],
+            mouth=mouth,
+            points=path,
+            length=len(path),
+            discharge=discharge,
+            watershed_id=ws_id,
+            has_delta=False,
+        )
+        rivers.append(river)
+        if ws_id in ws_by_id:
+            ws_by_id[ws_id].river_ids.append(rid)
+
+    # 6. River Deltas at low-slope coastal river mouths
+    deltas: list[RiverDelta] = []
+    for river in rivers:
+        mx, my = river.mouth
+        touches_ocean = any(
+            0 <= mx + dx < width and 0 <= my + dy < height and landform[my + dy][mx + dx] == Landform.OCEAN
+            for dx, dy in _NEIGHBORS_8
+        )
+        if not touches_ocean or lake_grid[my][mx]:
+            continue
+        if slope[my][mx] > 0.18 and river.discharge < 6.0:
+            continue
+
+        fan_tiles: list[tuple[int, int]] = [(mx, my)]
+        for dx, dy in _NEIGHBORS_8:
+            nx, ny = mx + dx, my + dy
+            if (
+                2 <= nx < width - 2
+                and 2 <= ny < height - 2
+                and landform[ny][nx] != Landform.OCEAN
+                and elev[ny][nx] <= elev[my][mx] + 0.08
+                and any(
+                    0 <= nx + ox < width and 0 <= ny + oy < height and landform[ny + oy][nx + ox] == Landform.OCEAN
+                    for ox, oy in _NEIGHBORS_4
+                )
+            ):
+                fan_tiles.append((nx, ny))
+                if len(fan_tiles) >= 4:
+                    break
+
+        did = len(deltas) + 1
+        river.has_delta = True
+        for tx, ty in fan_tiles:
+            delta_grid[ty][tx] = True
+        deltas.append(
+            RiverDelta(
+                id=did,
+                name=f"{river.name.replace(' River', '')} Delta",
+                river_id=river.id,
+                mouth=river.mouth,
+                tiles=fan_tiles,
+                fertility_bonus=0.22,
+            )
+        )
+
+    # 7. Underground Water Systems (subterranean aquifers & karst springs)
+    underground_waters: list[UndergroundWaterSystem] = []
+    cavern_seeds = [
+        (x, y)
+        for y in range(6, height - 6)
+        for x in range(6, width - 6)
+        if landform[y][x] != Landform.OCEAN and cav[y][x] > 0.64
+    ]
+    cavern_seeds.sort(key=lambda c: (-cav[c[1]][c[0]], c[1], c[0]))
+
+    chosen_aq_starts: list[tuple[int, int]] = []
+    for cx, cy in cavern_seeds:
+        if len(chosen_aq_starts) >= 3:
+            break
+        if all((cx - ox) ** 2 + (cy - oy) ** 2 >= 144 for ox, oy in chosen_aq_starts):
+            chosen_aq_starts.append((cx, cy))
+
+    if not chosen_aq_starts:
+        chosen_aq_starts = [(width // 2, height // 2)]
+
+    for idx, (sx, sy) in enumerate(chosen_aq_starts, start=1):
+        aq_tiles: list[tuple[int, int]] = []
+        springs: list[tuple[int, int]] = []
+        cx, cy = sx, sy
+        for step_i in range(16):
+            if 2 <= cx < width - 2 and 2 <= cy < height - 2 and landform[cy][cx] != Landform.OCEAN:
+                if (cx, cy) not in aq_tiles:
+                    aq_tiles.append((cx, cy))
+                    aquifer_grid[cy][cx] = idx
+                    if step_i in (0, 7, 14) or landform[cy][cx] in (Landform.VALLEY, Landform.BASIN):
+                        if (cx, cy) not in springs and len(springs) < 4:
+                            springs.append((cx, cy))
+            # Meander along subsurface cavern/elevation gradient
+            nbs = [
+                (cx + dx, cy + dy)
+                for dx, dy in _NEIGHBORS_4
+                if 3 <= cx + dx < width - 3
+                and 3 <= cy + dy < height - 3
+                and landform[cy + dy][cx + dx] != Landform.OCEAN
+                and (cx + dx, cy + dy) not in aq_tiles
+            ]
+            if not nbs:
+                break
+            cx, cy = max(nbs, key=lambda p: cav[p[1]][p[0]] + rng.uniform(0.0, 0.25))
+
+        if aq_tiles:
+            underground_waters.append(
+                UndergroundWaterSystem(
+                    id=idx,
+                    name=_AQUIFER_NAMES[(idx - 1) % len(_AQUIFER_NAMES)],
+                    tiles=aq_tiles,
+                    spring_tiles=springs or [aq_tiles[0]],
+                    depth_tier=1 + (idx % 3),
+                    connected_caverns=sum(1 for tx, ty in aq_tiles if cav[ty][tx] > 0.66),
+                )
+            )
+
+    grids = {
+        "river": river_grid,
+        "lake": lake_grid,
+        "delta": delta_grid,
+        "watershed": watershed_grid,
+        "aquifer": aquifer_grid,
+        "flow": flow_grid,
+    }
+    return rivers, lakes, watersheds, deltas, underground_waters, grids
+
+
+def _generate_climate_completion(
+    seed: int,
+    width: int,
+    height: int,
+    elev: list[list[float]],
+    landform: list[list[Landform]],
+    rainfall: list[list[float]],
+    volc: list[list[float]],
+    hydro: dict[str, list[list[Any]]],
+) -> tuple[list[list[float]], list[list[float]], list[list[float]]]:
+    """Step 3.3b: Compute Temperature (deg C), Humidity [0..1], and Seasonal Variation [0..1]."""
+    temperature: list[list[float]] = [[15.0] * width for _ in range(height)]
+    humidity: list[list[float]] = [[0.5] * width for _ in range(height)]
+    seasonal: list[list[float]] = [[0.35] * width for _ in range(height)]
+
+    # Approximate coastal distance via 2-pass Manhattan distance transform from OCEAN
+    ocean_dist: list[list[int]] = [[999] * width for _ in range(height)]
+    for y in range(height):
+        for x in range(width):
+            if landform[y][x] == Landform.OCEAN:
+                ocean_dist[y][x] = 0
+            else:
+                if y > 0:
+                    ocean_dist[y][x] = min(ocean_dist[y][x], ocean_dist[y - 1][x] + 1)
+                if x > 0:
+                    ocean_dist[y][x] = min(ocean_dist[y][x], ocean_dist[y][x - 1] + 1)
+    for y in range(height - 1, -1, -1):
+        for x in range(width - 1, -1, -1):
+            if y < height - 1:
+                ocean_dist[y][x] = min(ocean_dist[y][x], ocean_dist[y + 1][x] + 1)
+            if x < width - 1:
+                ocean_dist[y][x] = min(ocean_dist[y][x], ocean_dist[y][x + 1] + 1)
+
+    river_grid = hydro["river"]
+    lake_grid = hydro["lake"]
+    delta_grid = hydro["delta"]
+    aquifer_grid = hydro["aquifer"]
+
+    for y in range(height):
+        ny = (y / max(1, height - 1)) * 2.0 - 1.0
         lat = abs(ny)  # 0 equator .. 1 poles
         for x in range(width):
-            nx = (x / max(1, width - 1)) * 2.0 - 1.0
-            # Radial continent mask with organic noise so ocean surrounds the landmass
-            radial = math.hypot(nx * 0.96, ny * 0.98)
-            elev = _fbm(x * 0.085, y * 0.085, seed + 11, octaves=3)
-            land_score = elev - (radial ** 2.05) * 0.58 + 0.16
+            h = elev[y][x]
+            od = ocean_dist[y][x]
+            continentality = _clamp(od / 18.0, 0.0, 1.0)
+            temp_noise = (_fbm(x * 0.08 + 23.0, y * 0.08 + 47.0, seed + 223, octaves=2) - 0.5) * 4.5
 
-            if land_score < 0.25 or x <= 1 or x >= width - 2 or y <= 1 or y >= height - 2:
+            # Latitude baseline: ~29C equator -> ~-9C poles
+            base_temp = 29.0 - lat * 38.0 + temp_noise
+            # Elevation lapse rate above sea level (~26C drop from sea level to 1.0 peak)
+            lapse = max(0.0, h - 0.26) * 28.0 if landform[y][x] != Landform.OCEAN else 0.0
+            # Volcanic geothermal warmth
+            geo_warmth = 9.0 * max(0.0, volc[y][x] - 0.65)
+            t_c = round(_clamp(base_temp - lapse + geo_warmth, -16.0, 36.0), 2)
+            temperature[y][x] = t_c
+
+            # Humidity: rainfall + water proximity + springs - arid heat loss
+            water_near = 0.0
+            if landform[y][x] == Landform.OCEAN:
+                water_near = 0.45
+            elif od <= 2:
+                water_near = 0.22
+            if river_grid[y][x] is not None or lake_grid[y][x] or delta_grid[y][x]:
+                water_near += 0.20
+            if aquifer_grid[y][x] is not None:
+                water_near += 0.08
+            hum = _clamp(rainfall[y][x] * 0.68 + water_near + (0.06 if t_c > 12.0 else -0.04), 0.08, 0.99)
+            humidity[y][x] = round(hum, 3)
+
+            # Seasonal variation: stronger at mid-to-high latitudes & deep inland; mild on coasts/equator
+            seas = _clamp(0.12 + lat * 0.52 + continentality * 0.34, 0.08, 0.96)
+            seasonal[y][x] = round(seas, 3)
+
+    return temperature, humidity, seasonal
+
+
+def _classify_biomes(
+    width: int,
+    height: int,
+    elev: list[list[float]],
+    landform: list[list[Landform]],
+    temperature: list[list[float]],
+    rainfall: list[list[float]],
+    humidity: list[list[float]],
+    volc: list[list[float]],
+    cav: list[list[float]],
+    hydro: dict[str, list[list[Any]]],
+    locked: dict[tuple[int, int], CanonGeographyPin],
+) -> tuple[list[list[Biome]], list[list[str]]]:
+    """Step 3.4: Biome = Elevation + Temperature + Rainfall + Humidity + Latitude (respecting canon pins)."""
+    raw_biomes: list[list[Biome]] = [[Biome.OCEAN] * width for _ in range(height)]
+    sub_biomes: list[list[str]] = [["Deep Ocean"] * width for _ in range(height)]
+
+    river_grid = hydro["river"]
+    lake_grid = hydro["lake"]
+    delta_grid = hydro["delta"]
+    aquifer_grid = hydro["aquifer"]
+
+    for y in range(height):
+        ny = (y / max(1, height - 1)) * 2.0 - 1.0
+        lat = abs(ny)
+        for x in range(width):
+            if landform[y][x] == Landform.OCEAN:
                 raw_biomes[y][x] = Biome.OCEAN
                 continue
 
-            moisture = _fbm(x * 0.10 + 13.0, y * 0.10 + 7.0, seed + 29, octaves=3)
-            ridge_noise = _fbm(x * 0.13 + 31.0, y * 0.09 + 5.0, seed + 53, octaves=2)
-            cavern_noise = _fbm(x * 0.16 + 7.0, y * 0.16 + 19.0, seed + 79, octaves=2)
+            h = elev[y][x]
+            t_c = temperature[y][x]
+            rain = rainfall[y][x]
+            hum = humidity[y][x]
+            v_score = volc[y][x]
+            c_score = cav[y][x]
 
-            # Eastern tectonic volcanic mountain chain (around x = 36..52)
-            east_ridge = math.exp(-(((x - width * 0.72) / (width * 0.16)) ** 2.0))
-            volcanic_score = east_ridge * 0.65 + ridge_noise * 0.45
-
-            if volcanic_score > 0.74 and lat < 0.80:
+            if v_score > 0.74 and lat < 0.80:
                 raw_biomes[y][x] = Biome.VOLCANIC
-            elif lat + (elev - 0.5) * 0.24 > 0.68:
+            elif t_c <= 2.5 or (lat > 0.72 and h >= 0.45):
                 raw_biomes[y][x] = Biome.TUNDRA
-            elif cavern_noise > 0.68 and 0.22 <= (x / width) <= 0.78 and lat < 0.72:
+            elif c_score > 0.68 and 0.22 <= (x / width) <= 0.78 and lat < 0.72 and not lake_grid[y][x]:
                 raw_biomes[y][x] = Biome.UNDERGROUND
-            elif moisture > 0.50:
+            elif (rain >= 0.48 and hum >= 0.48 and t_c > 3.0) or (
+                rain >= 0.42 and river_grid[y][x] is not None and h < 0.68
+            ):
                 raw_biomes[y][x] = Biome.FOREST
             else:
                 raw_biomes[y][x] = Biome.PLAINS
 
-    # 2 passes of Cellular Automata majority smoothing for cohesive natural biome clusters
+    # 2 passes of Cellular Automata majority smoothing (skipping locked canon tiles & UNDERGROUND!)
     for _ in range(2):
         nxt = [row[:] for row in raw_biomes]
         for y in range(1, height - 1):
             for x in range(1, width - 1):
                 cur = raw_biomes[y][x]
-                if cur == Biome.OCEAN:
+                if cur in (Biome.OCEAN, Biome.UNDERGROUND) or (x, y) in locked:
                     continue
                 counts: dict[Biome, int] = {}
                 for dy in (-1, 0, 1):
@@ -362,20 +1394,19 @@ def generate_world_map(seed: int, width: int = 60, height: int = 60) -> WorldMap
                             counts[nb] = counts.get(nb, 0) + 1
                 if counts:
                     best_b, best_n = max(counts.items(), key=lambda kv: kv[1])
-                    if best_n >= 5 and cur != Biome.UNDERGROUND:
+                    if best_n >= 5:
                         nxt[y][x] = best_b
         raw_biomes = nxt
 
-    # Carve natural COASTAL ring on every land tile adjacent to OCEAN (preserving volcanic peaks on far east)
+    # Carve natural COASTAL ring adjacent to OCEAN (preserving volcanic peaks, tundra, and locked canon pins)
     coastal_mask = [[False] * width for _ in range(height)]
     for y in range(1, height - 1):
         for x in range(1, width - 1):
+            if (x, y) in locked:
+                continue
             if raw_biomes[y][x] in (Biome.OCEAN, Biome.VOLCANIC, Biome.TUNDRA):
                 continue
-            if any(
-                raw_biomes[y + dy][x + dx] == Biome.OCEAN
-                for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1))
-            ):
+            if any(raw_biomes[y + dy][x + dx] == Biome.OCEAN for dx, dy in _NEIGHBORS_4):
                 coastal_mask[y][x] = True
 
     for y in range(height):
@@ -383,16 +1414,316 @@ def generate_world_map(seed: int, width: int = 60, height: int = 60) -> WorldMap
             if coastal_mask[y][x]:
                 raw_biomes[y][x] = Biome.COASTAL
 
-    # Guarantee every one of the 6 habitable biomes has at least a viable cluster even on extreme seeds
-    _ensure_minimum_biome_clusters(raw_biomes, width, height)
+    # Ensure every habitable canonical biome has a viable cluster (never touching locked canon tiles)
+    _ensure_minimum_biome_clusters(raw_biomes, width, height, locked=locked)
 
-    # Materialize MapTile grid
+    # Enforce locked canon biomes last so procedural passes only fill unspecified regions!
+    for (cx, cy), pin in locked.items():
+        if pin.lock_biome and pin.biome and pin.biome in Biome._value2member_map_:
+            raw_biomes[cy][cx] = Biome(pin.biome)
+
+    # Assign rich ecological sub_biome strings from combined Biome + Landform + Climate + Hydrology
+    for y in range(height):
+        for x in range(width):
+            b = raw_biomes[y][x]
+            lf = landform[y][x]
+            t_c = temperature[y][x]
+            rain = rainfall[y][x]
+            hum = humidity[y][x]
+
+            if b == Biome.OCEAN:
+                sub_biomes[y][x] = "Continental Shelf" if elev[y][x] >= 0.16 else "Deep Ocean"
+            elif b == Biome.COASTAL:
+                if delta_grid[y][x]:
+                    sub_biomes[y][x] = "River Delta Estuary"
+                elif t_c < 7.0:
+                    sub_biomes[y][x] = "Boreal Fjord"
+                elif t_c > 22.0 and rain >= 0.55:
+                    sub_biomes[y][x] = "Tropical Littoral"
+                else:
+                    sub_biomes[y][x] = "Temperate Coast"
+            elif b == Biome.VOLCANIC:
+                if lf == Landform.MOUNTAIN:
+                    sub_biomes[y][x] = "Volcanic Caldera"
+                elif lf in (Landform.HILL, Landform.PLATEAU):
+                    sub_biomes[y][x] = "Obsidian Highlands"
+                else:
+                    sub_biomes[y][x] = "Geothermal Badlands"
+            elif b == Biome.TUNDRA:
+                if lf == Landform.MOUNTAIN:
+                    sub_biomes[y][x] = "Alpine Peaks"
+                elif t_c < -3.0:
+                    sub_biomes[y][x] = "Glacial Tundra"
+                else:
+                    sub_biomes[y][x] = "Boreal Steppe"
+            elif b == Biome.UNDERGROUND:
+                if aquifer_grid[y][x] is not None:
+                    sub_biomes[y][x] = "Flooded Karst Caverns"
+                elif elev[y][x] >= 0.55:
+                    sub_biomes[y][x] = "Crystal Underdark"
+                else:
+                    sub_biomes[y][x] = "Deep Basalt Vaults"
+            elif b == Biome.FOREST:
+                if rain >= 0.72 and hum >= 0.68:
+                    sub_biomes[y][x] = "Temperate Rainforest"
+                elif t_c < 8.5:
+                    sub_biomes[y][x] = "Boreal Taiga"
+                elif river_grid[y][x] is not None or lake_grid[y][x]:
+                    sub_biomes[y][x] = "Riverine Grove"
+                else:
+                    sub_biomes[y][x] = "Deciduous Woodland"
+            else:  # PLAINS / CORRUPTED_WASTELAND
+                if delta_grid[y][x]:
+                    sub_biomes[y][x] = "River Delta Floodplain"
+                elif lf == Landform.PLATEAU:
+                    sub_biomes[y][x] = "Highland Plateau"
+                elif lf == Landform.BASIN or lake_grid[y][x]:
+                    sub_biomes[y][x] = "Lake Basin Meadow"
+                elif lf == Landform.VALLEY or river_grid[y][x] is not None:
+                    sub_biomes[y][x] = "Fertile River Valley"
+                elif rain < 0.36:
+                    sub_biomes[y][x] = "Arid Rain-Shadow Steppe"
+                else:
+                    sub_biomes[y][x] = "Rolling Grasslands"
+
+    return raw_biomes, sub_biomes
+
+
+def _compute_tile_resources(
+    x: int,
+    y: int,
+    seed: int,
+    biome: Biome,
+    landform: Landform,
+    elevation: float,
+    rainfall: float,
+    humidity: float,
+    has_river: bool,
+    is_lake: bool,
+    is_delta: bool,
+    has_aquifer: bool,
+    pin: CanonGeographyPin | None,
+) -> dict[str, float]:
+    """Step 3.5: Geology-, hydrology-, and biome-driven placement of all 9 natural resources."""
+    if biome == Biome.OCEAN:
+        return {}
+
+    n_iron = _value_noise(x * 0.16 + 3.0, y * 0.16 + 5.0, seed + 307)
+    n_copp = _value_noise(x * 0.17 + 11.0, y * 0.17 + 17.0, seed + 331)
+    n_gold = _value_noise(x * 0.21 + 29.0, y * 0.21 + 7.0, seed + 353)
+    n_silv = _value_noise(x * 0.20 + 19.0, y * 0.20 + 31.0, seed + 379)
+    n_coal = _value_noise(x * 0.15 + 7.0, y * 0.15 + 41.0, seed + 401)
+    n_gems = _value_noise(x * 0.23 + 37.0, y * 0.23 + 13.0, seed + 431)
+    n_magi = _value_noise(x * 0.19 + 43.0, y * 0.19 + 29.0, seed + 461)
+
+    out: dict[str, float] = {}
+
+    # 1. Iron: mountains, hills, plateaus, underground, volcanic
+    iron_geo = (
+        0.48 if landform == Landform.MOUNTAIN else
+        0.38 if landform in (Landform.HILL, Landform.PLATEAU) else
+        0.35 if biome in (Biome.UNDERGROUND, Biome.VOLCANIC) else 0.08
+    )
+    iron_val = iron_geo + n_iron * 0.42 - 0.18
+    if iron_val >= 0.26:
+        out["iron"] = round(_clamp(iron_val, 0.0, 1.0), 3)
+
+    # 2. Copper: hills, volcanic, underground, plateaus
+    copp_geo = (
+        0.44 if biome in (Biome.VOLCANIC, Biome.UNDERGROUND) else
+        0.34 if landform in (Landform.HILL, Landform.PLATEAU, Landform.MOUNTAIN) else 0.06
+    )
+    copp_val = copp_geo + n_copp * 0.42 - 0.20
+    if copp_val >= 0.28:
+        out["copper"] = round(_clamp(copp_val, 0.0, 1.0), 3)
+
+    # 3. Gold: tectonic mountains/volcanic veins + alluvial river/delta placers
+    gold_geo = (
+        0.42 if (landform == Landform.MOUNTAIN or biome == Biome.VOLCANIC) else
+        0.30 if (has_river or is_delta) else
+        0.24 if biome == Biome.UNDERGROUND else 0.02
+    )
+    gold_val = gold_geo + n_gold * 0.46 - 0.30
+    if gold_val >= 0.32:
+        out["gold"] = round(_clamp(gold_val, 0.0, 1.0), 3)
+
+    # 4. Silver: high mountains, tundra highlands, underground vaults
+    silv_geo = (
+        0.42 if (biome == Biome.UNDERGROUND or landform == Landform.MOUNTAIN) else
+        0.34 if biome == Biome.TUNDRA else
+        0.20 if landform == Landform.HILL else 0.02
+    )
+    silv_val = silv_geo + n_silv * 0.44 - 0.28
+    if silv_val >= 0.30:
+        out["silver"] = round(_clamp(silv_val, 0.0, 1.0), 3)
+
+    # 5. Coal: sedimentary basins, valleys, hills, forested lowlands
+    coal_geo = (
+        0.44 if landform in (Landform.BASIN, Landform.HILL) else
+        0.30 if landform == Landform.VALLEY else
+        0.22 if biome in (Biome.FOREST, Biome.UNDERGROUND) else 0.06
+    )
+    coal_val = coal_geo + n_coal * 0.42 - 0.22
+    if coal_val >= 0.28:
+        out["coal"] = round(_clamp(coal_val, 0.0, 1.0), 3)
+
+    # 6. Precious stones: volcanic calderas, underground, high alpine mountains
+    gems_geo = (
+        0.48 if biome in (Biome.VOLCANIC, Biome.UNDERGROUND) else
+        0.36 if landform == Landform.MOUNTAIN else 0.0
+    )
+    gems_val = gems_geo + n_gems * 0.45 - 0.30
+    if gems_val >= 0.32:
+        out["precious_stones"] = round(_clamp(gems_val, 0.0, 1.0), 3)
+
+    # 7. Magical minerals: volcanic/underground/high peaks + subterranean karst aquifers
+    magi_geo = (
+        0.42 if biome in (Biome.VOLCANIC, Biome.UNDERGROUND) else
+        0.30 if landform == Landform.MOUNTAIN else
+        0.22 if has_aquifer else 0.04
+    )
+    magi_val = magi_geo + n_magi * 0.46 - 0.28
+    if magi_val >= 0.30:
+        out["magical_minerals"] = round(_clamp(magi_val, 0.0, 1.0), 3)
+
+    # 8. Timber: forests and humid river valleys
+    if biome == Biome.FOREST:
+        out["timber"] = round(_clamp(0.55 + humidity * 0.38 + (0.08 if has_river else 0.0), 0.35, 1.0), 3)
+    elif biome in (Biome.PLAINS, Biome.COASTAL) and (has_river or is_lake) and rainfall >= 0.42:
+        out["timber"] = round(_clamp(0.28 + humidity * 0.28, 0.25, 0.65), 3)
+
+    # 9. Fertile soil: river deltas, river valleys, lakeshores, temperate plains/coastal
+    if biome in (Biome.PLAINS, Biome.COASTAL, Biome.FOREST):
+        fert = (
+            0.35
+            + (0.34 if is_delta else 0.0)
+            + (0.24 if has_river else 0.0)
+            + (0.18 if is_lake else 0.0)
+            + (0.14 if landform in (Landform.VALLEY, Landform.PLAIN) else -0.06)
+            + rainfall * 0.20
+            - max(0.0, elevation - 0.55) * 0.45
+        )
+        if fert >= 0.32:
+            out["fertile_soil"] = round(_clamp(fert, 0.0, 1.0), 3)
+
+    # Canon geography resource guarantees
+    if pin is not None and pin.ensure_resources:
+        for rname, min_val in pin.ensure_resources.items():
+            if rname in RESOURCE_TYPES:
+                out[rname] = round(max(out.get(rname, 0.0), _clamp(min_val, 0.0, 1.0)), 3)
+
+    return out
+
+
+def generate_world_map(
+    seed: int,
+    width: int = 60,
+    height: int = 60,
+    *,
+    canon_pins: list[CanonGeographyPin | dict[str, Any]] | None = None,
+) -> WorldMap:
+    """
+    Generate a deterministic 60x60 fantasy continent via the Phase 3 6-stage geography pipeline:
+      1. Elevation & Landforms (Mountain, Hill, Plain, Valley, Plateau, Basin, Ocean)
+      2. Wind Patterns & Orographic Rainfall (Rain Shadow)
+      3. D8 Downhill Hydrology (Rivers, Basin Lakes, Watersheds, River Deltas, Underground Aquifers)
+      4. Temperature, Humidity & Seasonal Variation
+      5. Ecological Biome + Sub-Biome Matrix (respecting locked Canon Geography Pins)
+      6. Geology & Biome-driven Natural Resources (9 types) + balanced yield coupling
+    """
+    danger_corridor_x = round(width * 0.57, 1)
+    pins = [CanonGeographyPin.from_any(p) for p in (canon_pins or [])]
+    locked = _build_canon_mask(width, height, pins)
+
+    # Stage 1: Elevation & Landforms
+    elev, slope, landform, volc, cav = _generate_elevation_and_landforms(seed, width, height, locked)
+
+    # Stage 2: Prevailing Winds & Orographic Rainfall
+    wind_dx, wind_dy, rainfall = _generate_wind_and_rainfall(seed, width, height, elev, landform)
+
+    # Stage 3: Hydrology (Rivers, Lakes, Watersheds, Deltas, Underground Water Systems)
+    rivers, lakes, watersheds, deltas, underground_waters, hydro = _generate_hydrology(
+        seed, width, height, elev, slope, landform, rainfall, cav, locked
+    )
+
+    # Stage 4: Temperature, Humidity & Seasonal Variation
+    temperature, humidity, seasonal = _generate_climate_completion(
+        seed, width, height, elev, landform, rainfall, volc, hydro
+    )
+
+    # Stage 5: Ecological Biome & Sub-Biome Classification (protecting locked canon tiles)
+    raw_biomes, sub_biomes = _classify_biomes(
+        width, height, elev, landform, temperature, rainfall, humidity, volc, cav, hydro, locked
+    )
+
+    river_grid = hydro["river"]
+    lake_grid = hydro["lake"]
+    delta_grid = hydro["delta"]
+    watershed_grid = hydro["watershed"]
+    aquifer_grid = hydro["aquifer"]
+    flow_grid = hydro["flow"]
+
+    # Stage 6: Natural Resources & Balanced MapTile Materialization
     tiles: list[MapTile] = []
     for y in range(height):
         for x in range(width):
             b = raw_biomes[y][x]
+            lf = landform[y][x]
             prof = BIOME_PROFILES[b]
-            # UNDERGROUND is shielded from surface Dragon Migration; eastern surface & VOLCANIC are danger zones
+            pin = locked.get((x, y))
+            rid = river_grid[y][x]
+            is_lk = bool(lake_grid[y][x])
+            is_dt = bool(delta_grid[y][x])
+            aq_id = aquifer_grid[y][x]
+
+            res = _compute_tile_resources(
+                x=x,
+                y=y,
+                seed=seed,
+                biome=b,
+                landform=lf,
+                elevation=elev[y][x],
+                rainfall=rainfall[y][x],
+                humidity=humidity[y][x],
+                has_river=(rid is not None),
+                is_lake=is_lk,
+                is_delta=is_dt,
+                has_aquifer=(aq_id is not None),
+                pin=pin,
+            )
+
+            # Balanced gameplay yield modifiers (preserving 10,000-year simulation stability)
+            if b == Biome.OCEAN:
+                food_y = 0.0
+                def_v = 0.0
+                min_r = 0.0
+                cap_v = 0
+            else:
+                fert = res.get("fertile_soil", 0.0)
+                water_food = (0.14 if is_dt else 0.0) + (0.08 if rid is not None else 0.0) + (0.05 if is_lk else 0.0)
+                food_y = round(_clamp(prof.base_food_yield + water_food + fert * 0.14 - 0.04, 0.35, 1.72), 3)
+
+                lf_def = (
+                    0.55 if lf == Landform.MOUNTAIN else
+                    0.30 if lf in (Landform.HILL, Landform.PLATEAU) else
+                    0.15 if rid is not None else 0.0
+                )
+                def_v = round(_clamp(prof.base_defense + lf_def, 0.6, 4.8), 2)
+
+                metal_sum = (
+                    res.get("iron", 0.0) * 0.35
+                    + res.get("copper", 0.0) * 0.25
+                    + res.get("gold", 0.0) * 0.40
+                    + res.get("silver", 0.0) * 0.30
+                    + res.get("coal", 0.0) * 0.25
+                    + res.get("precious_stones", 0.0) * 0.45
+                    + res.get("magical_minerals", 0.0) * 0.50
+                )
+                min_r = round(_clamp(prof.mineral_richness + metal_sum * 0.45, 0.25, 3.2), 3)
+
+                cap_mult = _clamp(0.90 + water_food * 0.65 + fert * 0.14, 0.85, 1.20)
+                cap_v = int(round(prof.carrying_capacity * cap_mult))
+
             in_danger = (b == Biome.VOLCANIC) or (
                 b not in (Biome.OCEAN, Biome.UNDERGROUND) and x >= danger_corridor_x
             )
@@ -401,19 +1732,57 @@ def generate_world_map(seed: int, width: int = 60, height: int = 60) -> WorldMap
                     x=x,
                     y=y,
                     biome=b,
-                    base_food_yield=prof.base_food_yield,
-                    base_defense=prof.base_defense,
-                    mineral_richness=prof.mineral_richness,
+                    base_food_yield=food_y,
+                    base_defense=def_v,
+                    mineral_richness=min_r,
                     disaster_risk=prof.disaster_risk,
-                    carrying_capacity=prof.carrying_capacity,
+                    carrying_capacity=cap_v,
                     is_danger_zone=in_danger,
+                    elevation=elev[y][x],
+                    slope=slope[y][x],
+                    landform=lf,
+                    sub_biome=sub_biomes[y][x],
+                    watershed_id=watershed_grid[y][x],
+                    river_id=rid,
+                    is_lake=is_lk,
+                    is_delta=is_dt,
+                    water_flow=round(flow_grid[y][x], 2),
+                    aquifer_id=aq_id,
+                    has_underground_water=(aq_id is not None),
+                    temperature=temperature[y][x],
+                    rainfall=rainfall[y][x],
+                    humidity=humidity[y][x],
+                    seasonal_variation=seasonal[y][x],
+                    wind_dx=wind_dx[y][x],
+                    wind_dy=wind_dy[y][x],
+                    resources=res,
+                    canon_feature_id=pin.id if pin is not None else None,
                 )
             )
 
-    return WorldMap(width=width, height=height, seed=seed, tiles=tiles, danger_corridor_x=danger_corridor_x)
+    return WorldMap(
+        width=width,
+        height=height,
+        seed=seed,
+        tiles=tiles,
+        danger_corridor_x=danger_corridor_x,
+        rivers=rivers,
+        lakes=lakes,
+        watersheds=watersheds,
+        deltas=deltas,
+        underground_waters=underground_waters,
+        canon_pins=pins,
+    )
 
 
-def _ensure_minimum_biome_clusters(grid: list[list[Biome]], width: int, height: int) -> None:
+def _ensure_minimum_biome_clusters(
+    grid: list[list[Biome]],
+    width: int,
+    height: int,
+    *,
+    locked: dict[tuple[int, int], CanonGeographyPin] | None = None,
+) -> None:
+    locked_coords = locked or {}
     counts: dict[Biome, int] = {b: 0 for b in Biome}
     for row in grid:
         for b in row:
@@ -432,4 +1801,5 @@ def _ensure_minimum_biome_clusters(grid: list[list[Biome]], width: int, height: 
             for dy in range(-2, 3):
                 for dx in range(-2, 3):
                     nx, ny = max(2, min(width - 3, cx + dx)), max(2, min(height - 3, cy + dy))
-                    grid[ny][nx] = biome
+                    if (nx, ny) not in locked_coords:
+                        grid[ny][nx] = biome

@@ -26,7 +26,16 @@ CREATE TABLE IF NOT EXISTS regions (
     relic_richness REAL NOT NULL,
     carrying_capacity INTEGER NOT NULL,
     discovered INTEGER NOT NULL,
-    settled_by INTEGER
+    settled_by INTEGER,
+    landform TEXT NOT NULL DEFAULT 'PLAIN',
+    sub_biome TEXT NOT NULL DEFAULT 'Rolling Grasslands',
+    elevation REAL NOT NULL DEFAULT 0.35,
+    temperature REAL NOT NULL DEFAULT 15.0,
+    rainfall REAL NOT NULL DEFAULT 0.5,
+    humidity REAL NOT NULL DEFAULT 0.5,
+    has_river INTEGER NOT NULL DEFAULT 0,
+    resources_json TEXT NOT NULL DEFAULT '{}',
+    canon_feature_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS settlements (
@@ -530,6 +539,14 @@ CREATE TABLE IF NOT EXISTS generation_provenance (
     metadata_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS geography_features (
+    feature_key TEXT PRIMARY KEY,
+    feature_type TEXT NOT NULL,
+    feature_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    summary_json TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
 CREATE INDEX IF NOT EXISTS idx_events_year ON events(year);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
@@ -681,8 +698,10 @@ def save_simulation(
                 """
                 INSERT INTO regions (
                     id, name, biome, x, y, is_danger_zone, fertility,
-                    relic_richness, carrying_capacity, discovered, settled_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    relic_richness, carrying_capacity, discovered, settled_by,
+                    landform, sub_biome, elevation, temperature, rainfall,
+                    humidity, has_river, resources_json, canon_feature_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -697,10 +716,138 @@ def save_simulation(
                         r.carrying_capacity,
                         int(r.discovered),
                         r.settled_by,
+                        r.landform,
+                        r.sub_biome,
+                        r.elevation,
+                        r.temperature,
+                        r.rainfall,
+                        r.humidity,
+                        int(r.has_river),
+                        json.dumps(r.resources),
+                        r.canon_feature_id,
                     )
                     for r in world.regions.values()
                 ],
             )
+
+            wm = world.world_map
+            if wm is not None and hasattr(wm, "rivers"):
+                geo_rows: list[tuple[str, str, str, str, str]] = []
+                for r in wm.rivers:
+                    geo_rows.append(
+                        (
+                            f"river:{r.id}",
+                            "RIVER",
+                            str(r.id),
+                            r.name,
+                            json.dumps(
+                                {
+                                    "source": list(r.source),
+                                    "mouth": list(r.mouth),
+                                    "length": r.length,
+                                    "discharge": round(r.discharge, 2),
+                                    "watershed_id": r.watershed_id,
+                                    "has_delta": r.has_delta,
+                                }
+                            ),
+                        )
+                    )
+                for lk in wm.lakes:
+                    geo_rows.append(
+                        (
+                            f"lake:{lk.id}",
+                            "LAKE",
+                            str(lk.id),
+                            lk.name,
+                            json.dumps(
+                                {
+                                    "center": list(lk.center),
+                                    "tile_count": len(lk.tiles),
+                                    "elevation": round(lk.elevation, 3),
+                                    "is_basin_lake": lk.is_basin_lake,
+                                }
+                            ),
+                        )
+                    )
+                for ws in wm.watersheds:
+                    geo_rows.append(
+                        (
+                            f"watershed:{ws.id}",
+                            "WATERSHED",
+                            str(ws.id),
+                            ws.name,
+                            json.dumps(
+                                {
+                                    "outlet": list(ws.outlet),
+                                    "tile_count": ws.tile_count,
+                                    "river_ids": list(ws.river_ids),
+                                    "mean_elevation": round(ws.mean_elevation, 3),
+                                }
+                            ),
+                        )
+                    )
+                for dt in wm.deltas:
+                    geo_rows.append(
+                        (
+                            f"delta:{dt.id}",
+                            "RIVER_DELTA",
+                            str(dt.id),
+                            dt.name,
+                            json.dumps(
+                                {
+                                    "river_id": dt.river_id,
+                                    "mouth": list(dt.mouth),
+                                    "tile_count": len(dt.tiles),
+                                    "fertility_bonus": dt.fertility_bonus,
+                                }
+                            ),
+                        )
+                    )
+                for aq in wm.underground_waters:
+                    geo_rows.append(
+                        (
+                            f"aquifer:{aq.id}",
+                            "UNDERGROUND_WATER",
+                            str(aq.id),
+                            aq.name,
+                            json.dumps(
+                                {
+                                    "tile_count": len(aq.tiles),
+                                    "spring_tiles": [list(s) for s in aq.spring_tiles],
+                                    "depth_tier": aq.depth_tier,
+                                    "connected_caverns": aq.connected_caverns,
+                                }
+                            ),
+                        )
+                    )
+                for pin in wm.canon_pins:
+                    geo_rows.append(
+                        (
+                            f"canon_pin:{pin.id}",
+                            "CANON_PIN",
+                            pin.id,
+                            pin.name,
+                            json.dumps(
+                                {
+                                    "x": pin.x,
+                                    "y": pin.y,
+                                    "radius": pin.radius,
+                                    "biome": pin.biome,
+                                    "landform": pin.landform,
+                                    "ensure_resources": pin.ensure_resources,
+                                }
+                            ),
+                        )
+                    )
+                if geo_rows:
+                    conn.executemany(
+                        """
+                        INSERT INTO geography_features (
+                            feature_key, feature_type, feature_id, name, summary_json
+                        ) VALUES (?, ?, ?, ?, ?)
+                        """,
+                        geo_rows,
+                    )
 
             conn.executemany(
                 """
@@ -2029,6 +2176,52 @@ def load_worldgen_meta(db_path: str | Path) -> dict[str, Any]:
             "SELECT key, value FROM run_meta WHERE key IN ('worldgen_version', 'worldgen_fingerprint', 'generator_versions', 'provenance_records')"
         ).fetchall()
         return {k: json.loads(v) for k, v in rows}
+    finally:
+        conn.close()
+
+
+def load_geography_features(
+    db_path: str | Path,
+    *,
+    feature_type: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted hydrology & canon geography features (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='geography_features'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        if feature_type is not None:
+            rows = conn.execute(
+                "SELECT * FROM geography_features WHERE feature_type = ? ORDER BY feature_key ASC",
+                (feature_type.upper(),),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM geography_features ORDER BY feature_type ASC, feature_key ASC"
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["summary"] = json.loads(d.pop("summary_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_geography_summary(db_path: str | Path) -> dict[str, Any]:
+    """Load enriched biome_grid geography metadata from run_meta."""
+    conn = sqlite3.connect(db_path)
+    try:
+        row = conn.execute("SELECT value FROM run_meta WHERE key = 'biome_grid'").fetchone()
+        if not row:
+            return {}
+        data = json.loads(row[0])
+        return dict(data) if isinstance(data, dict) else {}
     finally:
         conn.close()
 

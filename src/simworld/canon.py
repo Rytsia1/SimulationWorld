@@ -24,6 +24,7 @@ class CanonEntityType(str, Enum):
     HISTORICAL_EVENT = "HISTORICAL_EVENT"
     MAGICAL_LAW = "MAGICAL_LAW"
     UNIQUE_ARTIFACT = "UNIQUE_ARTIFACT"
+    GEOGRAPHIC_FEATURE = "GEOGRAPHIC_FEATURE"
 
 
 class EnforcementMode(str, Enum):
@@ -913,7 +914,76 @@ class CanonValidator:
                     )
                 seen[key] = art.id
 
+        # 4. Canonical Geographic Feature integrity
+        wm = getattr(world, "world_map", None)
+        if wm is not None and hasattr(wm, "tile_at"):
+            for pin in extract_geography_pins(self.registry):
+                if not pin.get("lock_biome", True):
+                    continue
+                tile = wm.tile_at(pin["x"], pin["y"])
+                req_biome = pin.get("biome")
+                if req_biome and tile.biome.value != str(req_biome):
+                    violations.append(
+                        CanonViolation(
+                            code="CANON_GEOGRAPHY_BIOME_VIOLATION",
+                            message=(
+                                f"Canonical geographic feature '{pin['name']}' ({pin['id']}) at "
+                                f"({pin['x']}, {pin['y']}) expected biome '{req_biome}', found '{tile.biome.value}'."
+                            ),
+                            entity_id=pin["id"],
+                            constraint="allow_modify_immutable_entities",
+                            field_name="biome",
+                        )
+                    )
+                req_landform = pin.get("landform")
+                tile_lf = getattr(tile, "landform", None)
+                tile_lf_val = tile_lf.value if hasattr(tile_lf, "value") else tile_lf
+                if req_landform and tile_lf_val is not None and str(tile_lf_val) != str(req_landform):
+                    violations.append(
+                        CanonViolation(
+                            code="CANON_GEOGRAPHY_LANDFORM_VIOLATION",
+                            message=(
+                                f"Canonical geographic feature '{pin['name']}' ({pin['id']}) at "
+                                f"({pin['x']}, {pin['y']}) expected landform '{req_landform}', found '{tile_lf_val}'."
+                            ),
+                            entity_id=pin["id"],
+                            constraint="allow_modify_immutable_entities",
+                            field_name="landform",
+                        )
+                    )
+
         return self.enforce(ValidationResult(valid=not violations, violations=violations))
+
+
+def extract_geography_pins(registry: CanonRegistry) -> list[dict[str, Any]]:
+    """Extract deterministic sorted canonical geographic feature pin definitions from CanonRegistry."""
+    pins: list[dict[str, Any]] = []
+    for ent in registry.list_entities(CanonEntityType.GEOGRAPHIC_FEATURE):
+        attrs = ent.attributes
+        if "x" not in attrs or "y" not in attrs:
+            continue
+        pins.append(
+            {
+                "id": ent.id,
+                "name": ent.name,
+                "x": int(attrs["x"]),
+                "y": int(attrs["y"]),
+                "radius": int(attrs.get("radius", 2)),
+                "biome": str(attrs["biome"]) if attrs.get("biome") else None,
+                "landform": str(attrs["landform"]) if attrs.get("landform") else None,
+                "min_elevation": (
+                    float(attrs["min_elevation"]) if attrs.get("min_elevation") is not None else None
+                ),
+                "max_elevation": (
+                    float(attrs["max_elevation"]) if attrs.get("max_elevation") is not None else None
+                ),
+                "lock_biome": bool(attrs.get("lock_biome", True)),
+                "ensure_resources": {
+                    str(k): float(v) for k, v in dict(attrs.get("ensure_resources", {})).items()
+                },
+            }
+        )
+    return pins
 
 
 def _bootstrap_pantheon_entities(registry: CanonRegistry) -> None:

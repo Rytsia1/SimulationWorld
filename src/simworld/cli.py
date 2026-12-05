@@ -30,6 +30,8 @@ from simworld.storage import (
     load_canon_constraints,
     load_canon_entities,
     load_dungeons,
+    load_geography_features,
+    load_geography_summary,
     load_historical_anchors,
     load_provenance,
     load_worldgen_meta,
@@ -185,6 +187,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_prv.add_argument("--type", dest="entity_type", type=str, default=None, help="Filter records by entity_type (e.g. settlement, culture, deity)")
     p_prv.add_argument("--generator", dest="generator_name", type=str, default=None, help="Filter records by generator name (e.g. geography, cultures)")
     p_prv.add_argument("--limit", type=int, default=30, help="Max provenance records to print (default: 30; 0=all)")
+
+    # 19. geography
+    p_geo = sub.add_parser("geography", help="Inspect landforms, hydrology (rivers, lakes, watersheds, deltas, aquifers), climate, resources & canon pins.")
+    p_geo.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_geo.add_argument("--type", dest="feature_type", type=str, default=None, help="Filter features by type (RIVER, LAKE, WATERSHED, RIVER_DELTA, UNDERGROUND_WATER, CANON_PIN)")
 
     return parser
 
@@ -543,6 +550,39 @@ def main(argv: list[str] | None = None) -> int:
                     f"  #{r['sequence']:>3} [{r['record_key']:<28}] gen={r['generator_name']}@{r['generator_version']} "
                     f"Y{r['simulation_year']} seed={r['seed']}{tmpl}{parents}{canon}"
                 )
+        return 0
+
+    if args.command == "geography":
+        summary = load_geography_summary(args.db)
+        features = load_geography_features(args.db, feature_type=args.feature_type)
+        print(
+            f"=== WORLD GEOGRAPHY ({summary.get('width', '?')}x{summary.get('height', '?')} | "
+            f"{len(features)} features) ==="
+        )
+        lf_dist = summary.get("landformDistribution") or {}
+        if lf_dist:
+            print("\nLandforms:")
+            print("  " + ", ".join(f"{k}: {v}" for k, v in lf_dist.items()))
+        clim = summary.get("climateSummary") or {}
+        if clim:
+            print(
+                f"\nClimate Summary: Avg Temp {clim.get('avgTemperature')}C "
+                f"(min {clim.get('minTemperature')}C, max {clim.get('maxTemperature')}C) | "
+                f"Avg Rain {clim.get('avgRainfall')} | Avg Humidity {clim.get('avgHumidity')} | "
+                f"Avg Seasonality {clim.get('avgSeasonalVariation')}"
+            )
+        res_sum = summary.get("resourceSummary") or {}
+        if res_sum:
+            print("\nNatural Resources (9 types):")
+            for rname, rstat in res_sum.items():
+                print(
+                    f"  - {rname:<18} tiles={rstat.get('tiles', 0):>4} | "
+                    f"avg={rstat.get('avgRichness', 0.0):.3f} | max={rstat.get('maxRichness', 0.0):.3f}"
+                )
+        if features:
+            print("\nGeography Features:")
+            for f in features:
+                print(f"  [{f['feature_type']:<17}] {f['name']:<28} {json.dumps(f['summary'])}")
         return 0
 
     return 1

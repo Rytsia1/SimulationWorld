@@ -21,7 +21,7 @@ from simworld.generation import seeds as _gen_seeds
 from simworld.canon import AnchorMode, CanonEntityType, EnforcementMode
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.models import Biome, DiplomacyStatus, FactionTier
-from simworld.world_map import WorldMap
+from simworld.world_map import Landform, WorldMap
 
 PERSISTENCE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -59,6 +59,7 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
     "DiplomacyStatus": DiplomacyStatus,
     "EnforcementMode": EnforcementMode,
     "FactionTier": FactionTier,
+    "Landform": Landform,
 }
 
 _DATACLASS_REGISTRY: dict[str, type[Any]] = {
@@ -95,6 +96,12 @@ def _encode_value(obj: Any) -> Any:
                 [_encode_value(b), [t.y * obj.width + t.x for t in lst]]
                 for b, lst in obj._habitable_by_biome.items()
             ],
+            "rivers": [_encode_value(r) for r in obj.rivers],
+            "lakes": [_encode_value(lk) for lk in obj.lakes],
+            "watersheds": [_encode_value(ws) for ws in obj.watersheds],
+            "deltas": [_encode_value(dt) for dt in obj.deltas],
+            "underground_waters": [_encode_value(aq) for aq in obj.underground_waters],
+            "canon_pins": [_encode_value(p) for p in obj.canon_pins],
         }
     if is_dataclass(obj) and not isinstance(obj, type):
         cls_name = type(obj).__name__
@@ -134,6 +141,12 @@ def _decode_value(obj: Any) -> Any:
                 seed=int(obj["seed"]),
                 tiles=tiles,
                 danger_corridor_x=float(obj["danger_corridor_x"]),
+                rivers=[_decode_value(r) for r in obj.get("rivers", [])],
+                lakes=[_decode_value(lk) for lk in obj.get("lakes", [])],
+                watersheds=[_decode_value(ws) for ws in obj.get("watersheds", [])],
+                deltas=[_decode_value(dt) for dt in obj.get("deltas", [])],
+                underground_waters=[_decode_value(aq) for aq in obj.get("underground_waters", [])],
+                canon_pins=[_decode_value(p) for p in obj.get("canon_pins", [])],
             )
             if "hab_idx" in obj:
                 wm._habitable_by_biome = {

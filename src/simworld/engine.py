@@ -265,6 +265,11 @@ class SimulationEngine:
         self._bond_cd: dict[int, int] = {}
         self._war_cd: dict[int, int] = {}
         self._causality = CausalityTracker()
+        self._pending_timeline_anchor_years: set[int] = {
+            a.year
+            for a in self.canon.anchors.values()
+            if a.anchor_mode == AnchorMode.TIMELINE_EVENT and not a.triggered
+        }
         self._initialized: bool = False
         self._ticks_completed: int = 0
 
@@ -363,6 +368,11 @@ class SimulationEngine:
         engine.worldgen_fingerprint = engine.seed_manager.compute_fingerprint(
             engine.generator_registry.version_manifest()
         )
+        engine._pending_timeline_anchor_years = {
+            a.year
+            for a in engine.canon.anchors.values()
+            if a.anchor_mode == AnchorMode.TIMELINE_EVENT and not a.triggered
+        }
         return engine
 
     def _emit(
@@ -423,6 +433,8 @@ class SimulationEngine:
         """Emit any untriggered canonical TIMELINE_EVENT anchors scheduled for the current year."""
         if not self.config.enable_canon_anchors:
             return
+        if self.world.year not in self._pending_timeline_anchor_years:
+            return
         for anchor in self.canon.anchors_for_year(self.world.year, mode=AnchorMode.TIMELINE_EVENT):
             if anchor.triggered:
                 continue
@@ -436,6 +448,7 @@ class SimulationEngine:
             )
             anchor.triggered = True
             anchor.triggered_event_id = ev.id
+        self._pending_timeline_anchor_years.discard(self.world.year)
 
     def step_year(self, capture_snapshot: bool | None = None) -> TickResult:
         """Advance the simulation by exactly one year (1 tick = 1 year).

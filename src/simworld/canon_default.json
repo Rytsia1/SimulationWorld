@@ -190,6 +190,53 @@
       },
       "tags": ["artifact", "unique", "pre_timeline"],
       "era": "Pre-Timeline"
+    },
+    {
+      "id": "geo:riftfall_shore",
+      "entity_type": "GEOGRAPHIC_FEATURE",
+      "name": "Riftfall Landing Shore",
+      "immutable": true,
+      "summary": "The fertile western coastal bay where the 100 Outsider Humans made landfall in Year 1.",
+      "immutable_fields": ["id", "name", "x", "y", "biome", "landform"],
+      "attributes": {
+        "x": 8,
+        "y": 30,
+        "radius": 2,
+        "biome": "COASTAL",
+        "landform": "PLAIN",
+        "min_elevation": 0.28,
+        "max_elevation": 0.42,
+        "lock_biome": true,
+        "ensure_resources": {
+          "fertile_soil": 0.72
+        }
+      },
+      "tags": ["geography", "landmark", "core_canon"],
+      "era": "Primordial"
+    },
+    {
+      "id": "geo:dragonspine_ridge",
+      "entity_type": "GEOGRAPHIC_FEATURE",
+      "name": "Eastern Dragonspine Ridge",
+      "immutable": true,
+      "summary": "The jagged eastern volcanic mountain chain anchoring the Great Dragon Migration corridor.",
+      "immutable_fields": ["id", "name", "x", "y", "biome", "landform"],
+      "attributes": {
+        "x": 44,
+        "y": 30,
+        "radius": 3,
+        "biome": "VOLCANIC",
+        "landform": "MOUNTAIN",
+        "min_elevation": 0.78,
+        "max_elevation": 0.96,
+        "lock_biome": true,
+        "ensure_resources": {
+          "iron": 0.75,
+          "magical_minerals": 0.70
+        }
+      },
+      "tags": ["geography", "landmark", "core_canon"],
+      "era": "Primordial"
     }
   ],
   "historical_anchors": [
