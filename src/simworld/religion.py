@@ -344,14 +344,22 @@ MAX_DOCTRINE_VARIATIONS = 36
 # ---------------------------------------------------------------------------
 
 def _pick_living_leader(world: World, s: Settlement, rng: random.Random) -> int | None:
-    """Pick a living adult character in settlement s suited to lead a religious institution."""
-    candidates = [
-        c for c in world.characters.values()
-        if c.alive and c.settlement_id == s.id and c.age >= 18 and not c.is_lich
-    ]
-    if not candidates:
-        return s.ruler_id if (s.ruler_id and s.ruler_id in world.characters and world.characters[s.ruler_id].alive) else None
-    candidates.sort(
+    """Pick a living adult character in settlement s in O(1) without scanning all historical characters."""
+    ruler = world.characters.get(s.ruler_id) if s.ruler_id is not None else None
+    pool: list[Character] = []
+    if ruler is not None and ruler.alive:
+        pool.append(ruler)
+        if ruler.spouse_id is not None:
+            sp = world.characters.get(ruler.spouse_id)
+            if sp is not None and sp.alive and sp.age >= 18 and not sp.is_lich:
+                pool.append(sp)
+        for cid in ruler.children_ids:
+            ch = world.characters.get(cid)
+            if ch is not None and ch.alive and ch.age >= 18 and not ch.is_lich:
+                pool.append(ch)
+    if not pool:
+        return None
+    pool.sort(
         key=lambda c: (
             1 if c.dnd_class in ("Cleric", "Paladin", "Druid", "Monk") else 0,
             1 if c.id != s.ruler_id else 0,
@@ -360,8 +368,7 @@ def _pick_living_leader(world: World, s: Settlement, rng: random.Random) -> int 
         ),
         reverse=True,
     )
-    top = candidates[: min(3, len(candidates))]
-    return rng.choice(top).id
+    return rng.choice(pool[: min(3, len(pool))]).id
 
 
 def _title_for(deity_id: str, inst_type: ReligiousInstitutionType) -> str:

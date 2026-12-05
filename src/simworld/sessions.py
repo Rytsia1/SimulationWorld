@@ -353,6 +353,59 @@ class SessionManager:
         self._sessions[session_id] = session
         return session
 
+    def ensure_store(self) -> SessionStore:
+        """Return active SessionStore, lazily creating output/live_sessions.db if none was configured."""
+        if self.store is None:
+            default_db = Path("output") / "live_sessions.db"
+            default_db.parent.mkdir(parents=True, exist_ok=True)
+            self.db_path = str(default_db)
+            self.store = SessionStore(default_db)
+        return self.store
+
+    async def start_from_generated_world(
+        self,
+        world_id: str,
+        *,
+        target_ticks_per_sec: float = 20.0,
+        full_snapshot_interval: int = 10,
+        buffer_size: int = 512,
+        checkpoint_interval: int = 50,
+        max_checkpoints: int = 10,
+        auto_start: bool = True,
+    ) -> SimulationSession:
+        """Launch a Live Simulation session initialized from a validated saved generated world (Step 12.5)."""
+        store = self.ensure_store()
+        saved = store.get_generated_world(world_id, include_blob=True)
+        if saved is None:
+            raise KeyError(f"Generated world '{world_id}' not found")
+        if not saved.get("validation", {}).get("valid", False):
+            raise ValueError(f"Generated world '{world_id}' did not pass Quality Control validation")
+
+        cfg = saved["config"]
+        session_id = uuid.uuid4().hex[:12]
+        session_cfg = {
+            "seed": int(saved["seed"]),
+            "years": int(cfg.get("years", 10_000)),
+            "snapshot_interval": int(cfg.get("snapshot_interval", 10)),
+            "target_ticks_per_sec": target_ticks_per_sec,
+            "full_snapshot_interval": full_snapshot_interval,
+            "buffer_size": buffer_size,
+            "checkpoint_interval": checkpoint_interval,
+            "max_checkpoints": max_checkpoints,
+            "generated_world_id": world_id,
+        }
+        ckpt_id = store.seed_session_from_blob(
+            session_id=session_id,
+            seed=int(saved["seed"]),
+            config_dict=session_cfg,
+            state_blob=saved["state_blob"],
+        )
+        return await self.restore_session(
+            session_id,
+            checkpoint_id=ckpt_id,
+            auto_start=auto_start,
+        )
+
     def get_session(self, session_id: str) -> SimulationSession:
         if session_id not in self._sessions:
             raise KeyError(session_id)

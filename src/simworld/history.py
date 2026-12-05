@@ -541,17 +541,26 @@ def update_historical_memory_20y(
             )
             break
 
-    # 4. Mythologize Notable Deceased Historical Figures into Legends
+    # 4. Mythologize Notable Deceased Historical Figures into Legends (O(1) tail scan)
     if len(world.historical_memories) < MAX_HISTORICAL_MEMORIES:
-        notable_dead = [
-            c
-            for c in world.characters.values()
-            if not c.alive
-            and c.death_year is not None
-            and (world.year - c.death_year) >= 30
-            and (c.is_chosen or c.is_dragon_tamer or c.level >= 9 or c.reputation >= 55.0)
-            and (MemoryKind.HERO_LEGEND, f"character:{c.id}") not in existing_keys
-        ]
+        notable_dead = []
+        # Scan recent event actors (last 400 events) in O(1) instead of scanning all historical characters
+        seen_cids: set[int] = set()
+        for ev in reversed(events[-400:]):
+            for cid in ev.actor_ids:
+                if cid in seen_cids:
+                    continue
+                seen_cids.add(cid)
+                c = world.characters.get(cid)
+                if (
+                    c is not None
+                    and not c.alive
+                    and c.death_year is not None
+                    and (world.year - c.death_year) >= 30
+                    and (c.is_chosen or c.is_dragon_tamer or c.level >= 9 or c.reputation >= 55.0)
+                    and (MemoryKind.HERO_LEGEND, f"character:{c.id}") not in existing_keys
+                ):
+                    notable_dead.append(c)
         if notable_dead:
             notable_dead.sort(key=lambda c: (c.reputation + c.level * 5.0, -c.id), reverse=True)
             hero = notable_dead[0]

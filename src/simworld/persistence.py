@@ -18,6 +18,7 @@ from simworld import arcane_research as _arcane_research
 from simworld import canon as _canon
 from simworld import characters as _characters
 from simworld import civilizations as _civilizations
+from simworld import config as _config
 from simworld import history as _history
 from simworld import languages as _languages
 from simworld import models as _models
@@ -27,6 +28,7 @@ from simworld import species as _species
 from simworld import world_map as _world_map
 from simworld.ancients import RuinType
 from simworld.arcane_research import ArcaneInstitutionType, MagicalDiscoveryCategory
+from simworld.config import GeographyProfile, WorldSizePreset
 from simworld.history import ConsequenceCategory, MemoryKind
 from simworld.generation import provenance as _gen_provenance
 from simworld.generation import seeds as _gen_seeds
@@ -67,6 +69,18 @@ CREATE TABLE IF NOT EXISTS session_checkpoints (
 
 CREATE INDEX IF NOT EXISTS idx_session_checkpoints_sid_year
     ON session_checkpoints (session_id, year DESC, checkpoint_id DESC);
+
+CREATE TABLE IF NOT EXISTS generated_worlds (
+    world_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    seed INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    config_json TEXT NOT NULL,
+    preview_json TEXT NOT NULL,
+    validation_json TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    state_blob BLOB NOT NULL
+);
 """
 
 # Explicit allow-lists for safe, lossless typed JSON serialization (no pickle).
@@ -82,6 +96,7 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
     "FactionTier": FactionTier,
     "FoodWebRelation": FoodWebRelation,
     "GenderSystem": GenderSystem,
+    "GeographyProfile": GeographyProfile,
     "GovernmentForm": GovernmentForm,
     "InstitutionCategory": InstitutionCategory,
     "Landform": Landform,
@@ -96,12 +111,13 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
     "SpeciesCategory": SpeciesCategory,
     "TrophicRole": TrophicRole,
     "WordOrder": WordOrder,
+    "WorldSizePreset": WorldSizePreset,
 }
 
 _DATACLASS_REGISTRY: dict[str, type[Any]] = {
     "SimulationConfig": SimulationConfig,
 }
-for _mod in (_models, _world_map, _canon, _species, _civilizations, _languages, _characters, _politics, _religion, _arcane_research, _ancients, _history, _gen_seeds, _gen_provenance):
+for _mod in (_config, _models, _world_map, _canon, _species, _civilizations, _languages, _characters, _politics, _religion, _arcane_research, _ancients, _history, _gen_seeds, _gen_provenance):
     for _name in dir(_mod):
         _obj = getattr(_mod, _name)
         if isinstance(_obj, type) and is_dataclass(_obj):
@@ -573,3 +589,141 @@ class SessionStore:
         info, state = self.load_checkpoint(session_id, checkpoint_id=checkpoint_id)
         engine = SimulationEngine.from_state(state)
         return info, engine
+
+    # ------------------------------------------------------------------
+    # Phase 12.5: Saved Initial Generated Worlds
+    # ------------------------------------------------------------------
+    def save_generated_world(
+        self,
+        *,
+        world_id: str,
+        name: str,
+        seed: int,
+        config_dict: dict[str, Any],
+        preview_dict: dict[str, Any],
+        validation_dict: dict[str, Any],
+        state_blob: bytes,
+    ) -> dict[str, Any]:
+        now = _utc_now_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO generated_worlds (
+                    world_id, name, seed, created_at, config_json, preview_json,
+                    validation_json, byte_size, state_blob
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(world_id) DO UPDATE SET
+                    name = excluded.name,
+                    seed = excluded.seed,
+                    created_at = excluded.created_at,
+                    config_json = excluded.config_json,
+                    preview_json = excluded.preview_json,
+                    validation_json = excluded.validation_json,
+                    byte_size = excluded.byte_size,
+                    state_blob = excluded.state_blob
+                """,
+                (
+                    world_id,
+                    name,
+                    int(seed),
+                    now,
+                    json.dumps(config_dict, separators=(",", ":")),
+                    json.dumps(preview_dict, separators=(",", ":")),
+                    json.dumps(validation_dict, separators=(",", ":")),
+                    len(state_blob),
+                    sqlite3.Binary(state_blob),
+                ),
+            )
+            conn.commit()
+        return {
+            "world_id": world_id,
+            "name": name,
+            "seed": int(seed),
+            "created_at": now,
+            "byte_size": len(state_blob),
+            "config": config_dict,
+            "preview": preview_dict,
+            "validation": validation_dict,
+        }
+
+    def list_generated_worlds(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT world_id, name, seed, created_at, config_json, validation_json, byte_size
+                FROM generated_worlds
+                ORDER BY created_at DESC, world_id ASC
+                """
+            ).fetchall()
+        return [
+            {
+                "world_id": str(r["world_id"]),
+                "name": str(r["name"]),
+                "seed": int(r["seed"]),
+                "created_at": str(r["created_at"]),
+                "byte_size": int(r["byte_size"]),
+                "config": json.loads(r["config_json"]),
+                "validation": json.loads(r["validation_json"]),
+            }
+            for r in rows
+        ]
+
+    def get_generated_world(self, world_id: str, *, include_blob: bool = False) -> dict[str, Any] | None:
+        cols = "world_id, name, seed, created_at, config_json, preview_json, validation_json, byte_size"
+        if include_blob:
+            cols += ", state_blob"
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                f"SELECT {cols} FROM generated_worlds WHERE world_id = ?",
+                (world_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        out: dict[str, Any] = {
+            "world_id": str(row["world_id"]),
+            "name": str(row["name"]),
+            "seed": int(row["seed"]),
+            "created_at": str(row["created_at"]),
+            "byte_size": int(row["byte_size"]),
+            "config": json.loads(row["config_json"]),
+            "preview": json.loads(row["preview_json"]),
+            "validation": json.loads(row["validation_json"]),
+        }
+        if include_blob:
+            out["state_blob"] = bytes(row["state_blob"])
+        return out
+
+    def delete_generated_world(self, world_id: str) -> bool:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("DELETE FROM generated_worlds WHERE world_id = ?", (world_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def seed_session_from_blob(
+        self,
+        *,
+        session_id: str,
+        seed: int,
+        config_dict: dict[str, Any],
+        state_blob: bytes,
+    ) -> int:
+        """Create a persisted session row and store a Year-0 initial world blob as its first checkpoint."""
+        now = _utc_now_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO sessions (
+                    session_id, seed, current_year, status, created_at, updated_at, config_json, latest_seq
+                ) VALUES (?, ?, 0, 'IDLE', ?, ?, ?, 0)
+                """,
+                (session_id, int(seed), now, now, json.dumps(config_dict, separators=(",", ":"))),
+            )
+            cur = conn.execute(
+                """
+                INSERT INTO session_checkpoints (session_id, year, seq, reason, created_at, byte_size, state_blob)
+                VALUES (?, 0, 0, 'generated_world', ?, ?, ?)
+                """,
+                (session_id, now, len(state_blob), sqlite3.Binary(state_blob)),
+            )
+            conn.commit()
+            return int(cur.lastrowid)

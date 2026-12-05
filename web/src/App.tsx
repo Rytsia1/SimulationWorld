@@ -14,6 +14,7 @@ import { LiveControlBar } from './components/LiveControlBar';
 import { PopulationChart } from './components/PopulationChart';
 import { SettlementInspector } from './components/SettlementInspector';
 import { TimelineScrubber } from './components/TimelineScrubber';
+import { WorldCreatorModal } from './components/WorldCreatorModal';
 import { WorldMapCanvas } from './components/WorldMapCanvas';
 import { parseJsonOrJsonl } from './data/jsonLoader';
 import { generateMockDataset } from './data/mockGenerator';
@@ -101,6 +102,7 @@ export function App() {
 
   // Import state
   const [importOpen, setImportOpen] = useState<boolean>(false);
+  const [worldCreatorOpen, setWorldCreatorOpen] = useState<boolean>(false);
   const [loadingFile, setLoadingFile] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [windowDragOver, setWindowDragOver] = useState<boolean>(false);
@@ -293,6 +295,18 @@ export function App() {
           </div>
 
           <nav className="flex flex-wrap items-center gap-2" aria-label="Atlas workspace actions">
+            <button
+              type="button"
+              onClick={() => setWorldCreatorOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded border px-3 text-xs font-semibold hover:bg-black/15"
+              style={{
+                borderColor: 'var(--accent-gold)',
+                color: 'var(--accent-gold)',
+              }}
+            >
+              <span>Create World</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setLivePanelOpen((o) => !o)}
@@ -712,6 +726,17 @@ export function App() {
         onClose={() => {
           setImportOpen(false);
           setImportError(null);
+        }}
+      />
+
+      {/* Phase 12: World Generation Interface & Quality Control Modal */}
+      <WorldCreatorModal
+        open={worldCreatorOpen}
+        apiBaseUrl={live.apiBaseUrl}
+        onClose={() => setWorldCreatorOpen(false)}
+        onWorldStarted={(sessionId) => {
+          setLivePanelOpen(true);
+          live.attachSession(sessionId);
         }}
       />
     </div>

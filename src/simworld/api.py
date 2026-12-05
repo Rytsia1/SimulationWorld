@@ -43,6 +43,27 @@ class RestoreSimulationRequest(BaseModel):
     auto_start: bool = Field(default=False)
 
 
+class WorldGenRequest(BaseModel):
+    """Eight-parameter request payload for Phase 12 World Generation Interface."""
+
+    name: str | None = Field(default=None)
+    world_seed: int = Field(default=42)
+    world_size: str = Field(default="STANDARD")
+    geography_profile: str = Field(default="BALANCED")
+    civilization_density: float = Field(default=1.0, ge=0.5, le=2.0)
+    population_density: float = Field(default=1.0, ge=0.5, le=2.0)
+    magical_prevalence: float = Field(default=1.0, ge=0.25, le=2.0)
+    ancient_civ_density: float = Field(default=1.0, ge=0.25, le=1.5)
+    cultural_diversity: float = Field(default=1.0, ge=0.5, le=2.0)
+    years: int = Field(default=10_000, ge=1, le=100_000)
+    snapshot_interval: int = Field(default=10, ge=1, le=1000)
+
+
+class StartGeneratedWorldRequest(BaseModel):
+    target_ticks_per_sec: float = Field(default=20.0, gt=0.0, le=1000.0)
+    auto_start: bool = Field(default=True)
+
+
 def create_app(db_path: str | Path | None = None) -> FastAPI:
     """Create and configure the SimWorld live FastAPI + WebSocket application."""
     effective_db = db_path if db_path is not None else os.environ.get("SIMWORLD_DB_PATH")
@@ -218,6 +239,82 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return session.summary_dict()
+
+    # ------------------------------------------------------------------
+    # Phase 12: World Generation Interface & Quality Control Endpoints
+    # ------------------------------------------------------------------
+    @app.post("/worlds/preview")
+    async def preview_world(req: WorldGenRequest) -> dict[str, Any]:
+        from simworld.config import WorldGenerationConfig
+        from simworld.world_creator import generate_preview_and_validate
+
+        try:
+            gcfg = WorldGenerationConfig.from_dict(req.model_dump())
+            _, preview, report = generate_preview_and_validate(gcfg)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"World preview failed: {exc}") from exc
+        return {"preview": preview, "validation": report.to_dict()}
+
+    @app.post("/worlds/validate")
+    async def validate_world_endpoint(req: WorldGenRequest) -> dict[str, Any]:
+        from simworld.config import WorldGenerationConfig
+        from simworld.world_creator import generate_preview_and_validate
+
+        try:
+            gcfg = WorldGenerationConfig.from_dict(req.model_dump())
+            _, _, report = generate_preview_and_validate(gcfg)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"World validation failed: {exc}") from exc
+        return report.to_dict()
+
+    @app.post("/worlds/save", status_code=status.HTTP_201_CREATED)
+    async def save_world_endpoint(req: WorldGenRequest) -> dict[str, Any]:
+        from simworld.config import WorldGenerationConfig
+        from simworld.world_creator import build_configured_engine, save_validated_world
+
+        try:
+            gcfg = WorldGenerationConfig.from_dict(req.model_dump())
+            engine = build_configured_engine(gcfg)
+            store = manager.ensure_store()
+            saved = save_validated_world(store, engine, gcfg, name=req.name)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Failed to save generated world: {exc}") from exc
+        return saved
+
+    @app.get("/worlds")
+    async def list_saved_worlds() -> dict[str, Any]:
+        store = manager.ensure_store()
+        return {"worlds": store.list_generated_worlds()}
+
+    @app.get("/worlds/{world_id}")
+    async def get_saved_world(world_id: str) -> dict[str, Any]:
+        store = manager.ensure_store()
+        rec = store.get_generated_world(world_id, include_blob=False)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Generated world '{world_id}' not found")
+        return rec
+
+    @app.post("/worlds/{world_id}/start", status_code=status.HTTP_201_CREATED)
+    async def start_saved_world(
+        world_id: str,
+        req: StartGeneratedWorldRequest | None = None,
+    ) -> dict[str, Any]:
+        body = req or StartGeneratedWorldRequest()
+        try:
+            session = await manager.start_from_generated_world(
+                world_id,
+                target_ticks_per_sec=body.target_ticks_per_sec,
+                auto_start=body.auto_start,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Failed to launch live world: {exc}") from exc
         return session.summary_dict()
 
     # ------------------------------------------------------------------

@@ -37,7 +37,17 @@ from simworld.civilizations import (
     ValidationIssue,
     score_settlement_tile,
 )
-from simworld.engine import SimulationConfig, SimulationEngine, SimulationResult, TickResult
+from simworld.config import GeographyProfile, SimulationConfig, WorldGenerationConfig, WorldSizePreset
+from simworld.engine import SimulationEngine, SimulationResult, TickResult
+from simworld.world_creator import (
+    WorldQualityIssue,
+    WorldQualityReport,
+    build_configured_engine,
+    build_world_preview,
+    generate_preview_and_validate,
+    save_validated_world,
+    validate_generated_world,
+)
 from simworld.generation import (
     BaseGenerator,
     DEFAULT_WORLDGEN_VERSION,
@@ -326,6 +336,16 @@ __all__ = [
     "WordOrder",
     "World",
     "WorldDelta",
+    "WorldGenerationConfig",
+    "WorldQualityIssue",
+    "WorldQualityReport",
+    "WorldSizePreset",
+    "GeographyProfile",
+    "build_configured_engine",
+    "build_world_preview",
+    "generate_preview_and_validate",
+    "save_validated_world",
+    "validate_generated_world",
     "WorldUpdate",
     "WorldUpdateBuilder",
     "YearlySnapshot",

@@ -261,6 +261,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_hist.add_argument("--kind", type=str, default=None, help="Filter memories by kind (FALLEN_KINGDOM, MISINTERPRETATION, FORGOTTEN_LANGUAGE, HERO_LEGEND, LEGACY_TRADITION)")
     p_hist.add_argument("--json", action="store_true", help="Emit JSON output")
 
+    # 28. generate (Phase 12: World Generation Interface & Quality Control)
+    p_gen = sub.add_parser("generate", help="Configure, Preview, Validate (6-category QC) & Save a new initial World State.")
+    p_gen.add_argument("--seed", type=int, default=42, help="World seed (default: 42)")
+    p_gen.add_argument("--world-size", type=str, default="STANDARD", choices=["COMPACT", "STANDARD", "LARGE"], help="Map size preset (COMPACT 48x48, STANDARD 60x60, LARGE 80x80)")
+    p_gen.add_argument("--geography-profile", type=str, default="BALANCED", choices=["BALANCED", "ARCHIPELAGO", "HIGHLAND", "VERDANT", "ARID_VOLCANIC"], help="Geography profile bias")
+    p_gen.add_argument("--civ-density", type=float, default=1.0, help="Civilization density (0.5..2.0)")
+    p_gen.add_argument("--pop-density", type=float, default=1.0, help="Population density (0.5..2.0)")
+    p_gen.add_argument("--magic-prevalence", type=float, default=1.0, help="Magical prevalence (0.25..2.0)")
+    p_gen.add_argument("--ancient-density", type=float, default=1.0, help="Ancient civilization density (0.25..1.5)")
+    p_gen.add_argument("--cultural-diversity", type=float, default=1.0, help="Cultural diversity (0.5..2.0)")
+    p_gen.add_argument("--name", type=str, default=None, help="Optional display name for saved world")
+    p_gen.add_argument("--save-db", type=str, default=None, help="Optional SessionStore SQLite DB path to save validated initial world state")
+    p_gen.add_argument("--json", action="store_true", help="Emit JSON preview + validation report")
+
     return parser
 
 
@@ -928,6 +942,78 @@ def main(argv: list[str] | None = None) -> int:
             for v in vals[:10]:
                 print(f"  [{v['severity']}] {v['code']} ({v['entity_type']}:{v['entity_id']}): {v['message']}")
         return 0
+
+    if args.command == "generate":
+        from simworld.config import GeographyProfile, WorldGenerationConfig, WorldSizePreset
+        from simworld.persistence import SessionStore
+        from simworld.world_creator import generate_preview_and_validate, save_validated_world
+
+        gcfg = WorldGenerationConfig(
+            world_seed=args.seed,
+            world_size=WorldSizePreset(args.world_size),
+            geography_profile=GeographyProfile(args.geography_profile),
+            civilization_density=args.civ_density,
+            population_density=args.pop_density,
+            magical_prevalence=args.magic_prevalence,
+            ancient_civ_density=args.ancient_density,
+            cultural_diversity=args.cultural_diversity,
+        )
+        engine, preview, report = generate_preview_and_validate(gcfg)
+        saved_meta = None
+        if args.save_db:
+            if not report.valid:
+                if args.json:
+                    print(json.dumps({"preview": preview, "validation": report.to_dict(), "saved": None}, indent=2))
+                else:
+                    print(f"QUALITY CONTROL FAILED ({report.error_count} errors) — save aborted.")
+                return 1
+            store = SessionStore(args.save_db)
+            saved_meta = save_validated_world(store, engine, gcfg, name=args.name)
+
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "preview": preview,
+                        "validation": report.to_dict(),
+                        "saved": (
+                            {"world_id": saved_meta["world_id"], "name": saved_meta["name"]}
+                            if saved_meta is not None
+                            else None
+                        ),
+                    },
+                    indent=2,
+                )
+            )
+            return 0 if report.valid else 1
+
+        sc = preview["summaryCounts"]
+        print(
+            f"=== WORLD GENERATION PREVIEW (Seed {gcfg.world_seed} | {gcfg.world_size.value} "
+            f"{preview['map']['width']}x{preview['map']['height']} | Profile: {gcfg.geography_profile.value}) ==="
+        )
+        print(
+            f"Settlements: {sc['settlements']} | Civilizations: {sc['civilizations']} | "
+            f"Cultures: {sc['cultures']} | Languages: {sc['languages']} | "
+            f"Ancient Ruins: {sc['ancientRuins']} | Artifacts: {sc['artifacts']}"
+        )
+        biomes_str = ", ".join(f"{k}:{v}" for k, v in sorted(preview["map"]["biomeCounts"].items()))
+        print(f"Biomes: {biomes_str}")
+        gf = preview["geographicalFeatures"]
+        print(
+            f"Geo Features: {len(gf['rivers'])} rivers, {len(gf['lakes'])} lakes, "
+            f"{len(gf['deltas'])} deltas, {len(gf['watersheds'])} watersheds, {len(gf['aquifers'])} aquifers"
+        )
+        v_status = "VALID" if report.valid else f"INVALID ({report.error_count} errors)"
+        print(
+            f"\nQuality Control Report: {v_status} "
+            f"(Errors: {report.error_count} | Warnings: {report.warning_count})"
+        )
+        for cat, cnt in sorted(report.category_counts.items()):
+            print(f"  - {cat}: {cnt}")
+        if saved_meta is not None:
+            print(f"\nSaved Initial World State: {saved_meta['world_id']} ('{saved_meta['name']}') -> {args.save_db}")
+        return 0 if report.valid else 1
 
     return 1
 
