@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { getInterpolatedSnapshot, getRecentEventsInWindow } from '../data/timelineIndex';
 import {
   getCategoryColor,
@@ -106,7 +106,7 @@ function buildContinentPolygon(seed: number): Array<[number, number]> {
   return pts;
 }
 
-export function WorldMapCanvas({
+export const WorldMapCanvas = memo(function WorldMapCanvas({
   dataset,
   currentYear,
   theme,
@@ -152,6 +152,8 @@ export function WorldMapCanvas({
 
   const coastlineRef = useRef<Array<[number, number]>>(buildContinentPolygon(dataset.metadata.seed));
   const terrainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const staticBgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const staticBgKeyRef = useRef<string>('');
 
   useEffect(() => {
     coastlineRef.current = buildContinentPolygon(dataset.metadata.seed);
@@ -263,22 +265,93 @@ export function WorldMapCanvas({
       const wx = (x: number) => ox + x * scale;
       const wy = (y: number) => oy + y * scale;
 
-      // 1. Ocean backdrop
-      ctx.fillStyle = isDark ? '#0b1017' : '#d8ccb6';
-      ctx.fillRect(0, 0, width, height);
-
-      // 2. Render cached 60x60 procedural biome terrain OR fallback polygon silhouette
+      // 1-3. Composite cached offscreen static map layer (ocean, biome terrain, graticule,
+      // and Ash Corridor hatching) — rebuilt ONLY on resize, camera pan/zoom, theme, or map change (8.4).
       const terrainOff = terrainCanvasRef.current;
       const corrX = wx(ds.metadata.dangerCorridorX);
       const eastW = wx(mapW) - corrX;
+      const bgKey = `${width}|${height}|${dpr}|${th}|${scale.toFixed(4)}|${ox.toFixed(1)}|${oy.toFixed(1)}|${mapW}|${mapH}|${ds.metadata.dangerCorridorX}|${terrainOff ? 1 : 0}|${ds.metadata.seed}`;
 
+      if (staticBgKeyRef.current !== bgKey || !staticBgCanvasRef.current) {
+        const bg = staticBgCanvasRef.current ?? document.createElement('canvas');
+        bg.width = Math.floor(width * dpr);
+        bg.height = Math.floor(height * dpr);
+        const bctx = bg.getContext('2d');
+        if (bctx) {
+          bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          bctx.fillStyle = isDark ? '#0b1017' : '#d8ccb6';
+          bctx.fillRect(0, 0, width, height);
+
+          bctx.save();
+          if (terrainOff) {
+            bctx.imageSmoothingEnabled = false;
+            bctx.drawImage(terrainOff, ox, oy, mapW * scale, mapH * scale);
+            bctx.strokeStyle = isDark ? '#2a3747' : '#9c8665';
+            bctx.lineWidth = 1.2;
+            bctx.strokeRect(ox, oy, mapW * scale, mapH * scale);
+            bctx.beginPath();
+            bctx.rect(ox, oy, mapW * scale, mapH * scale);
+            bctx.clip();
+          } else {
+            const poly = coastlineRef.current;
+            bctx.beginPath();
+            poly.forEach(([px, py], i) => {
+              const sx = wx((px / 100) * mapW);
+              const sy = wy((py / 100) * mapH);
+              if (i === 0) bctx.moveTo(sx, sy);
+              else bctx.lineTo(sx, sy);
+            });
+            bctx.closePath();
+            bctx.fillStyle = isDark ? '#151e29' : '#efe6d5';
+            bctx.fill();
+            bctx.lineWidth = 1.6;
+            bctx.strokeStyle = isDark ? '#324256' : '#9c8665';
+            bctx.stroke();
+            bctx.clip();
+          }
+
+          // Subtle cartographic graticule lines
+          bctx.strokeStyle = isDark ? 'rgba(94, 118, 148, 0.11)' : 'rgba(105, 86, 60, 0.13)';
+          bctx.lineWidth = 1;
+          const gridStep = mapW <= 65 ? 12 : 20;
+          for (let g = 0; g <= mapW; g += gridStep) {
+            bctx.beginPath();
+            bctx.moveTo(wx(g), wy(0));
+            bctx.lineTo(wx(g), wy(mapH));
+            bctx.stroke();
+          }
+          for (let g = 0; g <= mapH; g += gridStep) {
+            bctx.beginPath();
+            bctx.moveTo(wx(0), wy(g));
+            bctx.lineTo(wx(mapW), wy(g));
+            bctx.stroke();
+          }
+
+          // Eastern Dragon Migration Corridor shading + diagonal hatching
+          bctx.fillStyle = isDark ? 'rgba(185, 45, 40, 0.14)' : 'rgba(173, 40, 36, 0.10)';
+          bctx.fillRect(corrX, wy(0), eastW, wy(mapH) - wy(0));
+          bctx.strokeStyle = isDark ? 'rgba(224, 79, 71, 0.12)' : 'rgba(173, 40, 36, 0.12)';
+          bctx.lineWidth = 1;
+          const step = Math.max(12, scale * 2.5);
+          for (let hx = corrX - height; hx < corrX + eastW + height; hx += step) {
+            bctx.beginPath();
+            bctx.moveTo(hx, wy(0));
+            bctx.lineTo(hx + height * 0.65, wy(mapH));
+            bctx.stroke();
+          }
+          bctx.restore();
+        }
+        staticBgCanvasRef.current = bg;
+        staticBgKeyRef.current = bgKey;
+      }
+
+      if (staticBgCanvasRef.current) {
+        ctx.drawImage(staticBgCanvasRef.current, 0, 0, width, height);
+      }
+
+      // Clip dynamic foreground overlays (waves, trade routes, settlements, parties) to continent bounds
       ctx.save();
       if (terrainOff) {
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(terrainOff, ox, oy, mapW * scale, mapH * scale);
-        ctx.strokeStyle = isDark ? '#2a3747' : '#9c8665';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(ox, oy, mapW * scale, mapH * scale);
         ctx.beginPath();
         ctx.rect(ox, oy, mapW * scale, mapH * scale);
         ctx.clip();
@@ -292,44 +365,7 @@ export function WorldMapCanvas({
           else ctx.lineTo(sx, sy);
         });
         ctx.closePath();
-        ctx.fillStyle = isDark ? '#151e29' : '#efe6d5';
-        ctx.fill();
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = isDark ? '#324256' : '#9c8665';
-        ctx.stroke();
         ctx.clip();
-      }
-
-      // Subtle cartographic graticule lines
-      ctx.strokeStyle = isDark ? 'rgba(94, 118, 148, 0.11)' : 'rgba(105, 86, 60, 0.13)';
-      ctx.lineWidth = 1;
-      const gridStep = mapW <= 65 ? 12 : 20;
-      for (let g = 0; g <= mapW; g += gridStep) {
-        ctx.beginPath();
-        ctx.moveTo(wx(g), wy(0));
-        ctx.lineTo(wx(g), wy(mapH));
-        ctx.stroke();
-      }
-      for (let g = 0; g <= mapH; g += gridStep) {
-        ctx.beginPath();
-        ctx.moveTo(wx(0), wy(g));
-        ctx.lineTo(wx(mapW), wy(g));
-        ctx.stroke();
-      }
-
-      // 3. Eastern Dragon Migration Corridor shading
-      ctx.fillStyle = isDark ? 'rgba(185, 45, 40, 0.14)' : 'rgba(173, 40, 36, 0.10)';
-      ctx.fillRect(corrX, wy(0), eastW, wy(mapH) - wy(0));
-
-      // Diagonal cartographic hatching inside danger zone
-      ctx.strokeStyle = isDark ? 'rgba(224, 79, 71, 0.12)' : 'rgba(173, 40, 36, 0.12)';
-      ctx.lineWidth = 1;
-      const step = Math.max(12, scale * 2.5);
-      for (let hx = corrX - height; hx < corrX + eastW + height; hx += step) {
-        ctx.beginPath();
-        ctx.moveTo(hx, wy(0));
-        ctx.lineTo(hx + height * 0.65, wy(mapH));
-        ctx.stroke();
       }
 
       // 4. Animated 60-year Dragon Migration Fire-Wave sweep
@@ -1424,4 +1460,4 @@ export function WorldMapCanvas({
       )}
     </div>
   );
-}
+});

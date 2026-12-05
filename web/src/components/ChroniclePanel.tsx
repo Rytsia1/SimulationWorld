@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { findLastEventIndexAtYear } from '../data/timelineIndex';
 import {
   ALL_EVENT_CATEGORIES,
@@ -32,7 +32,7 @@ const CATEGORY_LABELS: Record<EventCategory, string> = {
   SUCCESSION: 'Succession',
 };
 
-export function ChroniclePanel({
+export const ChroniclePanel = memo(function ChroniclePanel({
   events,
   houses,
   currentYear,
@@ -418,4 +418,4 @@ export function ChroniclePanel({
       </div>
     </aside>
   );
-}
+});

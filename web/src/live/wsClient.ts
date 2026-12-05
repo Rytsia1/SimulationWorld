@@ -71,6 +71,12 @@ export type ServerWsMessage =
       status: LiveRuntimeStatus;
     }
   | {
+      type: 'update_batch';
+      session_id: string;
+      updates: WorldUpdateMessage[];
+      status: LiveRuntimeStatus;
+    }
+  | {
       type: 'status';
       session_id: string;
       status: LiveRuntimeStatus;

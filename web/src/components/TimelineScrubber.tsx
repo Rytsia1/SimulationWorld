@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import {
   getCategoryColor,
   type HistoricalAge,
@@ -39,7 +39,7 @@ interface TimelineScrubberProps {
 
 const SPEEDS = PLAYBACK_SPEEDS;
 
-export function TimelineScrubber({
+export const TimelineScrubber = memo(function TimelineScrubber({
   currentYear,
   maxYear,
   playing,
@@ -369,4 +369,4 @@ export function TimelineScrubber({
       </div>
     </div>
   );
-}
+});

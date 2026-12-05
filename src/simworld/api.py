@@ -16,6 +16,10 @@ from pydantic import BaseModel, Field
 from simworld.sessions import SessionManager
 
 
+_WS_CATCHUP_BATCH_SIZE = 25
+_WS_LIVE_BATCH_MAX = 10
+
+
 class CreateSimulationRequest(BaseModel):
     """Parameters for creating a new isolated live simulation session.
 
@@ -258,7 +262,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     }
                 )
 
-            for u in catchup_updates:
+            # 8.3: Send catch-up updates in sequence-preserving batches (max 25/frame)
+            if len(catchup_updates) == 1:
+                u = catchup_updates[0]
                 await websocket.send_json(
                     {
                         "type": "update",
@@ -268,6 +274,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     }
                 )
                 last_sent_seq = max(last_sent_seq, u.seq)
+            elif len(catchup_updates) > 1:
+                for idx in range(0, len(catchup_updates), _WS_CATCHUP_BATCH_SIZE):
+                    chunk = catchup_updates[idx : idx + _WS_CATCHUP_BATCH_SIZE]
+                    await websocket.send_json(
+                        {
+                            "type": "update_batch",
+                            "session_id": session_id,
+                            "updates": [u.to_dict() for u in chunk],
+                            "status": dict(session.status),
+                        }
+                    )
+                    last_sent_seq = max(last_sent_seq, chunk[-1].seq)
 
             recv_task = asyncio.create_task(websocket.receive())
             while True:
@@ -292,10 +310,61 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
                 msg = get_task.result()
                 if msg.get("type") == "update":
-                    seq = int(msg["update"]["seq"])
-                    if seq <= last_sent_seq:
-                        continue
-                    last_sent_seq = seq
+                    batch: list[dict[str, Any]] = []
+                    latest_status = msg.get("status", dict(session.status))
+                    deferred: list[dict[str, Any]] = []
+
+                    first_seq = int(msg["update"]["seq"])
+                    if first_seq > last_sent_seq:
+                        batch.append(msg["update"])
+                        last_sent_seq = first_seq
+
+                    # Coalesce any immediately queued updates without adding artificial latency
+                    while len(batch) < _WS_LIVE_BATCH_MAX:
+                        try:
+                            nxt = sub_queue.get_nowait()
+                        except asyncio.QueueEmpty:
+                            break
+                        if nxt.get("type") == "update":
+                            nxt_seq = int(nxt["update"]["seq"])
+                            if nxt_seq > last_sent_seq:
+                                batch.append(nxt["update"])
+                                last_sent_seq = nxt_seq
+                            latest_status = nxt.get("status", latest_status)
+                        else:
+                            deferred.append(nxt)
+                            break
+
+                    if len(batch) == 1:
+                        await websocket.send_json(
+                            {
+                                "type": "update",
+                                "session_id": session_id,
+                                "update": batch[0],
+                                "status": latest_status,
+                            }
+                        )
+                    elif len(batch) > 1:
+                        await websocket.send_json(
+                            {
+                                "type": "update_batch",
+                                "session_id": session_id,
+                                "updates": batch,
+                                "status": latest_status,
+                            }
+                        )
+
+                    should_close = False
+                    for dmsg in deferred:
+                        await websocket.send_json(dmsg)
+                        if dmsg.get("type") == "error" and dmsg.get("code") == "SESSION_CLOSED":
+                            await websocket.close(code=1001)
+                            should_close = True
+                            break
+                    if should_close:
+                        break
+                    continue
+
                 await websocket.send_json(msg)
 
                 if msg.get("type") == "error" and msg.get("code") == "SESSION_CLOSED":

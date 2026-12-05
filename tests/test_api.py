@@ -112,8 +112,12 @@ class LiveBackendApiTests(unittest.TestCase):
 
                 while len(received_seqs_1) < 3:
                     msg = ws.receive_json()
-                    if msg["type"] == "update":
-                        u = msg["update"]
+                    batch = (
+                        msg["updates"]
+                        if msg["type"] == "update_batch"
+                        else ([msg["update"]] if msg["type"] == "update" else [])
+                    )
+                    for u in batch:
                         received_seqs_1.append(u["seq"])
                         if u["seq"] == 1:
                             self.assertEqual(u["kind"], "snapshot")
@@ -124,6 +128,8 @@ class LiveBackendApiTests(unittest.TestCase):
                         else:
                             self.assertEqual(u["kind"], "delta")
                             self.assertIsNotNone(u["delta"])
+                        if len(received_seqs_1) >= 3:
+                            break
 
             self.assertEqual(received_seqs_1, [1, 2, 3])
             last_seen_seq = received_seqs_1[-1]
@@ -144,6 +150,9 @@ class LiveBackendApiTests(unittest.TestCase):
                     self.assertNotEqual(msg["type"], "resync")
                     if msg["type"] == "update":
                         received_seqs_2.append(msg["update"]["seq"])
+                    elif msg["type"] == "update_batch":
+                        for u in msg["updates"]:
+                            received_seqs_2.append(u["seq"])
 
             self.assertEqual(received_seqs_2[0], last_seen_seq + 1)
             self.assertEqual(
@@ -197,9 +206,14 @@ class LiveBackendApiTests(unittest.TestCase):
                 self.assertEqual(resync_msg["reason"], "out_of_window")
 
                 first_update = ws.receive_json()
-                self.assertEqual(first_update["type"], "update")
-                self.assertEqual(first_update["update"]["kind"], "snapshot")
-                self.assertIsNotNone(first_update["update"]["snapshot"])
+                self.assertIn(first_update["type"], ("update", "update_batch"))
+                first_u = (
+                    first_update["updates"][0]
+                    if first_update["type"] == "update_batch"
+                    else first_update["update"]
+                )
+                self.assertEqual(first_u["kind"], "snapshot")
+                self.assertIsNotNone(first_u["snapshot"])
 
 
 if __name__ == "__main__":

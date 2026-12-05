@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { SnapshotFrame, ThemeMode } from '../data/types';
 
 interface PopulationChartProps {
@@ -13,7 +13,7 @@ interface PopulationChartProps {
  * Dual-axis HTML5 Canvas area/line chart comparing Human Population (left axis)
  * against Global Dragon Brood Threat (right axis), with interactive click/drag seeking.
  */
-export function PopulationChart({
+export const PopulationChart = memo(function PopulationChart({
   snapshots,
   currentYear,
   maxYear,
@@ -177,4 +177,4 @@ export function PopulationChart({
       />
     </div>
   );
-}
+});

@@ -120,19 +120,33 @@ export function useLiveSimulation(): LiveSimulationHook {
             return;
           }
 
-          if (msg.type === 'update') {
-            const ingestRes = mgr.applyUpdate(msg.update, displayYearRef.current);
+          if (msg.type === 'update' || msg.type === 'update_batch') {
+            const incoming = msg.type === 'update_batch' ? msg.updates : [msg.update];
+            let anyApplied = false;
+            let hitGap = false;
+            for (const u of incoming) {
+              const ingestRes = mgr.applyUpdate(u, displayYearRef.current);
+              if (ingestRes.status === 'gap') {
+                hitGap = true;
+                break;
+              }
+              if (ingestRes.status === 'applied' || ingestRes.status === 'resynced') {
+                anyApplied = true;
+              }
+            }
+
             setRuntimeStatus(msg.status);
             setLastSeq(mgr.getLastSeq());
             setSimulationYear(mgr.getSimulationYear());
             setNeedsResync(mgr.requiresResync());
 
-            if (ingestRes.status === 'gap') {
+            if (hitGap) {
               // Trigger immediate reconnect so server sends missed updates or keyframe resync
               client.reconnectNow();
               return;
             }
-            if (ingestRes.status === 'applied' || ingestRes.status === 'resynced') {
+            if (anyApplied) {
+              // Single React state update per WebSocket batch (8.3)
               setLiveDataset(mgr.getDatasetView());
             }
           }
