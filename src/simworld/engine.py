@@ -13,6 +13,7 @@ from simworld.ancients import (
     get_settlement_wyrm_ward_bonus,
     initialize_ancient_civilizations,
     update_ancient_scholarship_5y,
+    validate_ancient_provenance,
 )
 from simworld.artifacts import (
     bury_artifacts_on_city_razed,
@@ -151,6 +152,12 @@ from simworld.religion import (
 from simworld.arcane_research import (
     update_arcane_research_10y,
     validate_world_magical_discoveries,
+)
+from simworld.history import (
+    HistoricalConsistencyValidator,
+    MemoryKind,
+    update_historical_consequences_10y,
+    update_historical_memory_20y,
 )
 from simworld.quests import generate_world_quests, serialize_active_quests
 from simworld.models import (
@@ -575,6 +582,7 @@ class SimulationEngine:
         living = self.world.living_settlements()
         final_pop = self.world.total_population()
         avg_tech = round(sum(s.tech_level for s in living) / len(living), 2) if living else 0.0
+        consistency_report = HistoricalConsistencyValidator.validate_timeline(self.world, self.events)
 
         stats: dict[str, int | float | str] = {
             "seed": self.config.seed,
@@ -806,6 +814,18 @@ class SimulationEngine:
             ),
             "religion_canon_valid": validate_world_religions(self.world)["valid"],
             "magic_law_valid": validate_world_magical_discoveries(self.world)["valid"],
+            "ancient_settlements_total": len(self.world.ancient_settlements),
+            "ancient_provenance_valid": validate_ancient_provenance(self.world)["valid"],
+            "historical_consequences_total": len(self.world.historical_consequences),
+            "historical_memories_total": len(self.world.historical_memories),
+            "historical_legends_total": sum(
+                1 for m in self.world.historical_memories.values() if getattr(m, "kind", None) == MemoryKind.HERO_LEGEND
+            ),
+            "historical_misinterpretations_total": sum(
+                1 for m in self.world.historical_memories.values() if getattr(m, "distorted", False)
+            ),
+            "historical_consistency_valid": consistency_report.valid,
+            "historical_consistency_issues_count": len(consistency_report.issues),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -1082,6 +1102,10 @@ class SimulationEngine:
         # Phase 2.10m: Religious Institutions, Regional Practices, Doctrines & Arcane Research (10-year tick, Phase 9)
         update_religion_10y(self.world, self.rng, self._emit)
         update_arcane_research_10y(self.world, self.rng, self._emit)
+
+        # Phase 2.10n: Emergent Historical Consequences (10y) & Living Historical Memory (20y, Phase 11)
+        update_historical_consequences_10y(self.world, self.events, self.rng, self._emit)
+        update_historical_memory_20y(self.world, self.events, self.rng, self._emit)
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)

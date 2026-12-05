@@ -50,6 +50,19 @@ def _infer_sealed_threat(world: World, s: Settlement, cause: str) -> tuple[str |
     return (None, None)
 
 
+def _infer_ruin_type(s: Settlement) -> str:
+    """Classify a fallen settlement into one of the 5 Phase 10.3 ruin archetypes."""
+    if s.biome.value == "UNDERGROUND":
+        return "UNDERGROUND_COMPLEX"
+    if s.has_academy or s.arcane_level >= 3.5:
+        return "LOST_LABORATORY"
+    if s.archive_level >= 2:
+        return "ANCIENT_LIBRARY"
+    if "temple" in s.buildings and s.faith_devotion >= 0.75:
+        return "BURIED_TEMPLE"
+    return "ABANDONED_CITY"
+
+
 def create_living_dungeon_from_ruin(
     world: World,
     s: Settlement,
@@ -58,6 +71,7 @@ def create_living_dungeon_from_ruin(
 ) -> LivingDungeon:
     """Transform a destroyed settlement into a persistent Living Dungeon node on the map."""
     threat_code, threat_label = _infer_sealed_threat(world, s, cause)
+    ruin_type = _infer_ruin_type(s)
     did = world.allocate_dungeon_id()
     base_tier = 2 if threat_code is not None else 1
     if len(s.known_techs) >= 5 or s.has_archive:
@@ -84,6 +98,10 @@ def create_living_dungeon_from_ruin(
         layers_explored=0,
         max_layers=3,
         status="INTACT",
+        ruin_type=ruin_type,
+        provenance_summary=(
+            f"{ruin_type} formed in Year {world.year} when {s.name} ({s.race}) fell to {cause}."
+        ),
     )
     world.dungeons[did] = dungeon
 
@@ -213,15 +231,22 @@ def delve_living_dungeon(
     outcome: dict[str, object] = {
         "delved": True,
         "layer": layer,
+        "ruin_type": dungeon.ruin_type,
         "tech_recovered": None,
         "artifact_recovered": None,
         "threat_awakened": False,
     }
 
-    # 1. Recover relics
+    # 1. Recover relics + Phase 10.3 RuinType thematic bonus
     relic_gain = max(1, min(dungeon.relic_cache, layer + 1))
+    if dungeon.ruin_type == "UNDERGROUND_COMPLEX":
+        relic_gain += 1
     dungeon.relic_cache = max(0, dungeon.relic_cache - relic_gain)
     delver_settlement.relics += relic_gain
+    if dungeon.ruin_type in ("LOST_LABORATORY", "ANCIENT_LIBRARY"):
+        delver_settlement.arcane_level = round(min(10.0, delver_settlement.arcane_level + 0.25), 2)
+    elif dungeon.ruin_type == "BURIED_TEMPLE" and not delver_settlement.is_apocalyptic_cult:
+        delver_settlement.faith_devotion = round(min(0.98, delver_settlement.faith_devotion + 0.04), 3)
 
     # 2. Recover buried / lost technology (prefer civilization-wide lost_techs on Layers 2-3!)
     eligible_techs = [

@@ -13,17 +13,21 @@ import threading
 from typing import Any, Iterator
 import zlib
 
+from simworld import ancients as _ancients
 from simworld import arcane_research as _arcane_research
 from simworld import canon as _canon
 from simworld import characters as _characters
 from simworld import civilizations as _civilizations
+from simworld import history as _history
 from simworld import languages as _languages
 from simworld import models as _models
 from simworld import politics as _politics
 from simworld import religion as _religion
 from simworld import species as _species
 from simworld import world_map as _world_map
+from simworld.ancients import RuinType
 from simworld.arcane_research import ArcaneInstitutionType, MagicalDiscoveryCategory
+from simworld.history import ConsequenceCategory, MemoryKind
 from simworld.generation import provenance as _gen_provenance
 from simworld.generation import seeds as _gen_seeds
 from simworld.canon import AnchorMode, CanonEntityType, EnforcementMode
@@ -71,6 +75,7 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
     "ArcaneInstitutionType": ArcaneInstitutionType,
     "Biome": Biome,
     "CanonEntityType": CanonEntityType,
+    "ConsequenceCategory": ConsequenceCategory,
     "DiplomacyStatus": DiplomacyStatus,
     "DoctrineStance": DoctrineStance,
     "EnforcementMode": EnforcementMode,
@@ -81,10 +86,12 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
     "InstitutionCategory": InstitutionCategory,
     "Landform": Landform,
     "MagicalDiscoveryCategory": MagicalDiscoveryCategory,
+    "MemoryKind": MemoryKind,
     "MorphologyType": MorphologyType,
     "NamingOrder": NamingOrder,
     "RelationshipType": RelationshipType,
     "ReligiousInstitutionType": ReligiousInstitutionType,
+    "RuinType": RuinType,
     "SettlementSpecialization": SettlementSpecialization,
     "SpeciesCategory": SpeciesCategory,
     "TrophicRole": TrophicRole,
@@ -94,7 +101,7 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
 _DATACLASS_REGISTRY: dict[str, type[Any]] = {
     "SimulationConfig": SimulationConfig,
 }
-for _mod in (_models, _world_map, _canon, _species, _civilizations, _languages, _characters, _politics, _religion, _arcane_research, _gen_seeds, _gen_provenance):
+for _mod in (_models, _world_map, _canon, _species, _civilizations, _languages, _characters, _politics, _religion, _arcane_research, _ancients, _history, _gen_seeds, _gen_provenance):
     for _name in dir(_mod):
         _obj = getattr(_mod, _name)
         if isinstance(_obj, type) and is_dataclass(_obj):

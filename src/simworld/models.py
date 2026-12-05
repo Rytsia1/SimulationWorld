@@ -251,6 +251,12 @@ class AncientCivilization:
     secret_unlocked_year: int | None = None
     secret_holder_settlement_ids: set[int] = field(default_factory=set)
     backfires_count: int = 0
+    # Phase 10: 7-pillar ancient civilization profile, ancient settlements, ruins & provenance
+    profile: dict[str, object] = field(default_factory=dict)
+    ancient_settlement_ids: list[int] = field(default_factory=list)
+    ruin_ids: list[int] = field(default_factory=list)
+    artifact_ids: list[int] = field(default_factory=list)
+    canon_anchor_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -404,6 +410,12 @@ class LivingDungeon:
     discoveries: list[str] = field(default_factory=list)
     is_primordial: bool = False
     ancient_civ_id: str | None = None
+    # Phase 10: 5-category RuinType & Historical Provenance
+    ruin_type: str = "ABANDONED_CITY"
+    ancient_settlement_id: int | None = None
+    canon_anchor_id: str | None = None
+    origin_event_id: int | None = None
+    provenance_summary: str = ""
 
 
 @dataclass(slots=True)
@@ -457,6 +469,15 @@ class LegendaryArtifact:
     times_rediscovered: int = 0
     longest_burial_years: int = 0
     history: list[dict[str, object]] = field(default_factory=list)
+    # Phase 10: Structured properties, ownership chain, current location & Historical Provenance
+    properties: list[str] = field(default_factory=list)
+    ownership_history: list[dict[str, object]] = field(default_factory=list)
+    current_location: str = ""
+    origin_ancient_civ_id: str | None = None
+    origin_ancient_settlement_id: int | None = None
+    origin_ruin_id: int | None = None
+    origin_event_id: int | None = None
+    canon_anchor_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -903,6 +924,7 @@ class World:
     inheritance_claims: dict[int, InheritanceClaim] = field(default_factory=dict)
     migration_waves: dict[int, MigrationWave] = field(default_factory=dict)
     ancient_civilizations: dict[str, AncientCivilization] = field(default_factory=dict)
+    ancient_settlements: dict[int, object] = field(default_factory=dict)  # as_id -> AncientSettlement
     cultures: dict[str, Culture] = field(default_factory=dict)
     languages: dict[str, object] = field(default_factory=dict)  # lang_id -> Language
     social_network: dict[int, object] = field(default_factory=dict)  # rel_id -> CharacterRelationship
@@ -911,6 +933,8 @@ class World:
     doctrine_variations: dict[int, object] = field(default_factory=dict)  # doc_id -> DoctrineVariation
     arcane_institutions: dict[int, object] = field(default_factory=dict)  # inst_id -> ArcaneInstitution
     magical_discoveries: dict[int, object] = field(default_factory=dict)  # disc_id -> MagicalDiscovery
+    historical_consequences: dict[int, object] = field(default_factory=dict)  # cons_id -> HistoricalConsequence
+    historical_memories: dict[int, object] = field(default_factory=dict)  # mem_id -> HistoricalMemoryRecord
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -957,6 +981,9 @@ class World:
     next_doctrine_id: int = 1
     next_arcane_institution_id: int = 1
     next_discovery_id: int = 1
+    next_ancient_settlement_id: int = 1
+    next_consequence_id: int = 1
+    next_memory_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -1106,3 +1133,18 @@ class World:
         did = self.next_discovery_id
         self.next_discovery_id += 1
         return did
+
+    def allocate_ancient_settlement_id(self) -> int:
+        asid = self.next_ancient_settlement_id
+        self.next_ancient_settlement_id += 1
+        return asid
+
+    def allocate_consequence_id(self) -> int:
+        cid = self.next_consequence_id
+        self.next_consequence_id += 1
+        return cid
+
+    def allocate_memory_id(self) -> int:
+        mid = self.next_memory_id
+        self.next_memory_id += 1
+        return mid

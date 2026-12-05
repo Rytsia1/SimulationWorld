@@ -28,6 +28,29 @@ CURSED_NAMES: dict[str, tuple[str, ...]] = {
 }
 
 
+def build_artifact_properties(archetype: str, is_cursed: bool) -> list[str]:
+    """Return structured magical/functional properties for an artifact archetype (Phase 10.4)."""
+    if archetype == "Blade":
+        if is_cursed:
+            return ["Blood-Forged Edge (+24% Military)", "Aura of Dread (-0.9/yr Diplomacy)", "Cursed Soul-Bind"]
+        return ["Radiant Temper (+18% Military)", "Bane of Fiends & Undead (+28%)", "Oath-Bound Steel"]
+    if archetype == "Crown":
+        if is_cursed:
+            return ["Dominion Mandate (+18% Military)", "Forbidden Insight (+8% Research)", "Hubris Curse (-1.1/yr Diplomacy)"]
+        return ["Sovereign Concord (+1.2/yr Diplomacy)", "Royal Aegis (+0.5 Defense)", "Banner Inspiration (+10% Military)"]
+    if archetype == "Grimoire":
+        if is_cursed:
+            return ["Unbound Weave Index (+42% Arcane Research)", "Whispering Pages (-0.6/yr Diplomacy)", "Cursed Marginalia"]
+        return ["Harmonic Spell-Lattice (+32% Arcane Research)", "Scholarly Accord (+0.25/yr Diplomacy)", "Fireproof Parchment"]
+    if archetype == "Aegis":
+        if is_cursed:
+            return ["Obsidian Bulwark (+2.2 Defense)", "Grim Resolve (+8% Military)", "Brimstone Taint (-0.7/yr Diplomacy)"]
+        return ["Runic Bastion (+1.8 Defense)", "Planar Ward (+20% vs Fiends/Undead)", "Unbreakable Rim"]
+    if is_cursed:
+        return ["Volatile Focus (+22% Research)", "Warped Potency (+16% Military)", "Shadowed Aura (-0.8/yr Diplomacy)"]
+    return ["Ancient Resonance (+16% Research)", "Citadel Ward (+0.8 Defense)", "Harmonic Presence (+12% Military)"]
+
+
 def _build_artifact_stats(archetype: str, is_cursed: bool) -> tuple[float, float, float, float, float, str]:
     """Return (military, research, diplomacy, defense, anti_fiend, summary_text)."""
     if archetype == "Blade":
@@ -127,6 +150,16 @@ def forge_legendary_artifact(
                 "detail": f"Forged in {settlement.name} by {creator_name} ({creator_race}) {origin_deed}.",
             }
         ],
+        properties=build_artifact_properties(archetype, is_cursed),
+        ownership_history=[
+            {
+                "year": world.year,
+                "owner": creator_name,
+                "settlement": settlement.name,
+                "acquisition": "FORGED",
+            }
+        ],
+        current_location=f"Vault of {settlement.name}",
     )
     world.artifacts[aid] = art
     _sync_settlement_artifact_defense(world, settlement)
@@ -170,6 +203,15 @@ def transfer_artifacts_on_succession(
                         "detail": f"Passed in {settlement.name}: {verb} {new_ruler.name} of House {new_ruler.house} ({new_ruler.race}).",
                     }
                 )
+                art.ownership_history.append(
+                    {
+                        "year": world.year,
+                        "owner": f"{new_ruler.name} of House {new_ruler.house}",
+                        "settlement": settlement.name,
+                        "acquisition": "INHERITED",
+                    }
+                )
+            art.current_location = f"Vault of {settlement.name}"
 
 
 def loot_artifacts_on_city_sack(
@@ -200,6 +242,15 @@ def loot_artifacts_on_city_sack(
                 "detail": f"Looted during the sack of {sacked_city.name} by {winner_faction.name} ({winner_faction.race}) and carried to {winner_town.name}.",
             }
         )
+        art.ownership_history.append(
+            {
+                "year": world.year,
+                "owner": winner_faction.name,
+                "settlement": winner_town.name,
+                "acquisition": "LOOTED",
+            }
+        )
+        art.current_location = f"Vault of {winner_town.name}"
         looted.append(art)
         emit(
             "ARTIFACT_LOOTED",
@@ -242,6 +293,7 @@ def bury_artifacts_on_city_razed(
                 "detail": f"Lost beneath the ruins of {razed_city.name} after destruction by {cause}.",
             }
         )
+        art.current_location = f"Buried beneath Ruins of {razed_city.name} ({int(round(razed_city.x))}, {int(round(razed_city.y))})"
         buried.append(art)
         emit(
             "ARTIFACT_BURIED",
@@ -306,6 +358,15 @@ def try_rediscover_buried_artifact(
             "detail": f"Unearthed after {slept:,} years buried in ruins by {finder_label} ({finder_race}) and brought to {finder_settlement.name}{cross_race}.",
         }
     )
+    art.ownership_history.append(
+        {
+            "year": world.year,
+            "owner": finder_label,
+            "settlement": finder_settlement.name,
+            "acquisition": "REDISCOVERED",
+        }
+    )
+    art.current_location = f"Vault of {finder_settlement.name}"
     emit(
         "ARTIFACT_REDISCOVERED",
         9,

@@ -583,9 +583,9 @@ class AncientCivilizationsGenerator(BaseGenerator):
 
     name = "ancients"
     domain = "ancient_civilizations"
-    version = "1.0.0"
+    version = "2.0.0"
     dependencies = ("geography", "settlements")
-    description = "Seeds extinct pre-timeline empires, primordial dungeons, and ancient relics."
+    description = "Seeds extinct pre-timeline empires, 7-pillar profiles, ancient settlements, 5-type ruins & provenance-linked relics."
 
     def generate(
         self,
@@ -600,41 +600,77 @@ class AncientCivilizationsGenerator(BaseGenerator):
         records: list[ProvenanceRecord] = []
         for civ in sorted(world.ancient_civilizations.values(), key=lambda c: c.id):
             canon_ref = f"ancient_civ:{civ.id}"
+            anchor_refs = (canon_ref, civ.canon_anchor_id) if civ.canon_anchor_id else (canon_ref,)
             records.append(
                 self.record_provenance(
                     context,
                     entity_type="ancient_civilization",
                     entity_id=civ.id,
                     derived_seed=derived_seed,
-                    canon_refs=(canon_ref,),
+                    canon_refs=anchor_refs,
                     parent_entities=("world_map:primary",),
-                    metadata={"name": civ.name, "rise_year": civ.rise_year, "fall_year": civ.fall_year},
+                    metadata={
+                        "name": civ.name,
+                        "rise_year": civ.rise_year,
+                        "fall_year": civ.fall_year,
+                        "ancient_settlements": len(civ.ancient_settlement_ids),
+                        "ruins": len(civ.ruin_ids),
+                    },
                 )
             )
-            records.append(
-                self.record_provenance(
-                    context,
-                    entity_type="dungeon",
-                    entity_id=civ.ruin_dungeon_id,
-                    derived_seed=derived_seed,
-                    canon_refs=(canon_ref,),
-                    parent_entities=(f"ancient_civilization:{civ.id}",),
-                    metadata={"name": civ.ruin_name, "primordial": True},
-                )
-            )
-            if civ.artifact_id is not None:
-                records.append(
-                    self.record_provenance(
-                        context,
-                        entity_type="artifact",
-                        entity_id=civ.artifact_id,
-                        derived_seed=derived_seed,
-                        template_id="artifact:forging_motif",
-                        canon_refs=(canon_ref,),
-                        parent_entities=(f"ancient_civilization:{civ.id}", f"dungeon:{civ.ruin_dungeon_id}"),
-                        metadata={"name": civ.artifact_name},
+            for asid in civ.ancient_settlement_ids:
+                aset = world.ancient_settlements.get(asid)
+                if aset is not None:
+                    records.append(
+                        self.record_provenance(
+                            context,
+                            entity_type="ancient_settlement",
+                            entity_id=asid,
+                            derived_seed=derived_seed,
+                            canon_refs=anchor_refs,
+                            parent_entities=(f"ancient_civilization:{civ.id}",),
+                            metadata={
+                                "name": aset.name,
+                                "role": aset.role,
+                                "ruin_type": aset.ruin_type.value,
+                            },
+                        )
                     )
-                )
+            for did in civ.ruin_ids:
+                d = world.dungeons.get(did)
+                if d is not None:
+                    parents = [f"ancient_civilization:{civ.id}"]
+                    if d.ancient_settlement_id is not None:
+                        parents.append(f"ancient_settlement:{d.ancient_settlement_id}")
+                    records.append(
+                        self.record_provenance(
+                            context,
+                            entity_type="dungeon",
+                            entity_id=did,
+                            derived_seed=derived_seed,
+                            canon_refs=anchor_refs,
+                            parent_entities=tuple(parents),
+                            metadata={"name": d.name, "primordial": d.is_primordial, "ruin_type": d.ruin_type},
+                        )
+                    )
+            for aid in civ.artifact_ids:
+                art = world.artifacts.get(aid)
+                if art is not None:
+                    parents = [f"ancient_civilization:{civ.id}"]
+                    if art.origin_ruin_id is not None:
+                        parents.append(f"dungeon:{art.origin_ruin_id}")
+                    records.append(
+                        self.record_provenance(
+                            context,
+                            entity_type="artifact",
+                            entity_id=aid,
+                            derived_seed=derived_seed,
+                            template_id="artifact:forging_motif",
+                            canon_refs=anchor_refs,
+                            parent_entities=tuple(parents),
+                            metadata={"name": art.name, "archetype": art.archetype},
+                        )
+                    )
 
         return GenerationResult(
             generator_name=self.name,

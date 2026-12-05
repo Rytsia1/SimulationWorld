@@ -28,6 +28,8 @@ from simworld.extractor import (
 )
 from simworld.storage import (
     export_web_json,
+    load_ancient_civilization_profiles,
+    load_ancient_settlements,
     load_arcane_institutions,
     load_artifacts,
     load_canon_constraints,
@@ -39,6 +41,9 @@ from simworld.storage import (
     load_geography_features,
     load_geography_summary,
     load_historical_anchors,
+    load_historical_consequences,
+    load_historical_memories,
+    load_historical_validations,
     load_magical_discoveries,
     load_political_institutions,
     load_political_profiles,
@@ -132,9 +137,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_batch.add_argument("--save-json", type=str, default=None, help="Optional path to save raw batch JSON")
 
     # 5. artifacts
-    p_art = sub.add_parser("artifacts", help="Inspect Legendary Artifacts and their chronological Object Biographies.")
+    p_art = sub.add_parser("artifacts", help="Inspect Legendary Artifacts, Properties, Ownership Chains & Provenance.")
     p_art.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_art.add_argument("--limit", type=int, default=20, help="Max artifacts to print (default: 20; 0=all)")
+    p_art.add_argument("--json", action="store_true", help="Emit JSON output")
 
     # 6. dungeons
     p_dng = sub.add_parser("dungeons", help="Inspect permanent Living Dungeons, buried techs, seals & excavations.")
@@ -170,8 +176,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_mig.add_argument("--limit", type=int, default=20, help="Max migration waves to print (default: 20; 0=all)")
 
     # 13. ancients
-    p_anc = sub.add_parser("ancients", help="Inspect Pre-Timeline Ancient Civilizations, Forgotten Languages & Magical Secrets.")
+    p_anc = sub.add_parser("ancients", help="Inspect Pre-Timeline Ancient Civilizations, 7-Pillar Profiles, Ancient Settlements, Ruins & Provenance.")
     p_anc.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_anc.add_argument("--json", action="store_true", help="Emit JSON output")
 
     # 14. festivals
     p_fest = sub.add_parser("festivals", help="Inspect Seasonal Events, Festivals, Weddings, Coronations & Memorial Days.")
@@ -247,6 +254,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_arc.add_argument("--school", type=str, default=None, help="Filter by arcane school (e.g. Evocation, Abjuration, Divination)")
     p_arc.add_argument("--category", type=str, default=None, help="Filter discoveries by category (NEW_SPELL, NEW_ENCHANTMENT, MAGICAL_APPLICATION, FORBIDDEN_EXPERIMENT)")
     p_arc.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    # 27. history
+    p_hist = sub.add_parser("history", help="Inspect Phase 11 Emergent Historical Consequences, Historical Memory & Consistency Validation.")
+    p_hist.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_hist.add_argument("--kind", type=str, default=None, help="Filter memories by kind (FALLEN_KINGDOM, MISINTERPRETATION, FORGOTTEN_LANGUAGE, HERO_LEGEND, LEGACY_TRADITION)")
+    p_hist.add_argument("--json", action="store_true", help="Emit JSON output")
 
     return parser
 
@@ -471,6 +484,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "artifacts":
         arts = load_artifacts(args.db)
+        if args.json:
+            print(json.dumps({"artifacts": arts}, indent=2))
+            return 0
         if not arts:
             print("No Legendary Artifacts recorded in this simulation.")
             return 0
@@ -480,12 +496,17 @@ def main(argv: list[str] | None = None) -> int:
             cursed = " [CURSED]" if a["is_cursed"] else ""
             holder = a["holder_settlement_name"] if a["status"] == "HELD" and a["holder_settlement_name"] else a["status"]
             burial_note = f" | Longest Burial: {a['longest_burial_years']:,}y" if a["longest_burial_years"] > 0 else ""
+            loc = a.get("current_location") or holder
+            props = ", ".join(a.get("properties") or [])
+            prov = a.get("origin_ancient_civ_id") or a.get("canon_anchor_id") or "Modern Era"
             print(
                 f"\n#{a['id']} {a['name']} ({a['archetype']}{cursed}) — {a['bonus_summary']}\n"
-                f"   Origin: Year {a['origin_year']:,} by {a['creator_name']} ({a['creator_race']}) | "
-                f"Status: {holder} | Looted: {a['times_looted']}x | Buried: {a['times_buried']}x | "
+                f"   Origin: Year {a['origin_year']:,} by {a['creator_name']} ({a['creator_race']}) | Provenance: {prov}\n"
+                f"   Location: {loc} | Status: {holder} | Looted: {a['times_looted']}x | Buried: {a['times_buried']}x | "
                 f"Rediscovered: {a['times_rediscovered']}x{burial_note}"
             )
+            if props:
+                print(f"   Properties: {props}")
             for entry in a["history"]:
                 print(f"     Y{int(entry['year']):>5} [{entry['event']:<12}] {entry['detail']}")
         return 0
@@ -537,7 +558,32 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "ancients":
+        profiles = load_ancient_civilization_profiles(args.db)
+        asetts = load_ancient_settlements(args.db)
+        if args.json:
+            print(json.dumps({"profiles": profiles, "ancient_settlements": asetts}, indent=2))
+            return 0
         print(format_ancients_report(args.db))
+        if profiles:
+            print(f"\n=== 7-PILLAR ANCIENT CIVILIZATION PROFILES ({len(profiles)}) ===")
+            for p in profiles:
+                print(
+                    f"\n[{p['ancient_civ_id']}] {p['name']} (Anchor: {p['canon_anchor_id']})\n"
+                    f"   Culture   : {p['culture']}\n"
+                    f"   Tech      : {p['technology']}\n"
+                    f"   Religion  : {p['religion']}\n"
+                    f"   Politics  : {p['political_system']}\n"
+                    f"   Magic     : {p['magical_knowledge']}\n"
+                    f"   Economy   : {p['economy']}\n"
+                    f"   Influence : {p['historical_influence']}"
+                )
+        if asetts:
+            print(f"\n=== ANCIENT SETTLEMENTS & TYPED RUINS ({len(asetts)}) ===")
+            for a in asetts:
+                print(
+                    f"  [#{a['id']}] {a['name']} ({a['ancient_civ_id']} | {a['role']} -> {a['ruin_type']}) "
+                    f"Y{a['founded_year']}..Y{a['abandoned_year']} | Peak Pop {a['peak_population']:,} | {a['biome']}"
+                )
         return 0
 
     if args.command == "festivals":
@@ -836,6 +882,51 @@ def main(argv: list[str] | None = None) -> int:
                     f"  [Y{d['discovered_year']}] {d['name']} ({tag} / {d['school']} / T{d['tier']} | Weave -{d['weave_cost']:.1f}) "
                     f"by {d['researcher_name']} — {d['effect_summary']}"
                 )
+        return 0
+
+    if args.command == "history":
+        conseqs = load_historical_consequences(args.db)
+        mems = load_historical_memories(args.db, kind=args.kind)
+        vals = load_historical_validations(args.db)
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "consequences": conseqs,
+                        "memories": mems,
+                        "consistency_issues": vals,
+                        "consistency_valid": not any(v["severity"] == "ERROR" for v in vals),
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+        err_cnt = sum(1 for v in vals if v["severity"] == "ERROR")
+        v_status = "VALID" if err_cnt == 0 else f"INVALID ({err_cnt} errors)"
+        print(
+            f"=== EMERGENT HISTORICAL GENERATION "
+            f"({len(conseqs)} consequences | {len(mems)} memories | Consistency: {v_status}) ==="
+        )
+        if conseqs:
+            print("\nLong-Term Historical Consequences:")
+            for c in conseqs[:10]:
+                dep = c.get("dependency_snapshot") or {}
+                print(
+                    f"  [Y{c['year']}] ({c['category']} <- {c['trigger_event_type']} #{c['trigger_event_id']} | "
+                    f"Driver: {dep.get('dominant_driver', 'n/a')}) {c['summary']}"
+                )
+        if mems:
+            print("\nLiving Historical Memory:")
+            for m in mems[:12]:
+                dist_tag = " [DISTORTED]" if m["distorted"] else ""
+                print(
+                    f"  [Y{m['recorded_year']}] ({m['kind']}{dist_tag} | Acc {m['accuracy']:.2f}) "
+                    f"{m['subject_name']}: {m['narrative']}"
+                )
+        if vals:
+            print(f"\nConsistency Issues ({len(vals)}):")
+            for v in vals[:10]:
+                print(f"  [{v['severity']}] {v['code']} ({v['entity_type']}:{v['entity_id']}): {v['message']}")
         return 0
 
     return 1

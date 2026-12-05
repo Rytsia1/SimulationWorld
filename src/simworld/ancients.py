@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from enum import Enum
 import math
 import random
-from typing import Callable
+from typing import Any, Callable
 
-from simworld.artifacts import _build_artifact_stats
+from simworld.artifacts import _build_artifact_stats, build_artifact_properties
 from simworld.knowledge import recompute_settlement_derived_stats
 from simworld.models import (
     AncientCivilization,
@@ -21,6 +23,163 @@ from simworld.models import (
 from simworld.worldgen import clamp
 
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
+
+
+class RuinType(str, Enum):
+    """Five canonical categories of ancient ruins (Phase 10.3)."""
+
+    ABANDONED_CITY = "ABANDONED_CITY"
+    BURIED_TEMPLE = "BURIED_TEMPLE"
+    LOST_LABORATORY = "LOST_LABORATORY"
+    ANCIENT_LIBRARY = "ANCIENT_LIBRARY"
+    UNDERGROUND_COMPLEX = "UNDERGROUND_COMPLEX"
+
+
+VALID_RUIN_TYPES: frozenset[str] = frozenset(rt.value for rt in RuinType)
+
+
+@dataclass
+class AncientCivilizationProfile:
+    """Seven-pillar historical profile of an ancient pre-timeline civilization (Phase 10.2)."""
+
+    culture: str
+    technology: str
+    religion: str
+    political_system: str
+    magical_knowledge: str
+    economy: str
+    historical_influence: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "culture": self.culture,
+            "technology": self.technology,
+            "religion": self.religion,
+            "political_system": self.political_system,
+            "magical_knowledge": self.magical_knowledge,
+            "economy": self.economy,
+            "historical_influence": self.historical_influence,
+        }
+
+
+@dataclass
+class AncientSettlement:
+    """A pre-timeline settlement (Year < 0) that thrived in the ancient era before falling into ruin (Phase 10.1)."""
+
+    id: int
+    name: str
+    ancient_civ_id: str
+    role: str  # CAPITAL, SANCTUARY, LABORATORY, ARCHIVE, DEEP_HOLD
+    ruin_type: RuinType
+    region_id: int
+    biome: str
+    x: float
+    y: float
+    founded_year: int
+    abandoned_year: int
+    peak_population: int
+    specialization: str
+    abandonment_cause: str
+    ruin_dungeon_id: int | None = None
+    canon_anchor_id: str | None = None
+    historical_notes: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "ancient_civ_id": self.ancient_civ_id,
+            "role": self.role,
+            "ruin_type": self.ruin_type.value,
+            "region_id": self.region_id,
+            "biome": self.biome,
+            "x": round(self.x, 1),
+            "y": round(self.y, 1),
+            "founded_year": self.founded_year,
+            "abandoned_year": self.abandoned_year,
+            "peak_population": self.peak_population,
+            "specialization": self.specialization,
+            "abandonment_cause": self.abandonment_cause,
+            "ruin_dungeon_id": self.ruin_dungeon_id,
+            "canon_anchor_id": self.canon_anchor_id,
+            "historical_notes": self.historical_notes,
+        }
+
+
+_ANCIENT_CIV_PROFILES: dict[str, dict[str, Any]] = {
+    "aether_spires": {
+        "canon_anchor_id": "anchor:first_hubris",
+        "capital_ruin_type": RuinType.ABANDONED_CITY,
+        "profile": AncientCivilizationProfile(
+            culture="Sky-spire meritocracy revering harmonic geometry, star-poetry, and crystalline architecture.",
+            technology="Levitation mythallars, refined crystal optics, and precision ley-conduit stonework.",
+            religion="Philosophical veneration of Vaelorin (KNOWLEDGE) and Solarius (LIGHT) as cosmic order.",
+            political_system="Magocratic High Conclave of Spire-Archons elected by arcane mastery.",
+            magical_knowledge="Mythallar Resonance, floating-city wards, and high-tier Transmutation & Evocation.",
+            economy="Aether-crystal refinement, enchanted trade charters, and continent-wide ley-courier commerce.",
+            historical_influence="Established the classical schools of arcana; their First Hubris warned all later academies against unchecked Weave tapping.",
+        ),
+        "secondary_sites": (
+            ("Caelum Crucible", "LABORATORY", RuinType.LOST_LABORATORY, "Arcane Research", ("mythallar_core",)),
+            ("Athenaeum of Aureth", "ARCHIVE", RuinType.ANCIENT_LIBRARY, "Scholarship", ("runic_metallurgy",)),
+        ),
+        "secondary_artifact": ("Crown", "Circlet of the Sky-Spire"),
+    },
+    "deep_forge": {
+        "canon_anchor_id": "anchor:first_delving_breach",
+        "capital_ruin_type": RuinType.UNDERGROUND_COMPLEX,
+        "profile": AncientCivilizationProfile(
+            culture="Clan-based subterranean stonecraft emphasizing oath-ledgers, ancestral halls, and masterwork smithing.",
+            technology="Deep-shaft ventilation, runic metallurgy, vaulted basalt aqueducts, and clockwork automata.",
+            religion="Devout temple-forges honoring Khorgrim (FORGE) and solemn subterranean rites of Nyxara (DARKNESS).",
+            political_system="Federated Guild-Thaneship governed by the Hammer-Assembly of Deep Holds.",
+            magical_knowledge="Runic Golemcraft, earth-shaping Abjuration, and permanent rune-forging.",
+            economy="Orichalcum & iron extraction, masterwork arms, and deep-road subterranean trade.",
+            historical_influence="Pioneered vaulted fortification engineering and runic smithing still emulated by Dwarven & Gnome holds.",
+        ),
+        "secondary_sites": (
+            ("Sanctum of the First Anvil", "SANCTUARY", RuinType.BURIED_TEMPLE, "Sacred Craft", ("stone_vaults",)),
+            ("Khaz-Vorn Foundry", "DEEP_HOLD", RuinType.ABANDONED_CITY, "Metallurgy", ("ironworking",)),
+        ),
+        "secondary_artifact": ("Relic", "Heart-Hammer of the Deepforge"),
+    },
+    "wyrm_speakers": {
+        "canon_anchor_id": "anchor:wyrmfire_reckoning",
+        "capital_ruin_type": RuinType.BURIED_TEMPLE,
+        "profile": AncientCivilizationProfile(
+            culture="Ritualistic draconic pact-culture built around basalt ziggurats, fire-oratory, and blood-oaths.",
+            technology="Volcanic glasswork, thermal forge vents, and astronomical dragon-cycle calendars.",
+            religion="Fiery warrior-priesthood invoking Valkor (WAR) and Khorgrim (FORGE) beneath elder wyrm auspices.",
+            political_system="Theocratic Imperium of Scale-Speakers ruling tributary volcanic citadels.",
+            magical_knowledge="Wyrm-Tongue Wards, fire-binding Evocation, and draconic resonance chants.",
+            economy="Obsidian mining, geothermal metallurgy, and tribute from mountain passes.",
+            historical_influence="Left behind the Dragon Migration calendar and anti-wyrm warding traditions across the eastern corridor.",
+        ),
+        "secondary_sites": (
+            ("Ashen Citadel of Vyrn", "CAPITAL", RuinType.ABANDONED_CITY, "Fortress", ("dragon_calendar",)),
+            ("Cinder-Catacombs of Drakkaris", "DEEP_HOLD", RuinType.UNDERGROUND_COMPLEX, "Metallurgy", ("wyrm_lore",)),
+        ),
+        "secondary_artifact": ("Aegis", "Scale-Bulwark of Ashvalon"),
+    },
+    "star_navigators": {
+        "canon_anchor_id": "anchor:great_sinking",
+        "capital_ruin_type": RuinType.ANCIENT_LIBRARY,
+        "profile": AncientCivilizationProfile(
+            culture="Cosmopolitan pelagic navigators celebrating celestial cartography, oral sea-chronicles, and tide-festivals.",
+            technology="Deep-ocean astrolabes, double-hulled star-galleys, and alchemical lighthouse optics.",
+            religion="Dual reverence of Thalassor (TEMPEST) and Vaelorin (KNOWLEDGE) along coastal observatories.",
+            political_system="Maritime League of Observatory-Ports led by elected Navigator-Admirals.",
+            magical_knowledge="Astral Ley-Weaving, navigational Divination, and storm-calming wards.",
+            economy="Trans-oceanic spice & amber trade, celestial chartmaking, and coastal shipbuilding.",
+            historical_influence="Charted the continental sea-lanes and ley-meridians later rediscovered by coastal republics.",
+        ),
+        "secondary_sites": (
+            ("Tidal Crucible of Peloria", "LABORATORY", RuinType.LOST_LABORATORY, "Alchemy & Optics", ("alchemical_fire",)),
+            ("Sunken Port of Meridia", "CAPITAL", RuinType.ABANDONED_CITY, "Maritime Trade", ("shipwrighting",)),
+        ),
+        "secondary_artifact": ("Grimoire", "Star-Charts of Peloria"),
+    },
+}
 
 
 _ANCIENT_TEMPLATES: tuple[dict[str, object], ...] = (
@@ -177,12 +336,19 @@ def _pick_ruin_region(
 
 
 def initialize_ancient_civilizations(world: World, rng: random.Random) -> None:
-    """Procedurally seed 4 extinct pre-timeline Ancient Civilizations (Year < 0) with Ruins, Artifacts & Forgotten Languages."""
+    """Procedurally seed 4 extinct pre-timeline Ancient Civilizations (Year < 0), 12 Ancient Settlements,
+    5-category Ancient Ruins, Buried Ancient Artifacts & Historical Provenance."""
     world.ancient_civilizations.clear()
+    world.ancient_settlements.clear()
     used_region_ids: set[int] = set()
 
     for tmpl in _ANCIENT_TEMPLATES:
         cid = str(tmpl["id"])
+        civ_meta = _ANCIENT_CIV_PROFILES[cid]
+        canon_anchor_id = str(civ_meta["canon_anchor_id"])
+        cap_ruin_type: RuinType = civ_meta["capital_ruin_type"]
+        profile_obj: AncientCivilizationProfile = civ_meta["profile"]
+
         civ_name = rng.choice(tmpl["name_pool"])  # type: ignore[arg-type]
         ruin_site_name = rng.choice(tmpl["ruin_pool"])  # type: ignore[arg-type]
         biomes = tmpl["biomes"]  # type: ignore[assignment]
@@ -221,7 +387,28 @@ def initialize_ancient_civilizations(world: World, rng: random.Random) -> None:
                     if attrs.get("pinned_artifact_name"):
                         pinned_artifact_name = str(attrs["pinned_artifact_name"])
 
-        # 1. Create permanent Year-0 Primordial Ruin (LivingDungeon)
+        # 1a. Register primary AncientSettlement (capital of this pre-timeline civilization)
+        cap_as_id = world.allocate_ancient_settlement_id()
+        cap_as = AncientSettlement(
+            id=cap_as_id,
+            name=ruin_site_name,
+            ancient_civ_id=cid,
+            role="CAPITAL",
+            ruin_type=cap_ruin_type,
+            region_id=reg.id,
+            biome=reg.biome.value,
+            x=round(reg.x, 1),
+            y=round(reg.y, 1),
+            founded_year=rise_year,
+            abandoned_year=fall_year,
+            peak_population=rng.randint(1800, 4600),
+            specialization=str(tmpl["archetype"]).replace("_", " ").title(),
+            abandonment_cause=fall_cause,
+            canon_anchor_id=canon_anchor_id,
+            historical_notes=f"Primary seat of {civ_name} ({race_label}) from Year {rise_year} until {fall_cause}.",
+        )
+
+        # 1b. Create permanent Year-0 Primordial Ruin (LivingDungeon)
         did = world.allocate_dungeon_id()
         buried_techs = set(tmpl["buried_techs"])  # type: ignore[arg-type]
         dungeon = LivingDungeon(
@@ -247,8 +434,16 @@ def initialize_ancient_civilizations(world: World, rng: random.Random) -> None:
             status="INTACT",
             is_primordial=True,
             ancient_civ_id=cid,
+            ruin_type=cap_ruin_type.value,
+            ancient_settlement_id=cap_as_id,
+            canon_anchor_id=canon_anchor_id,
+            provenance_summary=(
+                f"{cap_ruin_type.value} of {civ_name} ({ruin_site_name}), sealed in Year {fall_year} by {fall_cause}."
+            ),
         )
         world.dungeons[did] = dungeon
+        cap_as.ruin_dungeon_id = did
+        world.ancient_settlements[cap_as_id] = cap_as
 
         # 2. Create buried Pre-Timeline Ancient Artifact slumbering inside the Primordial Ruin!
         art_arch = str(tmpl["artifact_archetype"])
@@ -295,10 +490,168 @@ def initialize_ancient_civilizations(world: World, rng: random.Random) -> None:
                     "detail": f"Entombed beneath {ruin_site_name} when {civ_name} fell to {fall_cause}.",
                 },
             ],
+            properties=build_artifact_properties(art_arch, is_cursed=False),
+            ownership_history=[
+                {
+                    "year": art_origin_year,
+                    "owner": civ_name,
+                    "settlement": ruin_site_name,
+                    "acquisition": "FORGED",
+                }
+            ],
+            current_location=f"Buried in {dungeon.name} ({cap_ruin_type.value})",
+            origin_ancient_civ_id=cid,
+            origin_ancient_settlement_id=cap_as_id,
+            origin_ruin_id=did,
+            canon_anchor_id=canon_anchor_id,
         )
         world.artifacts[aid] = artifact
 
-        # 3. Register AncientCivilization dossier
+        # 2b. Generate 2 secondary AncientSettlements + typed Ancient Ruins (Phase 10.1 & 10.3)
+        civ_as_ids = [cap_as_id]
+        civ_ruin_ids = [did]
+        civ_art_ids = [aid]
+        secondary_specs = civ_meta["secondary_sites"]
+        for s_idx, (s_name, s_role, s_rtype, s_spec, s_techs) in enumerate(secondary_specs):
+            sec_reg = _pick_ruin_region(world, biomes, used_region_ids, rng)  # type: ignore[arg-type]
+            if sec_reg is None:
+                sec_reg = reg
+            else:
+                used_region_ids.add(sec_reg.id)
+            sec_founded = min(fall_year - 300, rise_year + rng.randint(180, 650))
+            sec_abandoned = min(fall_year, fall_year - rng.randint(0, 180))
+            sec_as_id = world.allocate_ancient_settlement_id()
+            sec_did = world.allocate_dungeon_id()
+            sec_as = AncientSettlement(
+                id=sec_as_id,
+                name=s_name,
+                ancient_civ_id=cid,
+                role=s_role,
+                ruin_type=s_rtype,
+                region_id=sec_reg.id,
+                biome=sec_reg.biome.value,
+                x=round(sec_reg.x, 1),
+                y=round(sec_reg.y, 1),
+                founded_year=sec_founded,
+                abandoned_year=sec_abandoned,
+                peak_population=rng.randint(650, 2200),
+                specialization=s_spec,
+                abandonment_cause=fall_cause,
+                ruin_dungeon_id=sec_did,
+                canon_anchor_id=canon_anchor_id,
+                historical_notes=f"{s_role.title()} outpost of {civ_name}, abandoned in Year {sec_abandoned} amid {fall_cause}.",
+            )
+            world.ancient_settlements[sec_as_id] = sec_as
+
+            sec_dungeon = LivingDungeon(
+                id=sec_did,
+                name=f"Ruins of {s_name}",
+                origin_settlement_id=0,
+                origin_settlement_name=s_name,
+                origin_race=race_label,
+                biome=sec_reg.biome,
+                region_id=sec_reg.id,
+                x=round(sec_reg.x, 1),
+                y=round(sec_reg.y, 1),
+                created_year=sec_abandoned,
+                fall_cause=fall_cause,
+                buried_techs=set(s_techs),
+                relic_cache=4,
+                sealed_threat=None,
+                sealed_threat_label=None,
+                sealed_threat_awakened=False,
+                danger_tier=2,
+                layers_explored=0,
+                max_layers=3,
+                status="INTACT",
+                is_primordial=False,
+                ancient_civ_id=cid,
+                ruin_type=s_rtype.value,
+                ancient_settlement_id=sec_as_id,
+                canon_anchor_id=canon_anchor_id,
+                provenance_summary=(
+                    f"{s_rtype.value} of {civ_name} ({s_name}), abandoned in Year {sec_abandoned} due to {fall_cause}."
+                ),
+            )
+            world.dungeons[sec_did] = sec_dungeon
+            civ_as_ids.append(sec_as_id)
+            civ_ruin_ids.append(sec_did)
+
+            # Bury 1 secondary ancient artifact inside the first secondary ruin of each ancient civ (Phase 10.4)
+            if s_idx == 0:
+                sec_arch, sec_art_name = civ_meta["secondary_artifact"]
+                used_art_names = {a.name for a in world.artifacts.values()}
+                allow_sec = sec_art_name not in used_art_names
+                if allow_sec and canon_reg is not None:
+                    from simworld.canon import CanonRegistry, CanonValidator
+
+                    if isinstance(canon_reg, CanonRegistry):
+                        allow_sec = CanonValidator(canon_reg).validate_artifact(
+                            name=sec_art_name,
+                            archetype=sec_arch,
+                            existing_names=used_art_names,
+                            current_count=len(world.artifacts),
+                        ).valid
+                if allow_sec:
+                    smil, sres, sdip, sdfn, saf, ssum = _build_artifact_stats(sec_arch, is_cursed=False)
+                    sec_aid = world.allocate_artifact_id()
+                    sec_origin_y = rng.randint(sec_founded + 50, max(sec_founded + 60, sec_abandoned - 50))
+                    sec_art = LegendaryArtifact(
+                        id=sec_aid,
+                        name=sec_art_name,
+                        archetype=sec_arch,
+                        is_cursed=False,
+                        origin_year=sec_origin_y,
+                        creator_name=f"Masters of {s_name} ({civ_name})",
+                        creator_race=race_label,
+                        origin_deed=f"forged at {s_name} during the height of {civ_name}",
+                        status="BURIED",
+                        holder_settlement_id=None,
+                        holder_character_id=None,
+                        buried_region_id=sec_reg.id,
+                        buried_x=round(sec_reg.x, 1),
+                        buried_y=round(sec_reg.y, 1),
+                        buried_year=sec_abandoned,
+                        bonus_summary=ssum,
+                        military_bonus=smil,
+                        research_bonus=sres,
+                        diplomacy_bonus=sdip,
+                        defense_bonus=sdfn,
+                        anti_fiend_bonus=saf,
+                        times_buried=1,
+                        history=[
+                            {
+                                "year": sec_origin_y,
+                                "event": "FORGED",
+                                "race": race_label,
+                                "detail": f"Forged at {s_name} by {civ_name} ({race_label}) in Year {sec_origin_y}.",
+                            },
+                            {
+                                "year": sec_abandoned,
+                                "event": "BURIED",
+                                "race": race_label,
+                                "detail": f"Sealed inside {sec_dungeon.name} ({s_rtype.value}) during {fall_cause}.",
+                            },
+                        ],
+                        properties=build_artifact_properties(sec_arch, is_cursed=False),
+                        ownership_history=[
+                            {
+                                "year": sec_origin_y,
+                                "owner": f"Masters of {s_name}",
+                                "settlement": s_name,
+                                "acquisition": "FORGED",
+                            }
+                        ],
+                        current_location=f"Buried in {sec_dungeon.name} ({s_rtype.value})",
+                        origin_ancient_civ_id=cid,
+                        origin_ancient_settlement_id=sec_as_id,
+                        origin_ruin_id=sec_did,
+                        canon_anchor_id=canon_anchor_id,
+                    )
+                    world.artifacts[sec_aid] = sec_art
+                    civ_art_ids.append(sec_aid)
+
+        # 3. Register AncientCivilization dossier with 7-pillar profile & provenance links
         civ = AncientCivilization(
             id=cid,
             name=civ_name,
@@ -315,8 +668,90 @@ def initialize_ancient_civilizations(world: World, rng: random.Random) -> None:
             secret_id=str(tmpl["secret_id"]),
             secret_name=str(tmpl["secret_name"]),
             secret_effect=str(tmpl["secret_effect"]),
+            profile=profile_obj.to_dict(),
+            ancient_settlement_ids=civ_as_ids,
+            ruin_ids=civ_ruin_ids,
+            artifact_ids=civ_art_ids,
+            canon_anchor_id=canon_anchor_id,
         )
         world.ancient_civilizations[cid] = civ
+
+
+def validate_ancient_provenance(world: World) -> dict[str, Any]:
+    """Audit Steps 10.1-10.5: verify 7-pillar profiles, ancient settlements, ruin types, and 0 orphan ruins/artifacts."""
+    issues: list[str] = []
+    required_pillars = (
+        "culture",
+        "technology",
+        "religion",
+        "political_system",
+        "magical_knowledge",
+        "economy",
+        "historical_influence",
+    )
+
+    for cid, civ in sorted(world.ancient_civilizations.items()):
+        prof = civ.profile or {}
+        for p in required_pillars:
+            if not prof.get(p):
+                issues.append(f"AncientCivilization '{cid}' missing profile pillar '{p}'.")
+
+    for asid, aset in sorted(world.ancient_settlements.items()):
+        if aset.ancient_civ_id not in world.ancient_civilizations:  # type: ignore[attr-defined]
+            issues.append(f"AncientSettlement #{asid} references unknown ancient_civ '{aset.ancient_civ_id}'.")  # type: ignore[attr-defined]
+        if aset.ruin_dungeon_id not in world.dungeons:  # type: ignore[attr-defined]
+            issues.append(f"AncientSettlement #{asid} missing linked ruin dungeon #{aset.ruin_dungeon_id}.")  # type: ignore[attr-defined]
+
+    orphan_ruins = 0
+    for did, d in sorted(world.dungeons.items()):
+        if d.ruin_type not in VALID_RUIN_TYPES:
+            issues.append(f"Ruin #{did} '{d.name}' has invalid ruin_type '{d.ruin_type}'.")
+        has_link = bool(
+            (d.ancient_civ_id and d.ancient_civ_id in world.ancient_civilizations)
+            or (d.ancient_settlement_id is not None and d.ancient_settlement_id in world.ancient_settlements)
+            or (d.origin_settlement_id > 0 and d.origin_settlement_id in world.settlements)
+            or d.canon_anchor_id
+            or d.origin_event_id is not None
+        )
+        if not has_link:
+            orphan_ruins += 1
+            issues.append(f"Orphan ruin #{did} '{d.name}' has no historical provenance link.")
+
+    orphan_artifacts = 0
+    for aid, art in sorted(world.artifacts.items()):
+        if not art.creator_name or not art.origin_deed:
+            issues.append(f"Artifact #{aid} '{art.name}' missing creator or origin_deed.")
+        if not art.properties:
+            issues.append(f"Artifact #{aid} '{art.name}' has empty properties.")
+        if not art.ownership_history:
+            issues.append(f"Artifact #{aid} '{art.name}' has empty ownership_history.")
+        if not art.current_location:
+            issues.append(f"Artifact #{aid} '{art.name}' missing current_location.")
+        has_link = bool(
+            (art.origin_ancient_civ_id and art.origin_ancient_civ_id in world.ancient_civilizations)
+            or (art.origin_ruin_id is not None and art.origin_ruin_id in world.dungeons)
+            or art.canon_anchor_id
+            or art.origin_event_id is not None
+            or len(art.history) > 0
+        )
+        if not has_link:
+            orphan_artifacts += 1
+            issues.append(f"Orphan artifact #{aid} '{art.name}' has no historical provenance link.")
+
+    ruin_type_counts: dict[str, int] = {}
+    for d in world.dungeons.values():
+        ruin_type_counts[d.ruin_type] = ruin_type_counts.get(d.ruin_type, 0) + 1
+
+    return {
+        "valid": not issues,
+        "issues": issues,
+        "orphan_ruins": orphan_ruins,
+        "orphan_artifacts": orphan_artifacts,
+        "ancient_settlements_count": len(world.ancient_settlements),
+        "ruins_count": len(world.dungeons),
+        "artifacts_count": len(world.artifacts),
+        "ruin_type_counts": ruin_type_counts,
+    }
 
 
 def _sync_settlement_ancient_defense(s: Settlement) -> None:

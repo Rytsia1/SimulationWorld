@@ -165,7 +165,14 @@ CREATE TABLE IF NOT EXISTS artifacts (
     times_buried INTEGER NOT NULL,
     times_rediscovered INTEGER NOT NULL,
     longest_burial_years INTEGER NOT NULL,
-    history_json TEXT NOT NULL
+    history_json TEXT NOT NULL,
+    properties_json TEXT NOT NULL DEFAULT '[]',
+    ownership_history_json TEXT NOT NULL DEFAULT '[]',
+    current_location TEXT NOT NULL DEFAULT '',
+    origin_ancient_civ_id TEXT,
+    origin_ancient_settlement_id INTEGER,
+    origin_ruin_id INTEGER,
+    canon_anchor_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS trade_routes (
@@ -206,7 +213,12 @@ CREATE TABLE IF NOT EXISTS dungeons (
     max_layers INTEGER NOT NULL,
     status TEXT NOT NULL,
     delves_count INTEGER NOT NULL,
-    discoveries_json TEXT NOT NULL
+    discoveries_json TEXT NOT NULL,
+    ruin_type TEXT NOT NULL DEFAULT 'ABANDONED_CITY',
+    ancient_civ_id TEXT,
+    ancient_settlement_id INTEGER,
+    canon_anchor_id TEXT,
+    provenance_summary TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS pantheon (
@@ -781,6 +793,81 @@ CREATE TABLE IF NOT EXISTS magical_discoveries (
     is_forbidden INTEGER NOT NULL,
     canon_validated INTEGER NOT NULL,
     backlash_triggered INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ancient_settlements (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    ancient_civ_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    ruin_type TEXT NOT NULL,
+    region_id INTEGER NOT NULL,
+    biome TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    founded_year INTEGER NOT NULL,
+    abandoned_year INTEGER NOT NULL,
+    peak_population INTEGER NOT NULL,
+    specialization TEXT NOT NULL,
+    abandonment_cause TEXT NOT NULL,
+    ruin_dungeon_id INTEGER,
+    canon_anchor_id TEXT,
+    historical_notes TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ancient_civilization_profiles (
+    ancient_civ_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    canon_anchor_id TEXT,
+    culture TEXT NOT NULL,
+    technology TEXT NOT NULL,
+    religion TEXT NOT NULL,
+    political_system TEXT NOT NULL,
+    magical_knowledge TEXT NOT NULL,
+    economy TEXT NOT NULL,
+    historical_influence TEXT NOT NULL,
+    ancient_settlement_ids_json TEXT NOT NULL,
+    ruin_ids_json TEXT NOT NULL,
+    artifact_ids_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS historical_consequences (
+    id INTEGER PRIMARY KEY,
+    year INTEGER NOT NULL,
+    trigger_event_id INTEGER,
+    trigger_event_type TEXT NOT NULL,
+    category TEXT NOT NULL,
+    settlement_id INTEGER,
+    faction_id INTEGER,
+    dependency_snapshot_json TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    long_term_effect TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS historical_memories (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    subject_type TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    subject_name TEXT NOT NULL,
+    holder_settlement_id INTEGER,
+    holder_culture_id TEXT,
+    origin_year INTEGER NOT NULL,
+    recorded_year INTEGER NOT NULL,
+    accuracy REAL NOT NULL,
+    distorted INTEGER NOT NULL,
+    narrative TEXT NOT NULL,
+    misinterpreted_version TEXT,
+    linked_event_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS historical_validations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    severity TEXT NOT NULL,
+    code TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    message TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
@@ -1499,6 +1586,139 @@ def save_simulation(
                     ],
                 )
 
+            if getattr(world, "ancient_settlements", None):
+                conn.executemany(
+                    """
+                    INSERT INTO ancient_settlements (
+                        id, name, ancient_civ_id, role, ruin_type, region_id, biome, x, y,
+                        founded_year, abandoned_year, peak_population, specialization,
+                        abandonment_cause, ruin_dungeon_id, canon_anchor_id, historical_notes
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            aset.id,
+                            aset.name,
+                            aset.ancient_civ_id,
+                            aset.role,
+                            aset.ruin_type.value,
+                            aset.region_id,
+                            aset.biome,
+                            aset.x,
+                            aset.y,
+                            aset.founded_year,
+                            aset.abandoned_year,
+                            aset.peak_population,
+                            aset.specialization,
+                            aset.abandonment_cause,
+                            aset.ruin_dungeon_id,
+                            aset.canon_anchor_id,
+                            aset.historical_notes,
+                        )
+                        for aset in sorted(world.ancient_settlements.values(), key=lambda x: x.id)
+                    ],
+                )
+            if getattr(world, "ancient_civilizations", None):
+                prof_rows = []
+                for civ in sorted(world.ancient_civilizations.values(), key=lambda x: x.id):
+                    prof = civ.profile or {}
+                    if prof:
+                        prof_rows.append(
+                            (
+                                civ.id,
+                                civ.name,
+                                civ.canon_anchor_id,
+                                str(prof.get("culture", "")),
+                                str(prof.get("technology", "")),
+                                str(prof.get("religion", "")),
+                                str(prof.get("political_system", "")),
+                                str(prof.get("magical_knowledge", "")),
+                                str(prof.get("economy", "")),
+                                str(prof.get("historical_influence", "")),
+                                json.dumps(civ.ancient_settlement_ids),
+                                json.dumps(civ.ruin_ids),
+                                json.dumps(civ.artifact_ids),
+                            )
+                        )
+                if prof_rows:
+                    conn.executemany(
+                        """
+                        INSERT INTO ancient_civilization_profiles (
+                            ancient_civ_id, name, canon_anchor_id, culture, technology, religion,
+                            political_system, magical_knowledge, economy, historical_influence,
+                            ancient_settlement_ids_json, ruin_ids_json, artifact_ids_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        prof_rows,
+                    )
+
+            if getattr(world, "historical_consequences", None):
+                conn.executemany(
+                    """
+                    INSERT INTO historical_consequences (
+                        id, year, trigger_event_id, trigger_event_type, category,
+                        settlement_id, faction_id, dependency_snapshot_json, summary, long_term_effect
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            hc.id,
+                            hc.year,
+                            hc.trigger_event_id,
+                            hc.trigger_event_type,
+                            hc.category.value,
+                            hc.settlement_id,
+                            hc.faction_id,
+                            json.dumps(hc.dependency_snapshot),
+                            hc.summary,
+                            hc.long_term_effect,
+                        )
+                        for hc in sorted(world.historical_consequences.values(), key=lambda x: x.id)
+                    ],
+                )
+            if getattr(world, "historical_memories", None):
+                conn.executemany(
+                    """
+                    INSERT INTO historical_memories (
+                        id, kind, subject_type, subject_id, subject_name,
+                        holder_settlement_id, holder_culture_id, origin_year, recorded_year,
+                        accuracy, distorted, narrative, misinterpreted_version, linked_event_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            hm.id,
+                            hm.kind.value,
+                            hm.subject_type,
+                            hm.subject_id,
+                            hm.subject_name,
+                            hm.holder_settlement_id,
+                            hm.holder_culture_id,
+                            hm.origin_year,
+                            hm.recorded_year,
+                            hm.accuracy,
+                            int(hm.distorted),
+                            hm.narrative,
+                            hm.misinterpreted_version,
+                            hm.linked_event_id,
+                        )
+                        for hm in sorted(world.historical_memories.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            from simworld.history import HistoricalConsistencyValidator
+
+            hc_report = HistoricalConsistencyValidator.validate_timeline(world, result.events)
+            if hc_report.issues:
+                conn.executemany(
+                    """
+                    INSERT INTO historical_validations (
+                        severity, code, entity_type, entity_id, message
+                    ) VALUES (?, ?, ?, ?, ?)
+                    """,
+                    [(i.severity, i.code, i.entity_type, i.entity_id, i.message) for i in hc_report.issues],
+                )
+
             conn.executemany(
                 """
                 INSERT INTO diplomacy_relations (
@@ -1593,8 +1813,10 @@ def save_simulation(
                 INSERT INTO artifacts (
                     id, name, archetype, is_cursed, origin_year, creator_name, creator_race,
                     origin_deed, status, holder_settlement_id, buried_year, bonus_summary,
-                    times_looted, times_buried, times_rediscovered, longest_burial_years, history_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    times_looted, times_buried, times_rediscovered, longest_burial_years, history_json,
+                    properties_json, ownership_history_json, current_location,
+                    origin_ancient_civ_id, origin_ancient_settlement_id, origin_ruin_id, canon_anchor_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1615,6 +1837,13 @@ def save_simulation(
                         a.times_rediscovered,
                         a.longest_burial_years,
                         json.dumps(a.history),
+                        json.dumps(a.properties),
+                        json.dumps(a.ownership_history),
+                        a.current_location,
+                        a.origin_ancient_civ_id,
+                        a.origin_ancient_settlement_id,
+                        a.origin_ruin_id,
+                        a.canon_anchor_id,
                     )
                     for a in sorted(world.artifacts.values(), key=lambda x: x.id)
                 ],
@@ -1655,8 +1884,9 @@ def save_simulation(
                     id, name, origin_settlement_id, origin_settlement_name, origin_race,
                     biome, x, y, created_year, fall_cause, buried_techs_json, relic_cache,
                     sealed_threat, sealed_threat_label, sealed_threat_awakened, danger_tier,
-                    layers_explored, max_layers, status, delves_count, discoveries_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    layers_explored, max_layers, status, delves_count, discoveries_json,
+                    ruin_type, ancient_civ_id, ancient_settlement_id, canon_anchor_id, provenance_summary
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1681,6 +1911,11 @@ def save_simulation(
                         d.status,
                         d.delves_count,
                         json.dumps(d.discoveries),
+                        d.ruin_type,
+                        d.ancient_civ_id,
+                        d.ancient_settlement_id,
+                        d.canon_anchor_id,
+                        d.provenance_summary,
                     )
                     for d in sorted(world.dungeons.values(), key=lambda x: x.id)
                 ],
@@ -2484,6 +2719,8 @@ def load_artifacts(db_path: str | Path) -> list[dict[str, Any]]:
             d = dict(r)
             d["is_cursed"] = bool(d["is_cursed"])
             d["history"] = json.loads(d.pop("history_json"))
+            d["properties"] = json.loads(d.pop("properties_json", "[]") or "[]")
+            d["ownership_history"] = json.loads(d.pop("ownership_history_json", "[]") or "[]")
             out.append(d)
         return out
     finally:
@@ -3414,6 +3651,118 @@ def load_magical_discoveries(
         conn.close()
 
 
+def load_ancient_settlements(
+    db_path: str | Path,
+    *,
+    ancient_civ_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 10 AncientSettlement rows."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ancient_settlements'").fetchone():
+            return []
+        if ancient_civ_id is not None:
+            rows = conn.execute(
+                "SELECT * FROM ancient_settlements WHERE ancient_civ_id = ? ORDER BY founded_year ASC, id ASC",
+                (ancient_civ_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM ancient_settlements ORDER BY ancient_civ_id ASC, id ASC").fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def load_ancient_civilization_profiles(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted Phase 10 7-pillar AncientCivilization profiles."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ancient_civilization_profiles'").fetchone():
+            return []
+        rows = conn.execute("SELECT * FROM ancient_civilization_profiles ORDER BY ancient_civ_id ASC").fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["ancient_settlement_ids"] = json.loads(d.pop("ancient_settlement_ids_json"))
+            d["ruin_ids"] = json.loads(d.pop("ruin_ids_json"))
+            d["artifact_ids"] = json.loads(d.pop("artifact_ids_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_historical_consequences(
+    db_path: str | Path,
+    *,
+    category: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 11 HistoricalConsequence rows."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_consequences'").fetchone():
+            return []
+        if category is not None:
+            rows = conn.execute(
+                "SELECT * FROM historical_consequences WHERE UPPER(category) = UPPER(?) ORDER BY year ASC, id ASC",
+                (category,),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM historical_consequences ORDER BY year ASC, id ASC").fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["dependency_snapshot"] = json.loads(d.pop("dependency_snapshot_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_historical_memories(
+    db_path: str | Path,
+    *,
+    kind: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 11 HistoricalMemoryRecord rows."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_memories'").fetchone():
+            return []
+        if kind is not None:
+            rows = conn.execute(
+                "SELECT * FROM historical_memories WHERE UPPER(kind) = UPPER(?) ORDER BY recorded_year ASC, id ASC",
+                (kind,),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM historical_memories ORDER BY recorded_year ASC, id ASC").fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["distorted"] = bool(d["distorted"])
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_historical_validations(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted Phase 11 HistoricalConsistencyValidator issues."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_validations'").fetchone():
+            return []
+        rows = conn.execute("SELECT * FROM historical_validations ORDER BY id ASC").fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -3836,6 +4185,38 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     md.to_dict() for md in sorted(world.magical_discoveries.values(), key=lambda x: x.id)
                 ],
                 "magicLawValid": bool(result.stats.get("magic_law_valid", True)),
+            },
+            "ancientHistory": {
+                "civilizations": [
+                    {
+                        "id": c.id,
+                        "name": c.name,
+                        "canonAnchorId": c.canon_anchor_id,
+                        "profile": c.profile,
+                        "ancientSettlementIds": c.ancient_settlement_ids,
+                        "ruinIds": c.ruin_ids,
+                        "artifactIds": c.artifact_ids,
+                    }
+                    for c in sorted(world.ancient_civilizations.values(), key=lambda x: x.id)
+                ],
+                "ancientSettlements": [
+                    aset.to_dict() for aset in sorted(world.ancient_settlements.values(), key=lambda x: x.id)
+                ],
+                "ruinTypeCounts": {
+                    rt: sum(1 for d in world.dungeons.values() if d.ruin_type == rt)
+                    for rt in sorted({d.ruin_type for d in world.dungeons.values()})
+                },
+                "provenanceValid": bool(result.stats.get("ancient_provenance_valid", True)),
+            },
+            "emergentHistory": {
+                "consequences": [
+                    hc.to_dict() for hc in sorted(world.historical_consequences.values(), key=lambda x: x.id)
+                ],
+                "memories": [
+                    hm.to_dict() for hm in sorted(world.historical_memories.values(), key=lambda x: x.id)
+                ],
+                "consistencyValid": bool(result.stats.get("historical_consistency_valid", True)),
+                "consistencyIssuesCount": int(result.stats.get("historical_consistency_issues_count", 0)),
             },
             "stats": result.stats,
         },

@@ -95,6 +95,12 @@ from simworld.languages import (
     generate_house_name as generate_language_house_name,
     generate_settlement_name as generate_language_settlement_name,
 )
+from simworld.ancients import (
+    AncientCivilizationProfile,
+    AncientSettlement,
+    RuinType,
+    validate_ancient_provenance,
+)
 from simworld.arcane_research import (
     ArcaneInstitution,
     ArcaneInstitutionType,
@@ -102,6 +108,17 @@ from simworld.arcane_research import (
     MagicalDiscoveryCategory,
     propose_and_validate_discovery,
     validate_world_magical_discoveries,
+)
+from simworld.history import (
+    ConsequenceCategory,
+    EventDependencySnapshot,
+    HistoricalConsequence,
+    HistoricalConsistencyIssue,
+    HistoricalConsistencyReport,
+    HistoricalConsistencyValidator,
+    HistoricalMemoryRecord,
+    MemoryKind,
+    evaluate_event_dependencies,
 )
 from simworld.politics import (
     EconomicProfile,
@@ -168,10 +185,15 @@ from simworld.models import (
     YearlySnapshot,
 )
 from simworld.storage import (
+    load_ancient_civilization_profiles,
+    load_ancient_settlements,
     load_arcane_institutions,
     load_character_relationships,
     load_civilization_validations,
     load_doctrine_variations,
+    load_historical_consequences,
+    load_historical_memories,
+    load_historical_validations,
     load_languages,
     load_magical_discoveries,
     load_political_institutions,
@@ -184,6 +206,8 @@ from simworld.storage import (
 
 __all__ = [
     "AnchorMode",
+    "AncientCivilizationProfile",
+    "AncientSettlement",
     "ArcaneInstitution",
     "ArcaneInstitutionType",
     "BaseGenerator",
@@ -201,9 +225,21 @@ __all__ = [
     "CheckpointInfo",
     "CivilizationValidationReport",
     "CivilizationValidator",
+    "ConsequenceCategory",
     "DEFAULT_WORLDGEN_VERSION",
     "DoctrineStance",
     "DoctrineVariation",
+    "EventDependencySnapshot",
+    "HistoricalConsequence",
+    "HistoricalConsistencyIssue",
+    "HistoricalConsistencyReport",
+    "HistoricalConsistencyValidator",
+    "HistoricalMemoryRecord",
+    "MemoryKind",
+    "evaluate_event_dependencies",
+    "load_historical_consequences",
+    "load_historical_memories",
+    "load_historical_validations",
     "DeterministicSeedManager",
     "DiplomacyRelation",
     "DiplomacyStatus",
@@ -305,6 +341,8 @@ __all__ = [
     "generate_language_house_name",
     "generate_language_settlement_name",
     "get_extended_family",
+    "load_ancient_civilization_profiles",
+    "load_ancient_settlements",
     "load_arcane_institutions",
     "load_canon_with_overlay",
     "load_character_relationships",
@@ -325,7 +363,9 @@ __all__ = [
     "RegionalPractice",
     "ReligiousInstitution",
     "ReligiousInstitutionType",
+    "RuinType",
     "create_doctrine_variation",
+    "validate_ancient_provenance",
     "validate_world_magical_discoveries",
     "validate_world_religions",
     "measure_max_tick_throughput",
