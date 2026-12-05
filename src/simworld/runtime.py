@@ -7,10 +7,13 @@ from dataclasses import dataclass, replace
 from enum import Enum
 import threading
 import time
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from simworld.engine import SimulationConfig, SimulationEngine, SimulationResult, TickResult
 from simworld.updates import UpdateBuffer, WorldUpdate, WorldUpdateBuilder
+
+if TYPE_CHECKING:
+    from simworld.persistence import CheckpointInfo, SessionStore
 
 
 class RunnerState(str, Enum):
@@ -33,6 +36,8 @@ class RunnerConfig:
     buffer_size: int = 512
     max_years: int | None = None
     throughput_window_sec: float = 2.0
+    checkpoint_interval: int = 50
+    max_checkpoints: int = 10
 
     def __post_init__(self) -> None:
         if self.target_ticks_per_sec <= 0:
@@ -45,6 +50,10 @@ class RunnerConfig:
             raise ValueError("max_years must be >= 1 when specified")
         if self.throughput_window_sec <= 0:
             raise ValueError("throughput_window_sec must be > 0")
+        if self.checkpoint_interval < 0:
+            raise ValueError("checkpoint_interval must be >= 0")
+        if self.max_checkpoints < 1:
+            raise ValueError("max_checkpoints must be >= 1")
 
     @property
     def tick_interval_sec(self) -> float:
@@ -117,6 +126,11 @@ class SimulationRunner:
         sim_config: SimulationConfig,
         runner_config: RunnerConfig | None = None,
         on_tick: TickListener | None = None,
+        *,
+        initial_state: dict[str, object] | None = None,
+        initial_seq: int = 0,
+        session_store: SessionStore | None = None,
+        session_id: str | None = None,
     ) -> None:
         self._sim_config = sim_config
         self._runner_config = runner_config or RunnerConfig()
@@ -135,21 +149,47 @@ class SimulationRunner:
         if on_tick is not None:
             self._listeners.append(on_tick)
 
-        self._engine = SimulationEngine(self._sim_config)
-        self._state = RunnerState.IDLE
+        self._session_store = session_store
+        self._session_id = session_id
+
+        if initial_state is not None:
+            self._engine = SimulationEngine.from_state(initial_state)
+            self._sim_config = self._engine.config
+            self._ticks_completed = self._engine._ticks_completed
+        else:
+            self._engine = SimulationEngine(self._sim_config)
+            self._ticks_completed = 0
+
+        self._state = (
+            RunnerState.COMPLETED
+            if (self._engine.world.extinct or self._ticks_completed >= self._max_years)
+            else RunnerState.IDLE
+        )
         self._buffer: deque[TickResult] = deque(maxlen=self._runner_config.buffer_size)
         self._update_builder = WorldUpdateBuilder(
             full_snapshot_interval=self._runner_config.full_snapshot_interval
         )
+        if initial_seq > 0:
+            self._update_builder.set_seq(initial_seq)
         self._update_buffer = UpdateBuffer(max_updates=self._runner_config.buffer_size)
         self._tick_timestamps: deque[float] = deque()
-        self._ticks_completed = 0
         self._overrun_ticks = 0
         self._last_tick_overran = False
         self._last_tick_ms = 0.0
         self._total_tick_sec = 0.0
         self._active_run_sec = 0.0
         self._run_segment_start: float | None = None
+        self._last_checkpoint_year: int = self._ticks_completed if initial_state is not None else -1
+
+        if self._session_store is not None and self._session_id is not None:
+            self._session_store.upsert_session(
+                session_id=self._session_id,
+                seed=self._sim_config.seed,
+                current_year=self._engine.world.year if self._ticks_completed > 0 else 0,
+                status=self._state.value,
+                config=self._serialize_session_config(),
+                latest_seq=self._update_builder.latest_seq,
+            )
 
     @property
     def runner_config(self) -> RunnerConfig:
@@ -194,6 +234,7 @@ class SimulationRunner:
                 return
             self._close_run_segment_locked()
             self._state = RunnerState.PAUSED
+            self._maybe_auto_checkpoint_locked(reason="pause")
             self._cond.notify_all()
 
     def resume(self) -> None:
@@ -221,6 +262,9 @@ class SimulationRunner:
                 if not thread.is_alive():
                     self._thread = None
 
+        with self._cond:
+            self._maybe_auto_checkpoint_locked(reason="stop")
+
     def reset(self, seed: int | None = None) -> None:
         """Stop execution and reset engine, tick buffer, and telemetry to IDLE."""
         self.stop()
@@ -241,6 +285,7 @@ class SimulationRunner:
             self._total_tick_sec = 0.0
             self._active_run_sec = 0.0
             self._run_segment_start = None
+            self._last_checkpoint_year = -1
             self._cond.notify_all()
 
     def step_once(self) -> TickResult:
@@ -409,6 +454,53 @@ class SimulationRunner:
                 ],
             }
 
+    def save_checkpoint(self, reason: str = "manual") -> CheckpointInfo | None:
+        """Persist a full lossless checkpoint of the current engine state to SessionStore."""
+        with self._lock:
+            if self._session_store is None or self._session_id is None:
+                return None
+            return self._save_checkpoint_locked(reason=reason)
+
+    def _serialize_session_config(self) -> dict[str, object]:
+        return {
+            "seed": self._sim_config.seed,
+            "years": self._sim_config.years,
+            "snapshot_interval": self._sim_config.snapshot_interval,
+            "target_ticks_per_sec": self._runner_config.target_ticks_per_sec,
+            "full_snapshot_interval": self._runner_config.full_snapshot_interval,
+            "buffer_size": self._runner_config.buffer_size,
+            "checkpoint_interval": self._runner_config.checkpoint_interval,
+            "max_checkpoints": self._runner_config.max_checkpoints,
+        }
+
+    def _save_checkpoint_locked(self, reason: str) -> CheckpointInfo | None:
+        if self._session_store is None or self._session_id is None:
+            return None
+        info = self._session_store.save_checkpoint(
+            self._session_id,
+            self._engine,
+            seq=self._update_builder.latest_seq,
+            status=self._state.value,
+            reason=reason,
+            max_checkpoints=self._runner_config.max_checkpoints,
+            config=self._serialize_session_config(),
+        )
+        self._last_checkpoint_year = self._ticks_completed
+        return info
+
+    def _maybe_auto_checkpoint_locked(self, reason: str) -> None:
+        if self._session_store is None or self._session_id is None:
+            return
+        if self._ticks_completed <= 0 or self._ticks_completed == self._last_checkpoint_year:
+            self._session_store.update_session_progress(
+                self._session_id,
+                current_year=self._engine.world.year if self._ticks_completed > 0 else 0,
+                status=self._state.value,
+                latest_seq=self._update_builder.latest_seq,
+            )
+            return
+        self._save_checkpoint_locked(reason=reason)
+
     # ------------------------------------------------------------------
     # Internal Worker Loop & Helpers
     # ------------------------------------------------------------------
@@ -434,6 +526,12 @@ class SimulationRunner:
         if tick.extinct or self._ticks_completed >= self._max_years:
             self._close_run_segment_locked()
             self._state = RunnerState.COMPLETED
+            self._maybe_auto_checkpoint_locked(reason="completed")
+        elif (
+            self._runner_config.checkpoint_interval > 0
+            and self._ticks_completed % self._runner_config.checkpoint_interval == 0
+        ):
+            self._maybe_auto_checkpoint_locked(reason="periodic")
 
         return tick, update, elapsed
 

@@ -1,6 +1,13 @@
 """SimWorld: Headless, deterministic, tick-based autonomous fantasy history simulator."""
 
 from simworld.engine import SimulationConfig, SimulationEngine, SimulationResult, TickResult
+from simworld.persistence import (
+    CheckpointInfo,
+    SessionMetadata,
+    SessionStore,
+    deserialize_engine_state,
+    serialize_engine_state,
+)
 from simworld.runtime import (
     RunnerConfig,
     RunnerState,
@@ -38,6 +45,7 @@ from simworld.models import (
 __all__ = [
     "Biome",
     "Character",
+    "CheckpointInfo",
     "DiplomacyRelation",
     "DiplomacyStatus",
     "EventLog",
@@ -48,6 +56,8 @@ __all__ = [
     "RunnerConfig",
     "RunnerState",
     "RuntimeStatus",
+    "SessionMetadata",
+    "SessionStore",
     "Settlement",
     "SettlementSnapshot",
     "SimulationConfig",
@@ -64,5 +74,7 @@ __all__ = [
     "WorldUpdateBuilder",
     "YearlySnapshot",
     "apply_update_to_frame",
+    "deserialize_engine_state",
     "measure_max_tick_throughput",
+    "serialize_engine_state",
 ]

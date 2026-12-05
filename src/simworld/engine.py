@@ -237,6 +237,76 @@ class SimulationEngine:
         self._initialized: bool = False
         self._ticks_completed: int = 0
 
+    def export_state(self) -> dict[str, object]:
+        """Export complete engine & world state (including RNG, cooldowns, counters, indexes, causality)."""
+        return {
+            "format_version": 1,
+            "config": self.config,
+            "rng_state": self.rng.getstate(),
+            "world": self.world,
+            "events": self.events,
+            "snapshots": self.snapshots,
+            "settlement_snapshots": self.settlement_snapshots,
+            "existing_houses": self._existing_houses,
+            "dragonbond_attempts": self._dragonbond_attempts,
+            "dragonbond_forged_count": self._dragonbond_forged_count,
+            "dragonbond_lost_count": self._dragonbond_lost_count,
+            "migrations_triggered": self._migrations_triggered,
+            "wars_fought": self._wars_fought,
+            "expeditions_launched": self._expeditions_launched,
+            "settlements_razed": self._settlements_razed,
+            "peak_population": self._peak_population,
+            "peak_population_year": self._peak_population_year,
+            "living_char_ids": self._living_char_ids,
+            "active_houses": self._active_houses,
+            "expedition_cd": self._expedition_cd,
+            "bond_cd": self._bond_cd,
+            "war_cd": self._war_cd,
+            "causality": self._causality.to_state_dict(),
+            "initialized": self._initialized,
+            "ticks_completed": self._ticks_completed,
+        }
+
+    @classmethod
+    def from_state(cls, state: dict[str, object]) -> SimulationEngine:
+        """Restore a SimulationEngine directly from an exported checkpoint state without replaying history."""
+        version = int(state.get("format_version", 0))  # type: ignore[arg-type]
+        if version != 1:
+            raise ValueError(f"Unsupported engine checkpoint format_version: {version}")
+
+        engine = cls.__new__(cls)
+        engine.config = state["config"]  # type: ignore[assignment]
+        engine.rng = random.Random()
+        engine.rng.setstate(state["rng_state"])  # type: ignore[arg-type]
+        engine.world = state["world"]  # type: ignore[assignment]
+        if engine.world.eco_zones and engine.world.eco_zone_index:
+            engine.world.eco_zone_index = {
+                k: engine.world.eco_zones.get(z.id, z)
+                for k, z in engine.world.eco_zone_index.items()
+            }
+        engine.events = list(state["events"])  # type: ignore[arg-type]
+        engine.snapshots = list(state["snapshots"])  # type: ignore[arg-type]
+        engine.settlement_snapshots = list(state["settlement_snapshots"])  # type: ignore[arg-type]
+        engine._existing_houses = set(state["existing_houses"])  # type: ignore[arg-type]
+        engine._dragonbond_attempts = int(state["dragonbond_attempts"])  # type: ignore[arg-type]
+        engine._dragonbond_forged_count = int(state["dragonbond_forged_count"])  # type: ignore[arg-type]
+        engine._dragonbond_lost_count = int(state["dragonbond_lost_count"])  # type: ignore[arg-type]
+        engine._migrations_triggered = int(state["migrations_triggered"])  # type: ignore[arg-type]
+        engine._wars_fought = int(state["wars_fought"])  # type: ignore[arg-type]
+        engine._expeditions_launched = int(state["expeditions_launched"])  # type: ignore[arg-type]
+        engine._settlements_razed = int(state["settlements_razed"])  # type: ignore[arg-type]
+        engine._peak_population = int(state["peak_population"])  # type: ignore[arg-type]
+        engine._peak_population_year = int(state["peak_population_year"])  # type: ignore[arg-type]
+        engine._living_char_ids = set(state["living_char_ids"])  # type: ignore[arg-type]
+        engine._active_houses = set(state["active_houses"])  # type: ignore[arg-type]
+        engine._expedition_cd = dict(state["expedition_cd"])  # type: ignore[arg-type]
+        engine._bond_cd = dict(state["bond_cd"])  # type: ignore[arg-type]
+        engine._war_cd = dict(state["war_cd"])  # type: ignore[arg-type]
+        engine._causality = CausalityTracker.from_state_dict(state["causality"])  # type: ignore[arg-type]
+        engine._initialized = bool(state["initialized"])
+        engine._ticks_completed = int(state["ticks_completed"])  # type: ignore[arg-type]
+        return engine
+
     def _emit(
         self,
         event_type: str,

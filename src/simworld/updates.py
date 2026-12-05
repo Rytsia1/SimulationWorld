@@ -221,6 +221,12 @@ class WorldUpdateBuilder:
         self._prev_frame = None
         self._prev_settlements_by_id = {}
 
+    def set_seq(self, seq: int) -> None:
+        """Anchor sequence numbering after restoring a checkpoint (next tick emits a full keyframe)."""
+        self._seq = max(0, int(seq))
+        self._prev_frame = None
+        self._prev_settlements_by_id = {}
+
     def build_from_tick(self, tick: TickResult) -> WorldUpdate:
         """Build the next sequenced WorldUpdate from a TickResult."""
         prev_seq = self._seq

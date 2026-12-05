@@ -455,3 +455,42 @@ class CausalityTracker:
         self._global_last[ev.event_type] = (ev.id, ev.year)
         if ev.settlement_id is not None:
             self._city_last[(ev.settlement_id, ev.event_type)] = (ev.id, ev.year)
+
+    def to_state_dict(self) -> dict[str, object]:
+        """Export complete internal causality tracker state for lossless checkpointing."""
+        return {
+            "global_last": dict(self._global_last),
+            "city_last": dict(self._city_last),
+            "root_of": dict(self._root_of),
+            "depth_of": dict(self._depth_of),
+            "linked_count": self.linked_count,
+            "max_chain_depth": self.max_chain_depth,
+            "root_ids_with_children": set(self.root_ids_with_children),
+        }
+
+    @classmethod
+    def from_state_dict(cls, data: dict[str, object]) -> CausalityTracker:
+        """Restore a CausalityTracker from an exported state dictionary."""
+        tracker = cls()
+        tracker._global_last = {
+            str(k): (int(v[0]), int(v[1]))  # type: ignore[index]
+            for k, v in dict(data.get("global_last", {})).items()  # type: ignore[arg-type]
+        }
+        tracker._city_last = {
+            (int(k[0]), str(k[1])): (int(v[0]), int(v[1]))  # type: ignore[index]
+            for k, v in dict(data.get("city_last", {})).items()  # type: ignore[arg-type]
+        }
+        tracker._root_of = {
+            int(k): int(v)
+            for k, v in dict(data.get("root_of", {})).items()  # type: ignore[arg-type]
+        }
+        tracker._depth_of = {
+            int(k): int(v)
+            for k, v in dict(data.get("depth_of", {})).items()  # type: ignore[arg-type]
+        }
+        tracker.linked_count = int(data.get("linked_count", 0))  # type: ignore[arg-type]
+        tracker.max_chain_depth = int(data.get("max_chain_depth", 1))  # type: ignore[arg-type]
+        tracker.root_ids_with_children = {
+            int(x) for x in data.get("root_ids_with_children", set())  # type: ignore[union-attr]
+        }
+        return tracker

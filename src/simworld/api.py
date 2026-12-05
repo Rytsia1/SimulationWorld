@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 import inspect
+import os
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect, status
@@ -27,12 +29,20 @@ class CreateSimulationRequest(BaseModel):
     target_ticks_per_sec: float = Field(default=20.0, gt=0.0, le=1000.0)
     full_snapshot_interval: int = Field(default=10, ge=1, le=1000)
     buffer_size: int = Field(default=512, ge=1, le=10_000)
+    checkpoint_interval: int = Field(default=50, ge=0, le=10_000)
+    max_checkpoints: int = Field(default=10, ge=1, le=200)
     auto_start: bool = Field(default=True)
 
 
-def create_app() -> FastAPI:
+class RestoreSimulationRequest(BaseModel):
+    checkpoint_id: int | None = Field(default=None)
+    auto_start: bool = Field(default=False)
+
+
+def create_app(db_path: str | Path | None = None) -> FastAPI:
     """Create and configure the SimWorld live FastAPI + WebSocket application."""
-    manager = SessionManager()
+    effective_db = db_path if db_path is not None else os.environ.get("SIMWORLD_DB_PATH")
+    manager = SessionManager(db_path=effective_db)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -87,6 +97,8 @@ def create_app() -> FastAPI:
                 target_ticks_per_sec=req.target_ticks_per_sec,
                 full_snapshot_interval=req.full_snapshot_interval,
                 buffer_size=req.buffer_size,
+                checkpoint_interval=req.checkpoint_interval,
+                max_checkpoints=req.max_checkpoints,
                 auto_start=req.auto_start,
             )
         except Exception as exc:
@@ -160,6 +172,49 @@ def create_app() -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
         return {"session_id": session_id, "deleted": True}
+
+    # ------------------------------------------------------------------
+    # Persistence & Checkpoint Endpoints (5.3, 5.4, 5.5)
+    # ------------------------------------------------------------------
+    @app.post("/simulations/{session_id}/checkpoint")
+    async def checkpoint_simulation(session_id: str) -> dict[str, Any]:
+        try:
+            reply = await manager.checkpoint_session(session_id, reason="manual")
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+        if not reply.get("ok", False):
+            raise HTTPException(status_code=400, detail=reply.get("error", "Checkpoint failed"))
+        return {
+            "session_id": session_id,
+            "checkpoint": reply["checkpoint"],
+            "status": reply.get("status", {}),
+        }
+
+    @app.get("/simulations/{session_id}/checkpoints")
+    async def list_simulation_checkpoints(session_id: str) -> dict[str, Any]:
+        try:
+            checkpoints = manager.list_checkpoints(session_id)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"session_id": session_id, "checkpoints": checkpoints}
+
+    @app.post("/simulations/{session_id}/restore")
+    async def restore_simulation(
+        session_id: str,
+        req: RestoreSimulationRequest | None = None,
+    ) -> dict[str, Any]:
+        body = req or RestoreSimulationRequest()
+        try:
+            session = await manager.restore_session(
+                session_id,
+                checkpoint_id=body.checkpoint_id,
+                auto_start=body.auto_start,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return session.summary_dict()
 
     # ------------------------------------------------------------------
     # WebSocket Streaming & Reconnect Endpoint (4.4 & 4.5)

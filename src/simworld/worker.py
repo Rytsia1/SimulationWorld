@@ -7,6 +7,7 @@ import queue
 from typing import Any
 
 from simworld.engine import SimulationConfig
+from simworld.persistence import SessionStore
 from simworld.runtime import RunnerConfig, SimulationRunner
 from simworld.updates import WorldUpdate
 
@@ -18,11 +19,33 @@ def _simulation_worker_main(
     auto_start: bool,
     cmd_queue: Any,
     out_queue: Any,
+    db_path: str | None = None,
+    restore_from_checkpoint: bool = False,
+    restore_checkpoint_id: int | None = None,
 ) -> None:
     """Top-level spawn-safe worker process entrypoint for a single simulation session."""
     runner: SimulationRunner | None = None
     try:
-        runner = SimulationRunner(sim_config=sim_config, runner_config=runner_config)
+        store = SessionStore(db_path) if db_path else None
+        initial_state: dict[str, Any] | None = None
+        initial_seq = 0
+        if restore_from_checkpoint:
+            if store is None:
+                raise RuntimeError("Cannot restore checkpoint without db_path configured")
+            ckpt_info, initial_state = store.load_checkpoint(
+                session_id,
+                checkpoint_id=restore_checkpoint_id,
+            )
+            initial_seq = ckpt_info.seq
+
+        runner = SimulationRunner(
+            sim_config=sim_config,
+            runner_config=runner_config,
+            initial_state=initial_state,
+            initial_seq=initial_seq,
+            session_store=store,
+            session_id=session_id if store is not None else None,
+        )
         metadata = runner.get_world_metadata()
 
         def _on_update(update: WorldUpdate) -> None:
@@ -140,6 +163,30 @@ def _simulation_worker_main(
                         "status": runner.get_status().to_dict(),
                     }
                 )
+            elif action == "checkpoint":
+                reason = str(cmd.get("reason", "manual"))
+                ckpt = runner.save_checkpoint(reason=reason)
+                if ckpt is None:
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": False,
+                            "code": "PERSISTENCE_DISABLED",
+                            "error": "SQLite persistence is not enabled for this session.",
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
+                else:
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": True,
+                            "checkpoint": ckpt.to_dict(),
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
             else:
                 out_queue.put(
                     {
@@ -173,6 +220,10 @@ class WorkerHandle:
         sim_config: SimulationConfig,
         runner_config: RunnerConfig,
         auto_start: bool = True,
+        *,
+        db_path: str | None = None,
+        restore_from_checkpoint: bool = False,
+        restore_checkpoint_id: int | None = None,
     ) -> None:
         ctx = mp.get_context("spawn")
         self.session_id = session_id
@@ -180,7 +231,17 @@ class WorkerHandle:
         self.out_queue: Any = ctx.Queue()
         self._process = ctx.Process(
             target=_simulation_worker_main,
-            args=(session_id, sim_config, runner_config, auto_start, self.cmd_queue, self.out_queue),
+            args=(
+                session_id,
+                sim_config,
+                runner_config,
+                auto_start,
+                self.cmd_queue,
+                self.out_queue,
+                db_path,
+                restore_from_checkpoint,
+                restore_checkpoint_id,
+            ),
             name=f"SimWorldWorker-{session_id}",
             daemon=True,
         )

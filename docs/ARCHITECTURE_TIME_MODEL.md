@@ -123,5 +123,15 @@ Every yearly tick emitted by `SimulationRunner` is wrapped into a sequenced `Wor
   - Disconnecting a browser detaches only its subscriber queue; the worker process and `UpdateBuffer` keep running.
   - On connect/reconnect, the server sends `init`, checks `UpdateBuffer.get_since(last_seq)`, streams missed updates if in-window (or sends `resync` + full snapshot keyframe if out-of-window), and seamlessly continues live streaming (`update`, `status`, `error`).
 
+---
+
+## Persistence, Checkpoints & Deterministic Restore (`persistence.py`)
+
+- **Session Metadata (`sessions` table)**: Persists `session_id`, `seed`, `current_year`, `status`, `created_at`, `updated_at`, `config_json`, and `latest_seq` in SQLite (WAL mode).
+- **Lossless Engine State Serialization**: `SimulationEngine.export_state()` / `SimulationEngine.from_state()` captures the complete world, `WorldMap`, exact `rng.getstate()`, cooldowns, internal counters, character/house indexes, `CausalityTracker`, events, and snapshots using an allow-listed typed JSON codec compressed with `zlib` (zero `pickle` risk).
+- **Periodic & Lifecycle Checkpoints**: `SimulationRunner` automatically saves checkpoints every `checkpoint_interval` years (default `50`) plus on `pause()`, `stop()`, and `COMPLETED`, retaining the newest `max_checkpoints` (default `10`) rows per session.
+- **Restore & Resume**: `SessionStore.restore_engine()` and REST endpoints (`POST /simulations/{id}/checkpoint`, `GET /simulations/{id}/checkpoints`, `POST /simulations/{id}/restore`) restore an engine directly to the checkpoint year without replaying history, continuing with bit-exact determinism.
+
+
 
 

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 import uuid
 
 from simworld.engine import SimulationConfig
+from simworld.persistence import SessionStore
 from simworld.runtime import RunnerConfig
 from simworld.updates import UpdateBuffer, WorldDelta, WorldUpdate
 from simworld.worker import WorkerHandle
@@ -42,6 +44,10 @@ class SimulationSession:
         sim_config: SimulationConfig,
         runner_config: RunnerConfig,
         auto_start: bool = True,
+        *,
+        db_path: str | None = None,
+        restore_from_checkpoint: bool = False,
+        restore_checkpoint_id: int | None = None,
     ) -> None:
         self.session_id = session_id
         self.sim_config = sim_config
@@ -51,6 +57,9 @@ class SimulationSession:
             sim_config=sim_config,
             runner_config=runner_config,
             auto_start=auto_start,
+            db_path=db_path,
+            restore_from_checkpoint=restore_from_checkpoint,
+            restore_checkpoint_id=restore_checkpoint_id,
         )
         self.update_buffer = UpdateBuffer(max_updates=runner_config.buffer_size)
         self.metadata: dict[str, Any] = {}
@@ -112,6 +121,7 @@ class SimulationSession:
     async def send_command(
         self,
         cmd: str,
+        extra: dict[str, Any] | None = None,
         timeout: float = 10.0,
     ) -> dict[str, Any]:
         if self._closed:
@@ -120,7 +130,10 @@ class SimulationSession:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending_replies[req_id] = fut
-        self.worker.send({"cmd": cmd, "req_id": req_id})
+        payload: dict[str, Any] = {"cmd": cmd, "req_id": req_id}
+        if extra:
+            payload.update(extra)
+        self.worker.send(payload)
         try:
             reply = await asyncio.wait_for(fut, timeout=timeout)
             if "status" in reply and isinstance(reply["status"], dict):
@@ -224,10 +237,12 @@ class SimulationSession:
 
 
 class SessionManager:
-    """Registry managing multiple isolated SimulationSessions."""
+    """Registry managing multiple isolated SimulationSessions with optional SQLite persistence."""
 
-    def __init__(self) -> None:
+    def __init__(self, db_path: str | Path | None = None) -> None:
         self._sessions: dict[str, SimulationSession] = {}
+        self.db_path: str | None = str(db_path) if db_path is not None else None
+        self.store: SessionStore | None = SessionStore(db_path) if db_path is not None else None
 
     async def create_session(
         self,
@@ -238,6 +253,8 @@ class SessionManager:
         target_ticks_per_sec: float = 20.0,
         full_snapshot_interval: int = 10,
         buffer_size: int = 512,
+        checkpoint_interval: int = 50,
+        max_checkpoints: int = 10,
         auto_start: bool = True,
     ) -> SimulationSession:
         session_id = uuid.uuid4().hex[:12]
@@ -251,12 +268,82 @@ class SessionManager:
             capture_snapshot=True,
             full_snapshot_interval=full_snapshot_interval,
             buffer_size=buffer_size,
+            checkpoint_interval=checkpoint_interval,
+            max_checkpoints=max_checkpoints,
         )
         session = SimulationSession(
             session_id=session_id,
             sim_config=sim_cfg,
             runner_config=runner_cfg,
             auto_start=auto_start,
+            db_path=self.db_path,
+        )
+        try:
+            await session.wait_ready(timeout=15.0)
+        except Exception:
+            await session.close()
+            raise
+        self._sessions[session_id] = session
+        return session
+
+    async def checkpoint_session(self, session_id: str, reason: str = "manual") -> dict[str, Any]:
+        session = self.get_session(session_id)
+        return await session.send_command("checkpoint", extra={"reason": reason})
+
+    def list_checkpoints(self, session_id: str) -> list[dict[str, Any]]:
+        if self.store is None:
+            raise RuntimeError("SQLite persistence is not enabled on this SessionManager.")
+        return [c.to_dict() for c in self.store.list_checkpoints(session_id)]
+
+    async def restore_session(
+        self,
+        session_id: str,
+        *,
+        checkpoint_id: int | None = None,
+        auto_start: bool = False,
+    ) -> SimulationSession:
+        """Restore a persisted session from a SQLite checkpoint into a fresh isolated worker process."""
+        if self.store is None or self.db_path is None:
+            raise RuntimeError("SQLite persistence is not enabled on this SessionManager.")
+
+        meta = self.store.get_session_meta(session_id)
+        if meta is None:
+            raise KeyError(session_id)
+
+        # Verify checkpoint exists before tearing down any existing active session
+        checkpoints = self.store.list_checkpoints(session_id)
+        if not checkpoints:
+            raise KeyError(f"No checkpoints found for session '{session_id}'")
+        if checkpoint_id is not None and not any(c.checkpoint_id == checkpoint_id for c in checkpoints):
+            raise KeyError(f"Checkpoint {checkpoint_id} not found for session '{session_id}'")
+
+        existing = self._sessions.pop(session_id, None)
+        if existing is not None:
+            await existing.close()
+
+        cfg = meta.config
+        sim_cfg = SimulationConfig(
+            seed=int(cfg.get("seed", meta.seed)),
+            years=int(cfg.get("years", 10_000)),
+            snapshot_interval=int(cfg.get("snapshot_interval", 10)),
+        )
+        runner_cfg = RunnerConfig(
+            target_ticks_per_sec=float(cfg.get("target_ticks_per_sec", 20.0)),
+            capture_snapshot=True,
+            full_snapshot_interval=int(cfg.get("full_snapshot_interval", 10)),
+            buffer_size=int(cfg.get("buffer_size", 512)),
+            checkpoint_interval=int(cfg.get("checkpoint_interval", 50)),
+            max_checkpoints=int(cfg.get("max_checkpoints", 10)),
+        )
+
+        session = SimulationSession(
+            session_id=session_id,
+            sim_config=sim_cfg,
+            runner_config=runner_cfg,
+            auto_start=auto_start,
+            db_path=self.db_path,
+            restore_from_checkpoint=True,
+            restore_checkpoint_id=checkpoint_id,
         )
         try:
             await session.wait_ready(timeout=15.0)
