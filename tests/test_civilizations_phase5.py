@@ -324,7 +324,7 @@ class TestPhase5SettlementsAndCivilizations(unittest.TestCase):
         self.assertTrue(any(i.code == "UNVIABLE_OCEAN_TILE" for i in ocean_issues))
 
         # 2. Polity validation blocks Merchant Republic without trade access and Empire without settlements/pop
-        landlocked = next(s for s in w.living_settlements() if s.biome != Biome.COASTAL)
+        landlocked = next(s for s in w.living_settlements() if s.biome not in (Biome.COASTAL, Biome.FOREST))
         landlocked.biome = Biome.VOLCANIC
         landlocked.specialization = "FORTRESS_BASTION"
         landlocked.buildings.clear()

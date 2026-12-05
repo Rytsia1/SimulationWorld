@@ -13,6 +13,7 @@ from simworld.languages import (
     create_language_for_culture,
     update_languages_5y,
 )
+from simworld.maritime import travel
 from simworld.models import Biome, Character, Culture, DiplomacyStatus, Settlement, World
 from simworld.worldgen import clamp
 
@@ -502,7 +503,12 @@ def compute_divergence_pressures(
         return pressures
 
     # 1. Geographic Isolation
-    min_dist = min(math.hypot(s.x - o.x, s.y - o.y) for o in others)
+    routes = [travel(world, s.x, s.y, o.x, o.y) for o in others]
+    reachable = [r.cost for r in routes if r is not None]
+    # Unreachable sister cities (no sea lane) are maximally isolated; overseas ones pay the sea-lane cost.
+    min_dist = min(reachable) if reachable else 60.0
+    if routes and all(r is None or r.overseas for r in routes):
+        min_dist = max(min_dist, 30.0)
     same_biome = any(o.biome == s.biome for o in others)
     if min_dist >= 18.0:
         pressures["Geographic Isolation"] += min(1.0, (min_dist - 12.0) / 24.0)

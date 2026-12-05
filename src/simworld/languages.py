@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 import random
@@ -1054,18 +1055,63 @@ def update_languages_5y(
             neighbors_by_lang.setdefault(la, set()).add(lb)
             neighbors_by_lang.setdefault(lb, set()).add(la)
 
-    # Eligible living languages that haven't shifted in >= 180 years
-    eligible: list[Language] = []
+    # Where each living language is spoken: lang id -> [(x, y, continent)]
+    wm = world.world_map
+    homes: dict[str, list[tuple[float, float, int]]] = {}
+    for st in world.living_settlements():
+        cul = world.cultures.get(st.culture_id) if st.culture_id else None
+        if cul and cul.language_id in living_lang_ids:
+            homes.setdefault(cul.language_id, []).append((st.x, st.y, wm.continent_of(st.x, st.y) if wm else 0))
+
+    def home_continent(lid: str) -> int:
+        cs = [c for _, _, c in homes.get(lid, [])]
+        return max(sorted(set(cs)), key=cs.count) if cs else 0
+
+    def near_langs(lid: str, radius: float = 14.0) -> list[str]:
+        """Other living languages spoken within `radius` tiles on the same continent (a regional sprachbund)."""
+        mine = [p for p in homes.get(lid, []) if p[2] == home_continent(lid)]
+        out = []
+        for oid in sorted(homes):
+            if oid != lid and any(
+                oc == mc and math.hypot(ox - mx, oy - my) <= radius for ox, oy, oc in homes[oid] for mx, my, mc in mine
+            ):
+                out.append(oid)
+        return out
+
+    # Eligible living languages that haven't shifted in >= 180 years, grouped by continent
+    by_cont: dict[int, list[Language]] = {}
     for lid in sorted(living_lang_ids):
         lang = world.languages[lid]
         if isinstance(lang, Language) and (world.year - lang.last_evolution_year) >= 180:
-            eligible.append(lang)
+            by_cont.setdefault(home_continent(lid), []).append(lang)
 
-    if not eligible or rng.random() > 0.24:
-        return 0
-
-    chosen = rng.choice(eligible)
-    donor_ids = sorted(neighbors_by_lang.get(chosen.id, set()))
-    donors = [world.languages[did] for did in donor_ids if did in world.languages and isinstance(world.languages[did], Language)]
-    evolve_language_step(world, chosen, rng, neighbor_langs=donors, emit=emit)
-    return 1
+    evolved = 0
+    for cont in sorted(by_cont):
+        # An isolated continent drifts faster (no contact to hold the standard together).
+        facs = {s.faction_id for s in world.living_settlements() if wm and wm.continent_of(s.x, s.y) == cont}
+        isolated = all(set(world.factions[f].known_continents) <= {cont} for f in facs if f in world.factions)
+        if rng.random() > (0.34 if isolated and wm and len(wm.continents) > 1 else 0.24):
+            continue
+        chosen = rng.choice(by_cont[cont])
+        local = near_langs(chosen.id)
+        donor_ids = sorted(neighbors_by_lang.get(chosen.id, set()) | set(local))
+        donors = [world.languages[d] for d in donor_ids if d in world.languages and isinstance(world.languages[d], Language)]
+        res = evolve_language_step(world, chosen, rng, neighbor_langs=donors, emit=emit)
+        evolved += 1
+        # Areal shift: the change spreads to neighbouring languages of the same region.
+        if local and rng.random() < 0.15:
+            rule = next((r for r in _SOUND_SHIFT_RULES if r[0] == res["sound_shift"]), None)
+            if rule:
+                label, src, dst, kind = rule
+                hit = [world.languages[d] for d in local if isinstance(world.languages.get(d), Language)][:2]
+                for other in hit:
+                    _apply_shift_to_language(other, label, src, dst, kind, max(1, world.year))
+                if hit and emit is not None:
+                    emit(
+                        "AREAL_SOUND_SHIFT",
+                        5,
+                        f"AREAL SHIFT: {label} spread from {chosen.name} to {', '.join(o.name for o in hit)} across the region.",
+                        [],
+                        None,
+                    )
+    return evolved

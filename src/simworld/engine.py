@@ -62,7 +62,9 @@ from simworld.cultures import (
 from simworld.diplomacy import (
     apply_common_threat_boost,
     create_faction_for_settlement,
+    envoy_lost,
     get_or_create_relation,
+    resolve_envoy_arrival,
     step_diplomacy_phase,
     step_internal_politics,
     sync_factions_and_tiers,
@@ -116,6 +118,7 @@ from simworld.magic import (
     update_magic_ecosystem_5y,
 )
 from simworld.migrations import (
+    resolve_migrant_arrival,
     serialize_recent_migrations,
     trigger_crisis_refugees,
     update_migrations_5y,
@@ -166,6 +169,7 @@ from simworld.models import (
     DiplomacyStatus,
     EventLog,
     FactionTier,
+    Journey,
     Region,
     Settlement,
     SettlementSnapshot,
@@ -200,6 +204,19 @@ from simworld.weave import (
     is_in_dead_magic_zone,
     is_spellplague_active,
     update_weave_year,
+)
+from simworld.maritime import (
+    EmitFn,
+    JourneyHandler,
+    can_reach,
+    launch_journey,
+    meet_neighbours,
+    near_coast,
+    reachable_overseas_continents,
+    serialize_active_journeys,
+    serialize_faction_relations,
+    travel,
+    update_maritime,
 )
 from simworld.worldgen import (
     clamp,
@@ -280,6 +297,11 @@ class SimulationEngine:
             canon_validator=self.canon_validator,
             templates=self.template_registry,
             simulation_year=0,
+            parameters={
+                "map_width": config.map_width,
+                "map_height": config.map_height,
+                "geography_profile": config.geography_profile,
+            },
         )
         self.generator_registry.run_pipeline(gen_ctx)
         self.worldgen_fingerprint: str = self.seed_manager.compute_fingerprint(
@@ -865,6 +887,8 @@ class SimulationEngine:
                 active_trade_routes=serialize_active_trade_routes(self.world),
                 living_dungeons=serialize_living_dungeons(self.world),
                 active_migrations=serialize_recent_migrations(self.world),
+                active_journeys=serialize_active_journeys(self.world),
+                faction_relations=serialize_faction_relations(self.world),
             )
         )
         # Capture per-settlement states (active + recently razed within 80y so ruins fade naturally)
@@ -967,6 +991,42 @@ class SimulationEngine:
             founded_year=self.world.house_founding_years.get(c.house, self.world.year),
         )
 
+    def _journey_handlers(self) -> dict[str, JourneyHandler]:
+        return {
+            "COLONISTS": self._on_colonists_arrive,
+            "MIGRANTS": resolve_migrant_arrival,
+            "ENVOY": resolve_envoy_arrival,
+            "ENVOY:LOST": envoy_lost,
+        }
+
+    def _on_colonists_arrive(self, world: World, j: Journey, rng: random.Random, emit: EmitFn) -> None:
+        origin = world.settlements.get(j.origin_settlement_id)
+        ruler = world.characters.get(int(j.payload.get("ruler_id", -1)))  # type: ignore[call-overload]
+        region = world.regions.get(int(j.payload.get("region_id", -1)))  # type: ignore[call-overload]
+        if (
+            origin is None
+            or ruler is None
+            or region is None
+            or region.settled_by is not None
+            or len(world.living_settlements()) >= self.config.max_active_settlements
+        ):
+            emit(
+                "COLONY_SHIP_LOST",
+                4,
+                "Colony ships reached their shore only to find it claimed or the venture abandoned; the settlers scattered.",
+                [],
+                j.origin_settlement_id,
+            )
+            return
+        self._found_colony(
+            origin,
+            ruler,
+            region,
+            int(j.payload.get("settlers", 55)),  # type: ignore[call-overload]
+            float(j.payload.get("food", 120.0)),  # type: ignore[arg-type]
+            overseas=True,
+        )
+
     def _run_year_pipeline(self) -> bool:
         """Internal single-year tick pipeline: economy, threats, diplomacy, warfare, AI, succession."""
         # Phase 1: Population, food, economy & inter-settlement knowledge diffusion
@@ -1053,6 +1113,9 @@ class SimulationEngine:
             emit=self._emit,
             recompute_stats_fn=recompute_settlement_derived_stats,
         )
+
+        # Phase 2.10a2: Sea travel, journeys in transit, exploration & first contact between continents
+        update_maritime(self.world, self.rng, self._emit, self._journey_handlers())
 
         # Phase 2.10b: Inter-Settlement Trade Routes, Biome Dependencies & Supply Shock Dominoes
         update_trade_routes(
@@ -1807,22 +1870,50 @@ class SimulationEngine:
 
         target: Region | None = None
         spec = get_race_spec(s.subrace_id)
+        overseas_c: int | None = None
         if self.world.world_map is not None:
+            wm = self.world.world_map
             occupied = [(st.x, st.y) for st in self.world.living_settlements()]
-            tile = self.world.world_map.find_best_expansion_tile(
-                origin_x=s.x,
-                origin_y=s.y,
-                subrace_id=s.subrace_id,
-                occupied_coords=occupied,
-                rng=self.rng,
-                min_dist=5.5,
-                prefer_safe=(ruler.trait("caution") > 0.72 and "VOLCANIC" not in spec.preferred_biomes),
-                maritime_range=(s.biome == Biome.COASTAL),
-                prefer_ruins=spec.has_trait("rapid_reconstruction") or bool(self.world.lost_techs),
+            occupied += [(jn.dest_x, jn.dest_y) for jn in self.world.journeys.values() if jn.kind == "COLONISTS"]
+            home_c = wm.continent_of(s.x, s.y)
+            opts = (
+                reachable_overseas_continents(self.world, s.faction_id)
+                if (near_coast(wm, s.x, s.y) and s.population >= 150)
+                else []
             )
-            if tile is not None:
-                if CivilizationValidator.validate_settlement_placement(self.world.world_map, tile, s.subrace_id):
-                    tile = None
+            prefer_overseas = bool(opts) and self.rng.random() < 0.45
+
+            def _pick(allowed: set[int] | None, coastal: bool):  # type: ignore[no-untyped-def]
+                t = wm.find_best_expansion_tile(
+                    origin_x=s.x,
+                    origin_y=s.y,
+                    subrace_id=s.subrace_id,
+                    occupied_coords=occupied,
+                    rng=self.rng,
+                    min_dist=5.5,
+                    prefer_safe=(ruler.trait("caution") > 0.72 and "VOLCANIC" not in spec.preferred_biomes),
+                    maritime_range=(s.biome == Biome.COASTAL),
+                    prefer_ruins=spec.has_trait("rapid_reconstruction") or bool(self.world.lost_techs),
+                    allowed_continents=allowed,
+                    require_coastal=coastal,
+                )
+                if t is not None and CivilizationValidator.validate_settlement_placement(wm, t, s.subrace_id):
+                    return None
+                return t
+
+            tile = None
+            if prefer_overseas:
+                cc = self.rng.choice(opts[:3])[1]
+                tile = _pick({cc}, True)
+                if tile is not None:
+                    overseas_c = cc
+            if tile is None:
+                tile = _pick({home_c} if home_c else None, False)
+            if tile is None and opts and not prefer_overseas:  # home continent is full: look across the sea
+                cc = self.rng.choice(opts[:3])[1]
+                tile = _pick({cc}, True)
+                if tile is not None:
+                    overseas_c = cc
             if tile is not None:
                 # Reuse an existing unsettled region on that exact tile if one exists (e.g. ruins!), else create one
                 existing_reg = next(
@@ -1878,158 +1969,32 @@ class SimulationEngine:
             food_share = min(s.food * 0.30, settlers * 2.2)
             s.food = max(0.0, s.food - food_share)
 
-            new_sid = self.world.allocate_settlement_id()
-            col_spec = get_race_spec(s.subrace_id)
-            col_age = max(20, int(col_spec.lifespan_min * self.rng.uniform(0.25, 0.40)))
-            min_rep = min_reproductive_age_for_subrace(ruler.subrace_id)
-            can_be_child = ruler.age >= (col_age + min_rep)
-            scion_of_house = False
-            if self.rng.random() < 0.65:
-                scion_of_house = True
-                sp_parent_id = None
-                if can_be_child and ruler.spouse_id is not None and ruler.spouse_id in self.world.characters:
-                    sp = self.world.characters[ruler.spouse_id]
-                    if sp.age >= (col_age + min_reproductive_age_for_subrace(sp.subrace_id)):
-                        sp_parent_id = sp.id
-                founder = spawn_character(
+            if overseas_c is not None:
+                voyage = launch_journey(
                     self.world,
-                    house=ruler.house,
-                    subrace_id=s.subrace_id,
-                    age=col_age,
-                    parent_id=ruler.id if can_be_child else None,
-                    second_parent_id=sp_parent_id,
-                    settlement_id=new_sid,
-                    role="FOUNDER",
-                    rng=self.rng,
-                    parent_traits=ruler.traits,
-                    existing_houses=self._existing_houses,
+                    "COLONISTS",
+                    s,
+                    target.x,
+                    target.y,
+                    payload={"region_id": target.id, "settlers": settlers, "food": food_share, "ruler_id": ruler.id},
                 )
-                if can_be_child:
-                    ruler.children_count += 1
-            else:
-                founder = spawn_character(
-                    self.world,
-                    house="",
-                    subrace_id=s.subrace_id,
-                    age=col_age,
-                    parent_id=None,
-                    settlement_id=new_sid,
-                    role="FOUNDER",
-                    rng=self.rng,
-                    existing_houses=self._existing_houses,
-                )
-            col_house = founder.house
-            self._register_character(founder)
-
-            inherited_techs = {t for t in sorted(s.known_techs) if self.rng.random() < 0.78}
-            colony = Settlement(
-                id=new_sid,
-                name=target.name,
-                population=settlers,
-                food=max(120.0, food_share),
-                x=target.x,
-                y=target.y,
-                tech_level=1.0,
-                ruler_id=founder.id,
-                is_danger_zone=target.is_danger_zone,
-                biome=target.biome,
-                region_id=target.id,
-                founded_year=self.world.year,
-                faction_id=s.faction_id,
-                race=col_spec.race,
-                subrace_id=col_spec.id,
-                fortification=0.12 if target.is_danger_zone else 0.05,
-                known_techs=inherited_techs,
-                allies={s.id},
-            )
-            recompute_settlement_derived_stats(colony)
-            initialize_settlement_faith(self.world, colony)
-            parent_fac = self.world.factions.get(s.faction_id)
-            parent_size = len(self.world.faction_settlements(s.faction_id)) if parent_fac else 1
-            if col_house != ruler.house or (parent_size >= 3 and self.rng.random() < 0.65) or self.rng.random() < 0.42:
-                # Phase 7 (Step 7.5): Independent scion may establish a named Cadet Branch house
-                if scion_of_house and founder.house == ruler.house and self.rng.random() < 0.35:
-                    cadet_nh = create_cadet_branch_house(self.world, ruler.house, founder, self.rng)
-                    self._active_houses.add(cadet_nh.name)
-                    self._existing_houses.add(cadet_nh.name)
-                new_fac = create_faction_for_settlement(self.world, colony, founder, self.rng)
-                if parent_fac:
-                    if parent_fac.race == "Tiefling" and parent_fac.stigma_cleared:
-                        new_fac.stigma_cleared = True
-                    if parent_fac.domesticated_fauna:
-                        new_fac.domesticated_fauna.update(parent_fac.domesticated_fauna)
-                rel = get_or_create_relation(self.world, s.faction_id, new_fac.id)
-                rel.score = 18.0
-                fac_note = f" as the independent {new_fac.name}"
-            else:
-                fac_note = f" under the banner of {parent_fac.name}" if parent_fac else ""
-
-            s.allies.add(colony.id)
-            self.world.settlements[colony.id] = colony
-            target.settled_by = colony.id
-            assign_initial_faith_for_settlement(self.world, colony, self.rng)
-            sync_settlement_ley_and_mythal(self.world, colony)
-            # Phase 5: Assign 6-factor placement scores, 9-pillar identity, specialization, thematic name & urban layout
-            col_tile = self.world.world_map.tile_at(colony.x, colony.y) if self.world.world_map is not None else None
-            assign_settlement_identity_and_specialization(
-                self.world,
-                colony,
-                col_tile,
-                existing_coords=[(st.x, st.y) for st in self.world.living_settlements() if st.id != colony.id],
-                sync_defense=True,
-            )
-            if target.canon_feature_id is None and not target.buried_techs:
-                used_col_names = {r.name for r in self.world.regions.values()} | {st.name for st in self.world.settlements.values()}
-                src_lang = None
-                if s.culture_id and s.culture_id in self.world.cultures:
-                    lid = self.world.cultures[s.culture_id].language_id
-                    if lid and lid in self.world.languages:
-                        from simworld.languages import Language
-
-                        cand_lg = self.world.languages[lid]
-                        if isinstance(cand_lg, Language):
-                            src_lang = cand_lg
-                if src_lang is not None and self.rng.random() < 0.55:
-                    from simworld.languages import generate_settlement_name as _gen_lang_settlement
-
-                    themed = _gen_lang_settlement(
-                        src_lang, self.rng, specialization=colony.specialization, existing=used_col_names
+                if voyage is not None:
+                    self._emit(
+                        event_type="COLONY_SHIP_DEPARTED",
+                        impact_score=4,
+                        actor_ids=[ruler.id],
+                        settlement_id=s.id,
+                        summary=(
+                            f"{settlers} colonists sailed from {s.name} for {target.name} across the sea "
+                            f"({voyage.arrive_year - voyage.depart_year} years' passage)."
+                        ),
                     )
-                else:
-                    themed = generate_specialized_settlement_name(colony.specialization, colony.biome, self.rng, used_col_names)
-                colony.name = themed
-                target.name = themed
-                if colony.faction_id != s.faction_id and colony.faction_id in self.world.factions:
-                    cfac = self.world.factions[colony.faction_id]
-                    cfac.name = f"Free City of {themed}"
-            from simworld.urban import generate_or_sync_urban_layout
-
-            generate_or_sync_urban_layout(self.world, colony)
-
-            impact = 8 if target.biome == Biome.VOLCANIC else (7 if target.is_danger_zone else 6)
-            self._emit(
-                event_type="COLONY_FOUNDED",
-                impact_score=impact,
-                actor_ids=[ruler.id, founder.id],
-                settlement_id=colony.id,
-                summary=(
-                    f"Expedition from {s.name} ({col_spec.subrace}) founded {colony.name} in {colony.biome.value}{fac_note}, "
-                    f"led by {founder.name} of House {founder.house} with {settlers} settlers."
-                ),
-            )
-            excavate_lost_tech_from_region(self.world, colony, founder, target, self.rng, self._emit)
-            try_rediscover_buried_artifact(
-                self.world,
-                finder_settlement=colony,
-                finder_label=f"settlers led by {founder.name}",
-                finder_race=colony.race,
-                rng=self.rng,
-                emit=self._emit,
-                region_id=target.id,
-                actor_ids=[founder.id],
-                min_burial_years=600,
-                prob=0.08,
-            )
+                    return
+                s.population += settlers  # route turned out unreachable: settlers stay home
+                s.food += food_share
+                self._act_research_arcane(s, ruler)
+                return
+            self._found_colony(s, ruler, target, settlers, food_share)
         else:
             excavated = excavate_lost_tech_from_region(self.world, s, ruler, target, self.rng, self._emit)
             found_art = try_rediscover_buried_artifact(
@@ -2057,6 +2022,178 @@ class SimulationEngine:
                         f"and returned with ancient relics (Tech {s.tech_level:.2f})."
                     ),
                 )
+
+    def _found_colony(
+        self,
+        s: Settlement,
+        ruler: Character,
+        target: Region,
+        settlers: int,
+        food_share: float,
+        *,
+        overseas: bool = False,
+    ) -> None:
+        """Found a colony of `s` at `target` (instantly for same-continent expeditions, on arrival for overseas ones)."""
+        new_sid = self.world.allocate_settlement_id()
+        col_spec = get_race_spec(s.subrace_id)
+        col_age = max(20, int(col_spec.lifespan_min * self.rng.uniform(0.25, 0.40)))
+        min_rep = min_reproductive_age_for_subrace(ruler.subrace_id)
+        can_be_child = ruler.age >= (col_age + min_rep)
+        scion_of_house = False
+        if self.rng.random() < 0.65:
+            scion_of_house = True
+            sp_parent_id = None
+            if can_be_child and ruler.spouse_id is not None and ruler.spouse_id in self.world.characters:
+                sp = self.world.characters[ruler.spouse_id]
+                if sp.age >= (col_age + min_reproductive_age_for_subrace(sp.subrace_id)):
+                    sp_parent_id = sp.id
+            founder = spawn_character(
+                self.world,
+                house=ruler.house,
+                subrace_id=s.subrace_id,
+                age=col_age,
+                parent_id=ruler.id if can_be_child else None,
+                second_parent_id=sp_parent_id,
+                settlement_id=new_sid,
+                role="FOUNDER",
+                rng=self.rng,
+                parent_traits=ruler.traits,
+                existing_houses=self._existing_houses,
+            )
+            if can_be_child:
+                ruler.children_count += 1
+        else:
+            founder = spawn_character(
+                self.world,
+                house="",
+                subrace_id=s.subrace_id,
+                age=col_age,
+                parent_id=None,
+                settlement_id=new_sid,
+                role="FOUNDER",
+                rng=self.rng,
+                existing_houses=self._existing_houses,
+            )
+        col_house = founder.house
+        self._register_character(founder)
+
+        inherited_techs = {t for t in sorted(s.known_techs) if self.rng.random() < 0.78}
+        colony = Settlement(
+            id=new_sid,
+            name=target.name,
+            population=settlers,
+            food=max(120.0, food_share),
+            x=target.x,
+            y=target.y,
+            tech_level=1.0,
+            ruler_id=founder.id,
+            is_danger_zone=target.is_danger_zone,
+            biome=target.biome,
+            region_id=target.id,
+            founded_year=self.world.year,
+            faction_id=s.faction_id,
+            race=col_spec.race,
+            subrace_id=col_spec.id,
+            fortification=0.12 if target.is_danger_zone else 0.05,
+            known_techs=inherited_techs,
+            allies={s.id},
+        )
+        recompute_settlement_derived_stats(colony)
+        initialize_settlement_faith(self.world, colony)
+        parent_fac = self.world.factions.get(s.faction_id)
+        parent_size = len(self.world.faction_settlements(s.faction_id)) if parent_fac else 1
+        if col_house != ruler.house or (parent_size >= 3 and self.rng.random() < 0.65) or self.rng.random() < 0.42:
+            # Phase 7 (Step 7.5): Independent scion may establish a named Cadet Branch house
+            if scion_of_house and founder.house == ruler.house and self.rng.random() < 0.35:
+                cadet_nh = create_cadet_branch_house(self.world, ruler.house, founder, self.rng)
+                self._active_houses.add(cadet_nh.name)
+                self._existing_houses.add(cadet_nh.name)
+            new_fac = create_faction_for_settlement(self.world, colony, founder, self.rng)
+            if parent_fac:
+                if parent_fac.race == "Tiefling" and parent_fac.stigma_cleared:
+                    new_fac.stigma_cleared = True
+                if parent_fac.domesticated_fauna:
+                    new_fac.domesticated_fauna.update(parent_fac.domesticated_fauna)
+            if parent_fac:
+                new_fac.known_continents = list(parent_fac.known_continents)
+            rel = get_or_create_relation(self.world, s.faction_id, new_fac.id)
+            rel.score = 18.0
+            fac_note = f" as the independent {new_fac.name}"
+        else:
+            fac_note = f" under the banner of {parent_fac.name}" if parent_fac else ""
+
+        s.allies.add(colony.id)
+        self.world.settlements[colony.id] = colony
+        target.settled_by = colony.id
+        assign_initial_faith_for_settlement(self.world, colony, self.rng)
+        sync_settlement_ley_and_mythal(self.world, colony)
+        # Phase 5: Assign 6-factor placement scores, 9-pillar identity, specialization, thematic name & urban layout
+        col_tile = self.world.world_map.tile_at(colony.x, colony.y) if self.world.world_map is not None else None
+        assign_settlement_identity_and_specialization(
+            self.world,
+            colony,
+            col_tile,
+            existing_coords=[(st.x, st.y) for st in self.world.living_settlements() if st.id != colony.id],
+            sync_defense=True,
+        )
+        if target.canon_feature_id is None and not target.buried_techs:
+            used_col_names = {r.name for r in self.world.regions.values()} | {st.name for st in self.world.settlements.values()}
+            src_lang = None
+            if s.culture_id and s.culture_id in self.world.cultures:
+                lid = self.world.cultures[s.culture_id].language_id
+                if lid and lid in self.world.languages:
+                    from simworld.languages import Language
+
+                    cand_lg = self.world.languages[lid]
+                    if isinstance(cand_lg, Language):
+                        src_lang = cand_lg
+            if src_lang is not None and self.rng.random() < 0.55:
+                from simworld.languages import generate_settlement_name as _gen_lang_settlement
+
+                themed = _gen_lang_settlement(
+                    src_lang, self.rng, specialization=colony.specialization, existing=used_col_names
+                )
+            else:
+                themed = generate_specialized_settlement_name(colony.specialization, colony.biome, self.rng, used_col_names)
+            colony.name = themed
+            target.name = themed
+            if colony.faction_id != s.faction_id and colony.faction_id in self.world.factions:
+                cfac = self.world.factions[colony.faction_id]
+                cfac.name = f"Free City of {themed}"
+        from simworld.urban import generate_or_sync_urban_layout
+
+        generate_or_sync_urban_layout(self.world, colony)
+
+        impact = 8 if target.biome == Biome.VOLCANIC else (7 if target.is_danger_zone else 6)
+        self._emit(
+            event_type="OVERSEAS_COLONY_FOUNDED" if overseas else "COLONY_FOUNDED",
+            impact_score=impact,
+            actor_ids=[ruler.id, founder.id],
+            settlement_id=colony.id,
+            summary=(
+                f"{'Colony ships' if overseas else 'Expedition'} from {s.name} ({col_spec.subrace}) founded {colony.name} in {colony.biome.value}{fac_note}, "
+                f"led by {founder.name} of House {founder.house} with {settlers} settlers."
+            ),
+        )
+        excavate_lost_tech_from_region(self.world, colony, founder, target, self.rng, self._emit)
+        try_rediscover_buried_artifact(
+            self.world,
+            finder_settlement=colony,
+            finder_label=f"settlers led by {founder.name}",
+            finder_race=colony.race,
+            rng=self.rng,
+            emit=self._emit,
+            region_id=target.id,
+            actor_ids=[founder.id],
+            min_burial_years=600,
+            prob=0.08,
+        )
+        if overseas and self.world.world_map is not None:
+            cid = self.world.world_map.continent_of(colony.x, colony.y)
+            cfac = self.world.factions.get(colony.faction_id)
+            if cfac is not None and cid and cid not in cfac.known_continents:
+                cfac.known_continents.append(cid)
+            meet_neighbours(self.world, colony.faction_id, colony.x, colony.y, self._emit, " as the first colonists landed")
 
     def _act_attempt_dragon_bond(self, s: Settlement, ruler: Character) -> None:
         if self.world.year < self._bond_cd.get(s.id, 0):
@@ -2135,13 +2272,20 @@ class SimulationEngine:
                     ),
                 )
 
+    def _reach_cost(self, a: Settlement, b: Settlement) -> float | None:
+        """Travel cost a->b if the factions are in contact and a route (land, or sea within naval reach) exists."""
+        r = travel(self.world, a.x, a.y, b.x, b.y)
+        if r is None or (r.overseas and not can_reach(self.world, a.faction_id, b.faction_id)):
+            return None
+        return r.cost
+
     def _act_diplomacy(self, s: Settlement, ruler: Character) -> None:
         living_others = [o for o in self.world.living_settlements() if o.id != s.id]
         if not living_others:
             return
-        foreign = [o for o in living_others if o.faction_id != s.faction_id]
+        foreign = [o for o in living_others if o.faction_id != s.faction_id and self._reach_cost(s, o) is not None]
         if foreign:
-            partner = min(foreign, key=lambda o: math.hypot(o.x - s.x, o.y - s.y))
+            partner = min(foreign, key=lambda o: self._reach_cost(s, o))
             rel = get_or_create_relation(self.world, s.faction_id, partner.faction_id)
             if rel.status != DiplomacyStatus.AT_WAR:
                 rel.score = round(clamp(rel.score + 4.5 + 4.0 * ruler.trait("empathy"), -100.0, 100.0), 2)
@@ -2164,11 +2308,11 @@ class SimulationEngine:
             return
         targets = [
             o for o in self.world.living_settlements()
-            if o.id != s.id and o.faction_id != s.faction_id
+            if o.id != s.id and o.faction_id != s.faction_id and self._reach_cost(s, o) is not None
         ]
         if not targets:
             return
-        defender = min(targets, key=lambda o: math.hypot(o.x - s.x, o.y - s.y))
+        defender = min(targets, key=lambda o: self._reach_cost(s, o))
         rel = get_or_create_relation(self.world, s.faction_id, defender.faction_id)
         if rel.status in (DiplomacyStatus.ALLIED, DiplomacyStatus.TRUCE):
             return

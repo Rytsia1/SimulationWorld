@@ -154,6 +154,8 @@ def _encode_value(obj: Any) -> Any:
             "deltas": [_encode_value(dt) for dt in obj.deltas],
             "underground_waters": [_encode_value(aq) for aq in obj.underground_waters],
             "canon_pins": [_encode_value(p) for p in obj.canon_pins],
+            "continents": [_encode_value(c) for c in obj.continents],
+            "sea_lanes": [_encode_value(ln) for ln in obj.sea_lanes],
         }
     if is_dataclass(obj) and not isinstance(obj, type):
         cls_name = type(obj).__name__
@@ -199,6 +201,8 @@ def _decode_value(obj: Any) -> Any:
                 deltas=[_decode_value(dt) for dt in obj.get("deltas", [])],
                 underground_waters=[_decode_value(aq) for aq in obj.get("underground_waters", [])],
                 canon_pins=[_decode_value(p) for p in obj.get("canon_pins", [])],
+                continents=[_decode_value(c) for c in obj.get("continents", [])],
+                sea_lanes=[_decode_value(ln) for ln in obj.get("sea_lanes", [])],
             )
             if "hab_idx" in obj:
                 wm._habitable_by_biome = {

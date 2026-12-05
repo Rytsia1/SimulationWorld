@@ -220,7 +220,7 @@ class TestAdvancedGeographyGeneration(unittest.TestCase):
             eng.step_year()
             restored.step_year()
         res = eng.finalize()
-        self.assertEqual(eng.seed_manager.generator_versions["geography"], "2.0.0")
+        self.assertEqual(eng.seed_manager.generator_versions["geography"], "3.0.0")
 
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "phase3_geo.db"

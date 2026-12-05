@@ -98,7 +98,8 @@ CREATE TABLE IF NOT EXISTS factions (
     subrace_id TEXT NOT NULL DEFAULT 'human',
     founded_year INTEGER NOT NULL,
     collapsed_year INTEGER,
-    alive INTEGER NOT NULL
+    alive INTEGER NOT NULL,
+    known_continents_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS diplomacy_relations (
@@ -108,6 +109,10 @@ CREATE TABLE IF NOT EXISTS diplomacy_relations (
     status TEXT NOT NULL,
     truce_until_year INTEGER NOT NULL,
     grudge REAL NOT NULL,
+    embargo INTEGER NOT NULL DEFAULT 0,
+    trade_pact INTEGER NOT NULL DEFAULT 0,
+    has_embassy INTEGER NOT NULL DEFAULT 0,
+    first_contact_year INTEGER,
     PRIMARY KEY (faction_a, faction_b)
 );
 
@@ -189,7 +194,9 @@ CREATE TABLE IF NOT EXISTS trade_routes (
     disrupted_year INTEGER,
     disruption_cause TEXT,
     disruptions_count INTEGER NOT NULL,
-    smuggled INTEGER NOT NULL
+    smuggled INTEGER NOT NULL,
+    overseas INTEGER NOT NULL DEFAULT 0,
+    distance REAL NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS dungeons (
@@ -340,7 +347,8 @@ CREATE TABLE IF NOT EXISTS migration_waves (
     migrants_count INTEGER NOT NULL,
     accepted INTEGER NOT NULL,
     cultural_exchange INTEGER NOT NULL,
-    tech_shared TEXT
+    tech_shared TEXT,
+    overseas INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS ancient_civilizations (
@@ -536,7 +544,9 @@ CREATE TABLE IF NOT EXISTS snapshots (
     active_quests_json TEXT NOT NULL DEFAULT '[]',
     active_trade_routes_json TEXT NOT NULL DEFAULT '[]',
     living_dungeons_json TEXT NOT NULL DEFAULT '[]',
-    active_migrations_json TEXT NOT NULL DEFAULT '[]'
+    active_migrations_json TEXT NOT NULL DEFAULT '[]',
+    active_journeys_json TEXT NOT NULL DEFAULT '[]',
+    faction_relations_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS settlement_snapshots (
@@ -1346,8 +1356,8 @@ def save_simulation(
                 """
                 INSERT INTO factions (
                     id, name, tier, government_type, civilization_valid, ruling_house, capital_settlement_id, ruler_id,
-                    ideology, race, subrace_id, founded_year, collapsed_year, alive
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ideology, race, subrace_id, founded_year, collapsed_year, alive, known_continents_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1365,6 +1375,7 @@ def save_simulation(
                         f.founded_year,
                         f.collapsed_year,
                         int(f.alive),
+                        json.dumps(sorted(f.known_continents)),
                     )
                     for f in world.factions.values()
                 ],
@@ -1722,8 +1733,9 @@ def save_simulation(
             conn.executemany(
                 """
                 INSERT INTO diplomacy_relations (
-                    faction_a, faction_b, score, status, truce_until_year, grudge
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    faction_a, faction_b, score, status, truce_until_year, grudge,
+                    embargo, trade_pact, has_embassy, first_contact_year
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1733,6 +1745,10 @@ def save_simulation(
                         rel.status.value,
                         rel.truce_until_year,
                         round(rel.grudge, 2),
+                        int(rel.embargo),
+                        int(rel.trade_pact),
+                        int(rel.has_embassy),
+                        rel.first_contact_year,
                     )
                     for rel in world.diplomacy.values()
                 ],
@@ -1854,8 +1870,8 @@ def save_simulation(
                 INSERT INTO trade_routes (
                     id, exporter_settlement_id, importer_settlement_id, commodity, commodity_label,
                     route_mode, established_year, status, active_years, dependency,
-                    disrupted_year, disruption_cause, disruptions_count, smuggled
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    disrupted_year, disruption_cause, disruptions_count, smuggled, overseas, distance
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1873,6 +1889,8 @@ def save_simulation(
                         r.disruption_cause,
                         r.disruptions_count,
                         int(r.smuggled),
+                        int(r.overseas),
+                        r.distance,
                     )
                     for r in sorted(world.trade_routes.values(), key=lambda x: x.id)
                 ],
@@ -2099,8 +2117,8 @@ def save_simulation(
                 INSERT INTO migration_waves (
                     id, year, cause, cause_detail, origin_settlement_id, origin_name,
                     dest_settlement_id, dest_name, origin_x, origin_y, dest_x, dest_y,
-                    migrant_race, migrants_count, accepted, cultural_exchange, tech_shared
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    migrant_race, migrants_count, accepted, cultural_exchange, tech_shared, overseas
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -2121,6 +2139,7 @@ def save_simulation(
                         int(w.accepted),
                         int(w.cultural_exchange),
                         w.tech_shared,
+                        int(w.overseas),
                     )
                     for w in sorted(world.migration_waves.values(), key=lambda x: x.id)
                 ],
@@ -2523,8 +2542,8 @@ def save_simulation(
                     dragonbond_houses, total_food, dragon_population, migration_year,
                     weave_stability, spellplague_active, active_parties_json,
                     active_quests_json, active_trade_routes_json, living_dungeons_json,
-                    active_migrations_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    active_migrations_json, active_journeys_json, faction_relations_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -2543,6 +2562,8 @@ def save_simulation(
                         json.dumps(sn.active_trade_routes, separators=(",", ":")),
                         json.dumps(sn.living_dungeons, separators=(",", ":")),
                         json.dumps(sn.active_migrations, separators=(",", ":")),
+                        json.dumps(sn.active_journeys, separators=(",", ":")),
+                        json.dumps(sn.faction_relations, separators=(",", ":")),
                     )
                     for sn in result.snapshots
                 ],
@@ -4247,6 +4268,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "activeTradeRoutes": sn.active_trade_routes,
                 "livingDungeons": sn.living_dungeons,
                 "activeMigrations": sn.active_migrations,
+                "activeJourneys": sn.active_journeys,
+                "factionRelations": sn.faction_relations,
                 "settlements": by_year.get(sn.year, []),
             }
             for sn in result.snapshots

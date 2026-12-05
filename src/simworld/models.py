@@ -221,6 +221,34 @@ class MigrationWave:
     accepted: bool = True
     cultural_exchange: bool = False
     tech_shared: str | None = None
+    overseas: bool = False
+
+
+@dataclass(slots=True)
+class Journey:
+    """A party in transit (sea or land): explorers, colonists, migrants or an envoy carrying a proposal.
+
+    Positions are interpolated along `waypoints` between depart_year and arrive_year. The payload is
+    applied by maritime.update_maritime on arrival (or the party is lost at sea).
+    """
+
+    id: int
+    kind: str  # EXPLORERS, COLONISTS, MIGRANTS, ENVOY
+    mode: str  # "LAND" or "SEA"
+    faction_id: int
+    origin_settlement_id: int
+    origin_x: float
+    origin_y: float
+    dest_x: float
+    dest_y: float
+    dest_continent: int
+    depart_year: int
+    arrive_year: int
+    waypoints: list[tuple[float, float]] = field(default_factory=list)
+    target_faction_id: int | None = None
+    target_settlement_id: int | None = None
+    status: str = "ACTIVE"  # ACTIVE, ARRIVED, LOST
+    payload: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -437,6 +465,8 @@ class TradeRoute:
     disruption_cause: str | None = None
     disruptions_count: int = 0
     smuggled: bool = False
+    overseas: bool = False
+    distance: float = 0.0
 
 
 @dataclass(slots=True)
@@ -644,6 +674,7 @@ class Faction:
     domesticated_fauna: set[str] = field(default_factory=set)
     alive: bool = True
     collapsed_year: int | None = None
+    known_continents: list[int] = field(default_factory=list)  # continents this realm has reached or learned of
 
 
 @dataclass(slots=True)
@@ -660,6 +691,11 @@ class DiplomacyRelation:
     last_mediation_log_year: int = -100
     blood_war_bonus_until: int = 0
     blood_war_bonus_applied: bool = False
+    embargo: bool = False
+    trade_pact: bool = False
+    has_embassy: bool = False
+    first_contact_year: int | None = None
+    last_envoy_year: int = -100
 
 
 @dataclass(slots=True)
@@ -814,6 +850,8 @@ class YearlySnapshot:
     active_trade_routes: list[dict[str, object]] = field(default_factory=list)
     living_dungeons: list[dict[str, object]] = field(default_factory=list)
     active_migrations: list[dict[str, object]] = field(default_factory=list)
+    active_journeys: list[dict[str, object]] = field(default_factory=list)
+    faction_relations: list[dict[str, object]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -984,6 +1022,9 @@ class World:
     next_ancient_settlement_id: int = 1
     next_consequence_id: int = 1
     next_memory_id: int = 1
+    next_journey_id: int = 1
+    journeys: dict[int, Journey] = field(default_factory=dict)
+    thalassocracy_faction_id: int | None = None
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -1008,6 +1049,11 @@ class World:
             return True
         faction = self.factions.get(settlement.faction_id)
         return bool(faction and faction.alive and faction.ruling_house in self.dragonbond_houses)
+
+    def allocate_journey_id(self) -> int:
+        jid = self.next_journey_id
+        self.next_journey_id += 1
+        return jid
 
     def allocate_settlement_id(self) -> int:
         sid = self.next_settlement_id

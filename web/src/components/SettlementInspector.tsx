@@ -9,6 +9,7 @@ import {
   type HistoryEvent,
   type SettlementFrame,
   type ThemeMode,
+  type BiomeGridData,
 } from '../data/types';
 import { CloseIcon } from './Icons';
 
@@ -20,6 +21,7 @@ interface SettlementInspectorProps {
   guilds?: GuildProfile[];
   ancientCivilizations?: AncientCivilizationSummary[];
   cultures?: CultureProfile[];
+  biomeGrid?: BiomeGridData | null;
   currentYear: number;
   theme: ThemeMode;
   selectedHouse: string | null;
@@ -36,6 +38,7 @@ export function SettlementInspector({
   guilds = [],
   ancientCivilizations = [],
   cultures = [],
+  biomeGrid = null,
   currentYear,
   theme,
   selectedHouse,
@@ -43,6 +46,11 @@ export function SettlementInspector({
   onJumpYear,
   onClose,
 }: SettlementInspectorProps) {
+  const continentName = useMemo(() => {
+    const row = biomeGrid?.continentRows?.[Math.round(settlement.y)];
+    const id = row ? parseInt(row[Math.round(settlement.x)] ?? '0', 36) || 0 : 0;
+    return biomeGrid?.continents?.find((c) => c.id === id)?.name ?? null;
+  }, [biomeGrid, settlement.x, settlement.y]);
   const [expandedArtifactId, setExpandedArtifactId] = useState<number | null>(null);
   const [expandedGuildId, setExpandedGuildId] = useState<number | null>(null);
 
@@ -120,7 +128,7 @@ export function SettlementInspector({
           </div>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
             {settlement.race ? `${settlement.race} · ` : ''}
-            {settlement.biome} · ({settlement.x.toFixed(0)}, {settlement.y.toFixed(0)})
+            {settlement.biome} · ({settlement.x.toFixed(0)}, {settlement.y.toFixed(0)}){continentName ? ` · ${continentName}` : ''}
           </p>
         </div>
         <button

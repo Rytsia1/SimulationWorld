@@ -11,6 +11,7 @@ from typing import Callable
 from simworld.artifacts import get_faction_artifact_diplomacy_bonus
 from simworld.dnd_classes import get_class_spec
 from simworld.pantheon import get_faction_dominant_faith, get_faction_faith_diplomacy_offset
+from simworld.maritime import faction_continents, in_contact, launch_journey
 from simworld.models import (
     Biome,
     Character,
@@ -428,6 +429,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
     fac_flags: dict[int, tuple[bool, bool, bool]] = {}  # (diplomacy_mastery, metallic_diplomacy, isolationist)
     fac_centroids: dict[int, tuple[float, float] | None] = {}
 
+    fac_conts: dict[int, set[int]] = {f.id: faction_continents(world, f.id) for f in factions}
     for f in factions:
         fid = f.id
         ftowns = towns_by_fid.get(fid, ())
@@ -496,6 +498,9 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             fb = factions[j]
             fb_id = fb.id
             key = (fa_id, fb_id) if fa_id < fb_id else (fb_id, fa_id)
+            # Realms with no contact (separate continents, nobody has sailed) don't know each other yet.
+            if fa.race != "Demon" and fb.race != "Demon" and not in_contact(world, fa_id, fb_id):
+                continue
             rel = diplomacy_map.get(key)
             if rel is None:
                 rel = get_or_create_relation(world, fa_id, fb_id)
@@ -527,6 +532,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                 dist = math.sqrt(dx * dx + dy * dy)
             else:
                 dist = 100.0
+            overseas = not (fac_conts[fa_id] & fac_conts[fb_id])
             amb_b, emp_b, cun_b = fac_traits[fb_id]
             avg_emp = 0.5 * (emp_a + emp_b)
             avg_cun = 0.5 * (cun_a + cun_b)
@@ -536,7 +542,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             drift = 0.0
             # Border Friction (-1 to -3 per year when sharing a biome border / close frontier, amplified by high ambition)
             shared_biome = bool(biomes_a & biomes_b)
-            if dist < friction_dist or (shared_biome and dist < friction_dist_shared):
+            if not overseas and (dist < friction_dist or (shared_biome and dist < friction_dist_shared)):
                 amb_factor = clamp(0.5 * (amb_a + amb_b), 0.2, 1.0)
                 friction_mag = 1.0 + 2.0 * amb_factor * (0.6 if shared_biome else 0.4)
                 drift -= clamp(friction_mag - avg_emp * 0.6, 0.8, 3.0)
@@ -656,7 +662,18 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
             baseline = clamp(baseline, -100.0, 100.0)
 
             drift += (baseline - rel.score) * 0.015 + rng.uniform(-1.2, 1.2)
+            if rel.has_embassy:
+                drift += 0.4
+            if overseas:
+                drift *= _overseas_latency(world, fac_conts[fa_id], fac_conts[fb_id])
             rel.score = round(clamp(rel.score + drift, -100.0, 100.0), 2)
+
+            # Embassies and trade pacts are proposals carried by envoys, never instant.
+            if rel.status in (DiplomacyStatus.NEUTRAL, DiplomacyStatus.ALLIED) and cur_year - rel.last_envoy_year >= 15:
+                if not rel.has_embassy and rel.score >= 10.0 and rng.random() < 0.04:
+                    _send_envoy(world, fa, fb, rel, "EMBASSY")
+                elif not rel.trade_pact and not rel.embargo and rel.score >= 20.0 and key in trade_diplo_map and rng.random() < 0.06:
+                    _send_envoy(world, fa, fb, rel, "TRADE_PACT")
 
             # 3. Alliance formation (empathy/cunning, shared threat, or Half-Elf/Metallic bonus)
             if rel.status == DiplomacyStatus.NEUTRAL and rel.score >= 36.0:
@@ -668,6 +685,10 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                     0.56,
                 )
                 if rng.random() < ally_chance:
+                    if overseas:
+                        if cur_year - rel.last_envoy_year >= 15:
+                            _send_envoy(world, fa, fb, rel, "ALLIANCE")
+                        continue
                     rel.status = DiplomacyStatus.ALLIED
                     rel.score = min(100.0, rel.score + 12.0)
                     _sync_settlement_ally_links(world, fa_id, fb_id, add=True)
@@ -696,6 +717,61 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
                         [cid for cid in (fa.ruler_id, fb.ruler_id) if cid is not None],
                         fa.capital_settlement_id,
                     )
+
+
+def _overseas_latency(world: World, ca: set[int], cb: set[int]) -> float:
+    """Slower news across the sea: drift scales by 1 / (1 + shortest lane / 30)."""
+    wm = world.world_map
+    lanes = [wm.lane_between(a, b) for a in ca for b in cb] if wm else []
+    d = min((ln.distance for ln in lanes if ln is not None), default=60.0)
+    return 1.0 / (1.0 + d / 30.0)
+
+
+def _send_envoy(world: World, fa: Faction, fb: Faction, rel: DiplomacyRelation, proposal: str) -> None:
+    """Dispatch an envoy from fa's capital to fb's capital carrying a proposal (resolved on arrival)."""
+    src = world.settlements.get(fa.capital_settlement_id)
+    dst = world.settlements.get(fb.capital_settlement_id)
+    if src is None or dst is None or not src.alive or not dst.alive:
+        return
+    if launch_journey(
+        world, "ENVOY", src, dst.x, dst.y,
+        target_faction_id=fb.id, target_settlement_id=dst.id, payload={"proposal": proposal},
+    ) is not None:
+        rel.last_envoy_year = world.year
+
+
+def resolve_envoy_arrival(world: World, j, rng: random.Random, emit: EmitFn) -> None:
+    """The receiver re-evaluates the proposal against the *current* relation score."""
+    fa, fb = world.factions.get(j.faction_id), world.factions.get(j.target_faction_id or -1)
+    if fa is None or fb is None or not fa.alive or not fb.alive:
+        return
+    rel = get_or_create_relation(world, fa.id, fb.id)
+    proposal = str(j.payload.get("proposal", ""))
+    actors = [cid for cid in (fa.ruler_id, fb.ruler_id) if cid is not None]
+    ok = rel.status in (DiplomacyStatus.NEUTRAL, DiplomacyStatus.ALLIED)
+    if proposal == "ALLIANCE" and ok and rel.status == DiplomacyStatus.NEUTRAL and rel.score >= 30.0:
+        rel.status = DiplomacyStatus.ALLIED
+        rel.score = min(100.0, rel.score + 12.0)
+        _sync_settlement_ally_links(world, fa.id, fb.id, add=True)
+        emit("ALLIANCE_FORMED", 7, f"{fa.name} and {fb.name} sealed a distant alliance through envoys.", actors, fa.capital_settlement_id)
+    elif proposal == "TRADE_PACT" and ok and rel.score >= 15.0 and not rel.embargo:
+        rel.trade_pact = True
+        emit("TRADE_PACT_SIGNED", 6, f"{fa.name} and {fb.name} signed a trade pact.", actors, fa.capital_settlement_id)
+    elif proposal == "EMBASSY" and ok and rel.score >= 5.0:
+        rel.has_embassy = True
+        rel.score = min(100.0, rel.score + 4.0)
+        emit("EMBASSY_ESTABLISHED", 5, f"{fa.name} opened an embassy in {fb.name}.", actors, fa.capital_settlement_id)
+    else:
+        rel.score = max(-100.0, rel.score - 2.0)
+        emit("ENVOY_REJECTED", 4, f"The envoy of {fa.name} was turned away by {fb.name} ({proposal.lower().replace('_', ' ')}).", actors, fa.capital_settlement_id)
+
+
+def envoy_lost(world: World, j, rng: random.Random, emit: EmitFn) -> None:
+    """A lost envoy breeds suspicion on the receiving side."""
+    if j.target_faction_id is not None and j.target_faction_id in world.factions and j.faction_id in world.factions:
+        rel = get_or_create_relation(world, j.faction_id, j.target_faction_id)
+        rel.grudge = round(rel.grudge + 4.0, 2)
+        rel.score = max(-100.0, rel.score - 3.0)
 
 
 def _sync_settlement_ally_links(world: World, fa_id: int, fb_id: int, add: bool) -> None:

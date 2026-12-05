@@ -14,6 +14,7 @@ import {
   type WorldUpdateMessage,
 } from '../data/updateBuffer';
 import type { LiveRuntimeStatus, LiveWorldMetadataPayload } from './wsClient';
+import { CORRIDOR_FRACTION, DEFAULT_MAP_SIZE } from '../map/geometry';
 
 /**
  * Incremental live world state manager wrapping ``WorldUpdateBuffer``.
@@ -39,12 +40,12 @@ export class LiveWorldStateManager {
   constructor(retention?: Partial<BufferRetentionConfig>) {
     this.buffer = new WorldUpdateBuffer(retention);
     this.metadata = {
-      width: 60,
-      height: 60,
+      width: DEFAULT_MAP_SIZE,
+      height: DEFAULT_MAP_SIZE,
       seed: 42,
       years: 1,
       outcome: 'LIVE',
-      dangerCorridorX: 34,
+      dangerCorridorX: DEFAULT_MAP_SIZE * CORRIDOR_FRACTION,
       sourceLabel: 'Live Simulation',
       everBondedHouses: [],
       biomeGrid: null,
@@ -63,12 +64,12 @@ export class LiveWorldStateManager {
     this.regions = rawMeta.regions ? [...rawMeta.regions] : [];
     const simYear = Math.max(1, status?.simulation_year ?? this.buffer.getSimulationYear(), 1);
     this.metadata = {
-      width: rawMeta.width || 60,
-      height: rawMeta.height || 60,
+      width: rawMeta.width || DEFAULT_MAP_SIZE,
+      height: rawMeta.height || DEFAULT_MAP_SIZE,
       seed: rawMeta.seed,
       years: simYear,
       outcome: status?.extinct ? 'EXTINCTION' : 'LIVE',
-      dangerCorridorX: rawMeta.dangerCorridorX ?? 34,
+      dangerCorridorX: rawMeta.dangerCorridorX ?? (rawMeta.width || DEFAULT_MAP_SIZE) * CORRIDOR_FRACTION,
       sourceLabel: `Live Session ${sessionId} (Seed ${rawMeta.seed})`,
       everBondedHouses: Array.from(this.everBondedSet),
       biomeGrid: rawMeta.biomeGrid ?? null,

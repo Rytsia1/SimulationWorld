@@ -1,11 +1,14 @@
 import { finalizeDataset } from './timelineIndex';
+import { CORRIDOR_FRACTION, DEFAULT_MAP_SIZE } from '../map/geometry';
 import {
   extractHouseHint,
   mapRawEventTypeToCategory,
   type ActiveMigrationFrame,
   type ActivePartyFrame,
   type ActiveQuestFrame,
+  type ActiveJourneyFrame,
   type ActiveTradeRouteFrame,
+  type FactionRelationFrame,
   type AncientCivilizationSummary,
   type ArcaneOrderSummary,
   type ArtifactBadge,
@@ -85,6 +88,8 @@ interface RawJsonBundle {
     activeParties?: ActivePartyFrame[];
     activeQuests?: ActiveQuestFrame[];
     activeTradeRoutes?: ActiveTradeRouteFrame[];
+    activeJourneys?: ActiveJourneyFrame[];
+    factionRelations?: FactionRelationFrame[];
     livingDungeons?: LivingDungeonFrame[];
     activeMigrations?: ActiveMigrationFrame[];
     settlements?: Array<{
@@ -338,6 +343,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
     activeParties: Array.isArray(sn.activeParties) ? sn.activeParties : [],
     activeQuests: Array.isArray(sn.activeQuests) ? sn.activeQuests : [],
     activeTradeRoutes: Array.isArray(sn.activeTradeRoutes) ? sn.activeTradeRoutes : [],
+    activeJourneys: Array.isArray(sn.activeJourneys) ? sn.activeJourneys : [],
+    factionRelations: Array.isArray(sn.factionRelations) ? sn.factionRelations : [],
     livingDungeons: Array.isArray(sn.livingDungeons) ? sn.livingDungeons : [],
     activeMigrations: Array.isArray(sn.activeMigrations) ? sn.activeMigrations : [],
     settlements: (sn.settlements ?? []).map((s) => ({
@@ -427,12 +434,12 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
 
   return finalizeDataset({
     metadata: {
-      width: meta.width ?? 100,
-      height: meta.height ?? 100,
+      width: meta.width ?? meta.biomeGrid?.width ?? DEFAULT_MAP_SIZE,
+      height: meta.height ?? meta.biomeGrid?.height ?? DEFAULT_MAP_SIZE,
       seed: meta.seed ?? 0,
       years: maxYear,
       outcome: meta.outcome ?? 'SURVIVED',
-      dangerCorridorX: meta.dangerCorridorX ?? meta.danger_corridor_x ?? (meta.width ? meta.width * 0.56 : 52),
+      dangerCorridorX: meta.dangerCorridorX ?? meta.danger_corridor_x ?? (meta.width ?? DEFAULT_MAP_SIZE) * CORRIDOR_FRACTION,
       sourceLabel: `${filename} (JSON)`,
       everBondedHouses: meta.everBondedHouses ?? [],
       biomeGrid: meta.biomeGrid ?? null,

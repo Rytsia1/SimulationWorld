@@ -163,6 +163,8 @@ export function getInterpolatedSnapshot(
     activeParties: mergedParties,
     activeQuests: t >= 0.5 ? (b.activeQuests ?? []) : (a.activeQuests ?? []),
     activeTradeRoutes: t >= 0.5 ? (b.activeTradeRoutes ?? []) : (a.activeTradeRoutes ?? []),
+    activeJourneys: t >= 0.5 ? (b.activeJourneys ?? []) : (a.activeJourneys ?? []),
+    factionRelations: t >= 0.5 ? (b.factionRelations ?? []) : (a.factionRelations ?? []),
     livingDungeons: t >= 0.5 ? (b.livingDungeons ?? []) : (a.livingDungeons ?? []),
     activeMigrations: t >= 0.5 ? (b.activeMigrations ?? []) : (a.activeMigrations ?? []),
     settlements: merged,

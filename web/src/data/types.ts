@@ -15,11 +15,63 @@ export const ALL_EVENT_CATEGORIES: readonly EventCategory[] = [
   'SUCCESSION',
 ] as const;
 
+export interface ContinentInfo {
+  id: number;
+  name: string;
+  tileCount: number;
+  centroid: [number, number];
+  isIslet: boolean;
+}
+
+export interface SeaLaneInfo {
+  a: number;
+  b: number;
+  distance: number;
+  portA: [number, number];
+  portB: [number, number];
+  waypoints: Array<[number, number]>;
+}
+
 export interface BiomeGridData {
   width: number;
   height: number;
   rows: string[];
   legend: Record<string, string>;
+  /** One base-36 char per tile: continent id, '0' = ocean. */
+  continentRows?: string[];
+  continents?: ContinentInfo[];
+  seaLanes?: SeaLaneInfo[];
+  rivers?: RiverInfo[];
+  lakes?: LakeInfo[];
+  canonFeatures?: CanonFeatureInfo[];
+  /** One base-36 char per tile: elevation quantized to 0..35. */
+  elevationRows?: string[];
+  /** One char per tile: O ocean, M mountain, H hill, P plain, V valley, T plateau, B basin. */
+  landformRows?: string[];
+}
+
+export interface RiverInfo {
+  id: number;
+  name: string;
+  discharge: number;
+  hasDelta: boolean;
+  points: Array<[number, number]>;
+}
+
+export interface LakeInfo {
+  id: number;
+  name: string;
+  center: [number, number];
+  tileCount: number;
+}
+
+export interface CanonFeatureInfo {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  biome: string;
 }
 
 export interface RiftSite {
@@ -285,6 +337,32 @@ export interface ActiveQuestFrame {
   failedAttempts: number;
 }
 
+export interface ActiveJourneyFrame {
+  id: number;
+  kind: 'EXPLORERS' | 'COLONISTS' | 'MIGRANTS' | 'ENVOY' | string;
+  mode: 'LAND' | 'SEA' | string;
+  factionId: number;
+  departYear: number;
+  arriveYear: number;
+  destContinent: number;
+  waypoints: Array<[number, number]>;
+  proposal?: string | null;
+}
+
+export interface FactionRelationFrame {
+  a: number;
+  b: number;
+  status: string;
+  score: number;
+  embargo: boolean;
+  tradePact: boolean;
+  embassy: boolean;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
 export interface ActiveTradeRouteFrame {
   id: number;
   exporterId: number;
@@ -301,6 +379,7 @@ export interface ActiveTradeRouteFrame {
   dependency: number;
   cause: string | null;
   smuggled?: boolean;
+  overseas?: boolean;
 }
 
 export interface LivingDungeonFrame {
@@ -413,6 +492,8 @@ export interface SnapshotFrame {
   activeTradeRoutes?: ActiveTradeRouteFrame[];
   livingDungeons?: LivingDungeonFrame[];
   activeMigrations?: ActiveMigrationFrame[];
+  activeJourneys?: ActiveJourneyFrame[];
+  factionRelations?: FactionRelationFrame[];
   settlements: SettlementFrame[];
 }
 
@@ -463,6 +544,33 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'SUCCESSION'
   ) {
     return upper as EventCategory;
+  }
+  if (
+    upper === 'CONTINENT_DISCOVERED' ||
+    upper === 'FIRST_CONTACT' ||
+    upper === 'THALASSOCRACY_RISES' ||
+    upper === 'OVERSEAS_COLONY_FOUNDED'
+  ) {
+    return 'DISCOVERY';
+  }
+  if (
+    upper === 'TRADE_EMBARGO' ||
+    upper === 'ENVOY_LOST' ||
+    upper === 'COLONY_SHIP_LOST' ||
+    upper.endsWith('_LOST_AT_SEA')
+  ) {
+    return 'CATASTROPHE';
+  }
+  if (
+    upper === 'TRADE_PACT_SIGNED' ||
+    upper === 'EMBASSY_ESTABLISHED' ||
+    upper === 'ENVOY_REJECTED' ||
+    upper === 'EMBARGO_LIFTED' ||
+    upper === 'COLONY_SHIP_DEPARTED' ||
+    upper === 'OVERSEAS_MIGRATION_DEPARTED' ||
+    upper === 'AREAL_SOUND_SHIFT'
+  ) {
+    return 'DECISION';
   }
   if (
     upper.includes('MIGRATION_BURN') ||

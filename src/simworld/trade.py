@@ -9,6 +9,7 @@ from typing import Callable
 
 from simworld.diplomacy import get_or_create_relation
 from simworld.ecology import get_eco_zone, is_coastal_trade_blocked
+from simworld.maritime import Route, in_contact, naval_reach, travel
 from simworld.models import (
     Biome,
     DiplomacyStatus,
@@ -22,7 +23,7 @@ from simworld.worldgen import clamp
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
 DeclareWarFn = Callable[[World, Faction, Faction, str, random.Random, EmitFn], object]
 
-MAX_ACTIVE_TRADE_ROUTES = 18
+MAX_ACTIVE_TRADE_ROUTES = 18  # base; +4 per extra continent (see _route_cap)
 MAX_IMPORTS_PER_CITY = 2
 MAX_EXPORTS_PER_CITY = 3
 
@@ -105,10 +106,39 @@ COMMODITY_BY_BIOME: dict[Biome, CommoditySpec] = {
 COMMODITY_BY_ID: dict[str, CommoditySpec] = {spec.id: spec for spec in COMMODITY_BY_BIOME.values()}
 
 
-def _route_mode_between(exp: Settlement, imp: Settlement) -> str:
-    if exp.biome == Biome.COASTAL or imp.biome == Biome.COASTAL:
-        return "SEA"
-    return "LAND"
+def _route_between(world: World, exp: Settlement, imp: Settlement) -> Route | None:
+    """Geographic route for a trade link, or None if unreachable. Coastal shipping on one continent is SEA."""
+    r = travel(world, exp.x, exp.y, imp.x, imp.y)
+    if r is None:
+        return None
+    if r.mode == "LAND" and (exp.biome == Biome.COASTAL or imp.biome == Biome.COASTAL):
+        r = r._replace(mode="SEA")
+    return r
+
+
+def _route_cap(world: World) -> int:
+    wm = world.world_map
+    n = len([c for c in wm.continents if not c.is_islet]) if wm is not None else 1
+    return MAX_ACTIVE_TRADE_ROUTES + 4 * max(0, n - 1)
+
+
+def _overseas_allowed(world: World, exp: Settlement, imp: Settlement, route: Route) -> bool:
+    """Overseas trade needs contact and a fleet that can sail the lane (either side's)."""
+    if not in_contact(world, exp.faction_id, imp.faction_id):
+        return False
+    need = route.lane.distance if route.lane else 0.0
+    return max(naval_reach(world, exp.faction_id), naval_reach(world, imp.faction_id)) >= need
+
+
+def _is_exotic(world: World, exp: Settlement, imp: Settlement) -> bool:
+    """True if the commodity's biome has no settlement on the importer's continent."""
+    wm = world.world_map
+    if wm is None:
+        return False
+    c = wm.continent_of(imp.x, imp.y)
+    return not any(
+        s.alive and s.biome == exp.biome and wm.continent_of(s.x, s.y) == c for s in world.settlements.values()
+    )
 
 
 def establish_trade_route(
@@ -133,7 +163,10 @@ def establish_trade_route(
         if r.importer_settlement_id == importer.id and r.commodity == spec.id:
             return None
 
-    mode = _route_mode_between(exporter, importer)
+    geo = _route_between(world, exporter, importer)
+    if geo is None or (geo.overseas and not _overseas_allowed(world, exporter, importer, geo)):
+        return None
+    mode = geo.mode
     rid = world.allocate_trade_route_id()
     route = TradeRoute(
         id=rid,
@@ -145,14 +178,16 @@ def establish_trade_route(
         established_year=world.year,
         status="ACTIVE",
         active_years=1,
-        dependency=0.12,
+        dependency=0.22 if (geo.overseas and _is_exotic(world, exporter, importer)) else 0.12,
+        overseas=geo.overseas,
+        distance=round(geo.cost, 1),
     )
     world.trade_routes[rid] = route
     sync_settlement_trade_defense(world, importer)
 
     cross_race = exporter.race != importer.race
     impact = 6 if cross_race else 5
-    lane = "sea lane" if mode == "SEA" else "caravan road"
+    lane = "overseas sea lane" if geo.overseas else ("sea lane" if mode == "SEA" else "caravan road")
     emit(
         "TRADE_ROUTE_ESTABLISHED",
         impact,
@@ -351,7 +386,7 @@ def _check_blocking_condition(
         rel = get_or_create_relation(world, exp.faction_id, imp.faction_id)
         if rel.status == DiplomacyStatus.AT_WAR:
             return ("wartime trade embargo", 10, exp.faction_id)
-        if rel.score < -55.0:
+        if rel.embargo:
             return ("hostile diplomatic embargo", 8, exp.faction_id)
 
     # 2. Coastal Kraken / Sea Serpent blockade on SEA lanes
@@ -361,6 +396,12 @@ def _check_blocking_condition(
             if is_coastal_trade_blocked(world, st, ez):
                 rem = max(5, (ez.trade_blocked_until - world.year) if ez else 8)
                 return ("Kraken & Sea Serpent maritime blockade", rem, None)
+
+    # 2b. Piracy on overseas lanes nobody patrols
+    if route.overseas and route.status == "ACTIVE":
+        lane_d = route.distance / 1.3
+        if max(naval_reach(world, exp.faction_id), naval_reach(world, imp.faction_id)) < lane_d * 1.3 and rng.random() < 0.05:
+            return ("pirate raids on the open sea lane", 6, None)
 
     # 3. Ecological collapse at the exporter's EcoZone (barren/blighted < 8.0)
     exp_zone = get_eco_zone(world, exp.x, exp.y, exp.biome)
@@ -390,7 +431,8 @@ def _check_blocking_condition(
 def _try_establish_new_routes(world: World, rng: random.Random, emit: EmitFn) -> None:
     """Every 5 years, open high-synergy inter-biome trade routes up to MAX_ACTIVE_TRADE_ROUTES."""
     live_routes = [r for r in world.trade_routes.values() if r.status != "COLLAPSED"]
-    if len(live_routes) >= MAX_ACTIVE_TRADE_ROUTES:
+    cap = _route_cap(world)
+    if len(live_routes) >= cap:
         return
 
     living = world.living_settlements()
@@ -423,10 +465,18 @@ def _try_establish_new_routes(world: World, rng: random.Random, emit: EmitFn) ->
             if ez is not None and ez.resource_abundance < 10.0:
                 continue
 
-            mode = _route_mode_between(exp, imp)
+            geo = _route_between(world, exp, imp)
+            if geo is None:
+                continue
+            mode = geo.mode
             has_harbor = "harbor" in exp.buildings or "harbor" in imp.buildings
-            max_dist = (48.0 if has_harbor else 42.0) if mode == "SEA" else 30.0
-            dist = math.hypot(exp.x - imp.x, exp.y - imp.y)
+            if geo.overseas:
+                if not _overseas_allowed(world, exp, imp, geo):
+                    continue
+                max_dist = 130.0
+            else:
+                max_dist = (48.0 if has_harbor else 42.0) if mode == "SEA" else 30.0
+            dist = geo.cost
             if dist > max_dist:
                 continue
 
@@ -452,6 +502,8 @@ def _try_establish_new_routes(world: World, rng: random.Random, emit: EmitFn) ->
                 synergy += 10.0
             if has_harbor and mode == "SEA":
                 synergy += 12.0
+            if geo.overseas and _is_exotic(world, exp, imp):
+                synergy += 14.0
 
             score = synergy + (rel_score * 0.25) + max(0.0, max_dist - dist) * 0.5 + rng.uniform(0.0, 8.0)
             candidates.append((score, exp, imp))
@@ -460,7 +512,7 @@ def _try_establish_new_routes(world: World, rng: random.Random, emit: EmitFn) ->
         return
     candidates.sort(key=lambda item: item[0], reverse=True)
 
-    slots = min(2, MAX_ACTIVE_TRADE_ROUTES - len(live_routes))
+    slots = min(2, cap - len(live_routes))
     opened = 0
     for _, exp, imp in candidates:
         if opened >= slots:
@@ -476,6 +528,30 @@ def _try_establish_new_routes(world: World, rng: random.Random, emit: EmitFn) ->
             imports_by_city.setdefault(imp.id, set()).add(spec.id)
             exports_by_city[exp.id] = exports_by_city.get(exp.id, 0) + 1
             opened += 1
+
+
+def _update_embargoes(world: World, emit: EmitFn) -> None:
+    """Faction-level embargoes: declared below -40 (or by war), lifted above -10."""
+    trading: set[tuple[int, int]] = set()
+    for r in world.trade_routes.values():
+        if r.status != "COLLAPSED":
+            e, i = world.settlements.get(r.exporter_settlement_id), world.settlements.get(r.importer_settlement_id)
+            if e and i and e.faction_id != i.faction_id:
+                trading.add((min(e.faction_id, i.faction_id), max(e.faction_id, i.faction_id)))
+    for rel in sorted(world.diplomacy.values(), key=lambda r: (r.faction_a, r.faction_b)):
+        fa, fb = world.factions.get(rel.faction_a), world.factions.get(rel.faction_b)
+        if not fa or not fb:
+            continue
+        if not rel.embargo and rel.score < -40.0:
+            rel.embargo = True
+            if (rel.faction_a, rel.faction_b) not in trading:
+                continue
+            emit("TRADE_EMBARGO", 6, f"TRADE EMBARGO: {fa.name} and {fb.name} cut off all commerce.", None, None)
+        elif rel.embargo and rel.score > -10.0 and rel.status != DiplomacyStatus.AT_WAR:
+            rel.embargo = False
+            if (rel.faction_a, rel.faction_b) not in trading:
+                continue
+            emit("EMBARGO_LIFTED", 5, f"EMBARGO LIFTED: trade between {fa.name} and {fb.name} may resume.", None, None)
 
 
 def update_trade_routes(
@@ -500,6 +576,7 @@ def update_trade_routes(
 
     # 2. Evaluate active & disrupted routes every 2 years (fast & responsive)
     if world.year % 2 == 0:
+        _update_embargoes(world, emit)
         for route in sorted(world.trade_routes.values(), key=lambda r: r.id):
             if route.status == "COLLAPSED":
                 continue
@@ -640,8 +717,6 @@ def get_faction_trade_military_bonus(world: World, faction_id: int) -> float:
 def get_faction_pair_trade_diplomacy_map(world: World) -> dict[tuple[int, int], float]:
     """Precompute active bilateral trade diplomacy bonuses once per year for O(1) lookup in diplomacy.py."""
     bonuses: dict[tuple[int, int], float] = {}
-    if not world.trade_routes:
-        return bonuses
     for r in world.trade_routes.values():
         if r.status != "ACTIVE":
             continue
@@ -654,6 +729,9 @@ def get_faction_pair_trade_diplomacy_map(world: World) -> dict[tuple[int, int], 
             continue
         key = (exp.faction_id, imp.faction_id) if exp.faction_id < imp.faction_id else (imp.faction_id, exp.faction_id)
         bonuses[key] = round(min(2.2, bonuses.get(key, 0.0) + spec.diplomacy_bonus + 0.35), 2)
+    for key, rel in world.diplomacy.items():
+        if rel.trade_pact and not rel.embargo:
+            bonuses[key] = round(min(2.2, bonuses.get(key, 0.0) + 0.5), 2)
     return bonuses
 
 
@@ -684,6 +762,7 @@ def serialize_active_trade_routes(world: World) -> list[dict[str, object]]:
                 "dependency": round(r.dependency, 2),
                 "cause": r.disruption_cause,
                 "smuggled": r.smuggled,
+                "overseas": r.overseas,
             }
         )
     return out

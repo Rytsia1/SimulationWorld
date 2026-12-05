@@ -8,8 +8,10 @@ from typing import Callable
 
 from simworld.diplomacy import get_or_create_relation
 from simworld.knowledge import recompute_settlement_derived_stats
+from simworld.maritime import establish_contact, in_contact, launch_journey, naval_reach, travel
 from simworld.models import (
     DiplomacyStatus,
+    Journey,
     MigrationWave,
     Settlement,
     World,
@@ -79,6 +81,14 @@ def _rank_destination_havens(
             continue
         if dest.is_apocalyptic_cult and cause != "DISASTER":
             continue
+        route = travel(world, origin.x, origin.y, dest.x, dest.y)
+        if route is None:
+            continue  # no way across the water
+        if route.overseas and (
+            (origin.faction_id != dest.faction_id and not in_contact(world, origin.faction_id, dest.faction_id))
+            or (route.lane is not None and naval_reach(world, origin.faction_id) < route.lane.distance)
+        ):
+            continue  # unknown shores, or beyond the origin realm's ships
         rel = (
             get_or_create_relation(world, origin.faction_id, dest.faction_id)
             if origin.faction_id != dest.faction_id
@@ -87,8 +97,7 @@ def _rank_destination_havens(
         if rel is not None and rel.status == DiplomacyStatus.AT_WAR:
             continue
 
-        dist = math.hypot(dest.x - origin.x, dest.y - origin.y)
-        score = 45.0 - dist * 0.95
+        score = 45.0 - route.cost * 0.95 - (6.0 if route.overseas else 0.0)
         if dest.faction_id == origin.faction_id:
             score += 18.0
         elif rel is not None:
@@ -207,6 +216,135 @@ def _apply_cultural_exchange(
     return True, shared_tech
 
 
+def _land_migrants(
+    world: World,
+    origin: Settlement,
+    dest: Settlement,
+    remaining: int,
+    race: str,
+    cause: str,
+    cause_detail: str,
+    rng: random.Random,
+    emit: EmitFn,
+    *,
+    allow_tech: bool,
+    overseas: bool = False,
+    record_wave: bool = True,
+) -> tuple[MigrationWave, bool]:
+    """Host decision + integration for arriving migrants. Returns (wave record, accepted)."""
+    if _host_turns_away_refugees(world, origin, dest, cause, race, rng):
+        wid = world.allocate_migration_id()
+        rej = MigrationWave(
+            id=wid,
+            year=world.year,
+            cause=cause,
+            cause_detail=cause_detail,
+            origin_settlement_id=origin.id,
+            origin_name=origin.name,
+            dest_settlement_id=dest.id,
+            dest_name=dest.name,
+            origin_x=origin.x,
+            origin_y=origin.y,
+            dest_x=dest.x,
+            dest_y=dest.y,
+            migrant_race=race,
+            migrants_count=remaining,
+            accepted=False,
+            overseas=overseas,
+        )
+        world.migration_waves[wid] = rej
+        emit(
+            "REFUGEES_TURNED_AWAY",
+            6,
+            f"BORDERS CLOSED: {dest.name} ({dest.race}) turned away {remaining:,} {race} "
+            f"refugees fleeing {cause_detail} in {origin.name}!",
+            [dest.ruler_id] if dest.ruler_id else [],
+            dest.id,
+        )
+        return rej, False
+
+    # Accepted! Integrate migrants into host settlement
+    prev_pop = max(1, dest.population)
+    dest.population += remaining
+    if race != dest.race:
+        dest.diaspora[race] = dest.diaspora.get(race, 0) + remaining
+    recompute_cultural_diversity(dest)
+
+    # Refugee Strain check on large crisis inflows or tense courts
+    inflow_ratio = remaining / float(prev_pop)
+    if cause in ("WAR", "DISASTER", "DISCRIMINATION") and (inflow_ratio >= 0.14 or dest.zealotry >= 45.0):
+        strain_add = int(clamp(6 + inflow_ratio * 22, 6, 15))
+        dest.refugee_strain_years = min(25, dest.refugee_strain_years + strain_add)
+        dest.trade_unrest = round(min(100.0, dest.trade_unrest + clamp(8.0 + inflow_ratio * 38.0, 8.0, 24.0)), 1)
+        if inflow_ratio >= 0.18:
+            emit(
+                "REFUGEE_STRAIN",
+                6,
+                f"REFUGEE STRAIN: The sudden arrival of {remaining:,} {race} refugees from {origin.name} "
+                f"strained food and housing in {dest.name} (+unrest, {dest.refugee_strain_years}y strain).",
+                [dest.ruler_id] if dest.ruler_id else [],
+                dest.id,
+            )
+
+    exchanged, shared_tech = _apply_cultural_exchange(
+        world, origin, dest, race, cause, rng, emit, allow_tech_transfer=allow_tech
+    )
+
+    wid = world.allocate_migration_id() if record_wave else 0
+    wave = MigrationWave(
+        id=wid,
+        year=world.year,
+        cause=cause,
+        cause_detail=cause_detail,
+        origin_settlement_id=origin.id,
+        origin_name=origin.name,
+        dest_settlement_id=dest.id,
+        dest_name=dest.name,
+        origin_x=origin.x,
+        origin_y=origin.y,
+        dest_x=dest.x,
+        dest_y=dest.y,
+        migrant_race=race,
+        migrants_count=remaining,
+        accepted=True,
+        cultural_exchange=exchanged,
+        tech_shared=shared_tech,
+        overseas=overseas,
+    )
+    if record_wave:
+        world.migration_waves[wid] = wave
+
+    if cause == "ECONOMIC":
+        ev_type = "ECONOMIC_MIGRATION"
+        impact = 6 if remaining >= 120 else 5
+        msg = (
+            f"ECONOMIC MIGRATION: {remaining:,} {race} settlers departed {origin.name} seeking prosperity "
+            f"in {dest.name} ({dest.urban_tier}) due to {cause_detail}."
+        )
+    elif cause == "DISCRIMINATION":
+        ev_type = "PERSECUTION_EXODUS"
+        impact = 7
+        msg = (
+            f"PERSECUTION EXODUS: Facing {cause_detail} in {origin.name}, {remaining:,} {race} exiles "
+            f"fled to sanctuary in {dest.name}."
+        )
+    else:
+        ev_type = "REFUGEE_EXODUS"
+        impact = 7 if remaining >= 150 else 6
+        msg = (
+            f"REFUGEE EXODUS: Fleeing {cause_detail} in {origin.name}, {remaining:,} {race} refugees "
+            f"found shelter in {dest.name} ({dest.race})."
+        )
+    emit(
+        ev_type,
+        impact,
+        msg,
+        [dest.ruler_id] if dest.ruler_id else [],
+        dest.id,
+    )
+    return wave, True
+
+
 def execute_migration_wave(
     world: World,
     origin: Settlement,
@@ -243,117 +381,55 @@ def execute_migration_wave(
     for idx, dest in enumerate(havens):
         if remaining < 12:
             break
-        if _host_turns_away_refugees(world, origin, dest, cause, race, rng):
-            wid = world.allocate_migration_id()
-            rej = MigrationWave(
-                id=wid,
-                year=world.year,
-                cause=cause,
-                cause_detail=cause_detail,
-                origin_settlement_id=origin.id,
-                origin_name=origin.name,
-                dest_settlement_id=dest.id,
-                dest_name=dest.name,
-                origin_x=origin.x,
-                origin_y=origin.y,
-                dest_x=dest.x,
-                dest_y=dest.y,
-                migrant_race=race,
-                migrants_count=remaining,
-                accepted=False,
+        route = travel(world, origin.x, origin.y, dest.x, dest.y)
+        if route is not None and route.overseas:
+            sail = launch_journey(
+                world,
+                "MIGRANTS",
+                origin,
+                dest.x,
+                dest.y,
+                target_faction_id=dest.faction_id,
+                target_settlement_id=dest.id,
+                payload={"count": remaining, "race": race, "cause": cause, "cause_detail": cause_detail, "tech": deduct_origin},
             )
-            world.migration_waves[wid] = rej
-            last_wave = rej
-            emit(
-                "REFUGEES_TURNED_AWAY",
-                6,
-                f"BORDERS CLOSED: {dest.name} ({dest.race}) turned away {remaining:,} {race} "
-                f"refugees fleeing {cause_detail} in {origin.name}!",
-                [dest.ruler_id] if dest.ruler_id else [],
-                dest.id,
-            )
-            # Attrition on the road before trying fallback haven
-            remaining = int(remaining * 0.65)
-            continue
-
-        # Accepted! Integrate migrants into host settlement
-        prev_pop = max(1, dest.population)
-        dest.population += remaining
-        if race != dest.race:
-            dest.diaspora[race] = dest.diaspora.get(race, 0) + remaining
-        recompute_cultural_diversity(dest)
-
-        # Refugee Strain check on large crisis inflows or tense courts
-        inflow_ratio = remaining / float(prev_pop)
-        if cause in ("WAR", "DISASTER", "DISCRIMINATION") and (inflow_ratio >= 0.14 or dest.zealotry >= 45.0):
-            strain_add = int(clamp(6 + inflow_ratio * 22, 6, 15))
-            dest.refugee_strain_years = min(25, dest.refugee_strain_years + strain_add)
-            dest.trade_unrest = round(min(100.0, dest.trade_unrest + clamp(8.0 + inflow_ratio * 38.0, 8.0, 24.0)), 1)
-            if inflow_ratio >= 0.18:
-                emit(
-                    "REFUGEE_STRAIN",
-                    6,
-                    f"REFUGEE STRAIN: The sudden arrival of {remaining:,} {race} refugees from {origin.name} "
-                    f"strained food and housing in {dest.name} (+unrest, {dest.refugee_strain_years}y strain).",
-                    [dest.ruler_id] if dest.ruler_id else [],
-                    dest.id,
+            if sail is not None:
+                wid = world.allocate_migration_id()
+                dep = MigrationWave(
+                    id=wid,
+                    year=world.year,
+                    cause=cause,
+                    cause_detail=cause_detail,
+                    origin_settlement_id=origin.id,
+                    origin_name=origin.name,
+                    dest_settlement_id=dest.id,
+                    dest_name=dest.name,
+                    origin_x=origin.x,
+                    origin_y=origin.y,
+                    dest_x=dest.x,
+                    dest_y=dest.y,
+                    migrant_race=race,
+                    migrants_count=remaining,
+                    accepted=True,
+                    overseas=True,
                 )
-
-        exchanged, shared_tech = _apply_cultural_exchange(
-            world, origin, dest, race, cause, rng, emit, allow_tech_transfer=deduct_origin
+                world.migration_waves[wid] = dep
+                emit(
+                    "OVERSEAS_MIGRATION_DEPARTED",
+                    6,
+                    f"{remaining:,} {race} migrants put to sea from {origin.name} bound for {dest.name} "
+                    f"({sail.arrive_year - sail.depart_year} years' voyage), driven by {cause_detail}.",
+                    [origin.ruler_id] if origin.ruler_id else [],
+                    origin.id,
+                )
+                return dep
+        wave, accepted = _land_migrants(
+            world, origin, dest, remaining, race, cause, cause_detail, rng, emit, allow_tech=deduct_origin
         )
-
-        wid = world.allocate_migration_id()
-        wave = MigrationWave(
-            id=wid,
-            year=world.year,
-            cause=cause,
-            cause_detail=cause_detail,
-            origin_settlement_id=origin.id,
-            origin_name=origin.name,
-            dest_settlement_id=dest.id,
-            dest_name=dest.name,
-            origin_x=origin.x,
-            origin_y=origin.y,
-            dest_x=dest.x,
-            dest_y=dest.y,
-            migrant_race=race,
-            migrants_count=remaining,
-            accepted=True,
-            cultural_exchange=exchanged,
-            tech_shared=shared_tech,
-        )
-        world.migration_waves[wid] = wave
-
-        if cause == "ECONOMIC":
-            ev_type = "ECONOMIC_MIGRATION"
-            impact = 6 if remaining >= 120 else 5
-            msg = (
-                f"ECONOMIC MIGRATION: {remaining:,} {race} settlers departed {origin.name} seeking prosperity "
-                f"in {dest.name} ({dest.urban_tier}) due to {cause_detail}."
-            )
-        elif cause == "DISCRIMINATION":
-            ev_type = "PERSECUTION_EXODUS"
-            impact = 7
-            msg = (
-                f"PERSECUTION EXODUS: Facing {cause_detail} in {origin.name}, {remaining:,} {race} exiles "
-                f"fled to sanctuary in {dest.name}."
-            )
-        else:
-            ev_type = "REFUGEE_EXODUS"
-            impact = 7 if remaining >= 150 else 6
-            msg = (
-                f"REFUGEE EXODUS: Fleeing {cause_detail} in {origin.name}, {remaining:,} {race} refugees "
-                f"found shelter in {dest.name} ({dest.race})."
-            )
-        emit(
-            ev_type,
-            impact,
-            msg,
-            [dest.ruler_id] if dest.ruler_id else [],
-            dest.id,
-        )
-        return wave
+        last_wave = wave
+        if accepted:
+            return wave
+        remaining = int(remaining * 0.65)  # attrition on the road before trying the fallback haven
 
     return last_wave
 
@@ -500,6 +576,41 @@ def update_migrations_5y(
             )
 
 
+def resolve_migrant_arrival(world: World, j: Journey, rng: random.Random, emit: EmitFn) -> None:
+    """A MIGRANTS journey made landfall: the host decides (it may turn the ships away), else integrates them."""
+    origin = world.settlements.get(j.origin_settlement_id)
+    dest = world.settlements.get(j.target_settlement_id) if j.target_settlement_id is not None else None
+    count = int(j.payload.get("count", 0))  # type: ignore[call-overload]
+    race = str(j.payload.get("race", "Human"))
+    if origin is None or count < 1:
+        return
+    if dest is None or not dest.alive:
+        emit(
+            "OVERSEAS_MIGRATION_LOST_AT_SEA",
+            5,
+            f"The {count:,} {race} migrants from {origin.name} found their destination in ruins and scattered along the coast.",
+            [],
+            origin.id,
+        )
+        return
+    _, accepted = _land_migrants(
+        world,
+        origin,
+        dest,
+        count,
+        race,
+        str(j.payload.get("cause", "ECONOMIC")),
+        str(j.payload.get("cause_detail", "hardship at home")),
+        rng,
+        emit,
+        allow_tech=bool(j.payload.get("tech", True)),
+        overseas=True,
+        record_wave=False,
+    )
+    if accepted:
+        establish_contact(world, origin.faction_id, dest.faction_id, emit, " as migrant ships made landfall")
+
+
 def serialize_recent_migrations(world: World, window_years: int = 30) -> list[dict[str, object]]:
     """Serialize recent migration & refugee waves for YearlySnapshot map arcs."""
     if not world.migration_waves:
@@ -527,6 +638,7 @@ def serialize_recent_migrations(world: World, window_years: int = 30) -> list[di
             "count": w.migrants_count,
             "accepted": w.accepted,
             "culturalExchange": w.cultural_exchange,
+            "overseas": w.overseas,
         }
         for w in recent[:12]
     ]

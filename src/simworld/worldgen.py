@@ -402,28 +402,52 @@ def populate_initial_enclaves(world: World, rng: random.Random) -> None:
         occupied_coords.append((float(tile.x), float(tile.y)))
         return settlement
 
-    def pick_start_tile(subrace_id: str, anchor_x: float, anchor_y: float, prefer_safe: bool = False) -> MapTile:
-        tile = world_map.find_best_expansion_tile(
-            origin_x=anchor_x,
-            origin_y=anchor_y,
-            subrace_id=subrace_id,
-            occupied_coords=occupied_coords,
-            rng=rng,
-            min_dist=7.0,
-            prefer_safe=prefer_safe,
-        )
-        if tile is None:
+    sx = world_map.width / 60.0
+    sy = world_map.height / 60.0
+    secondary_ids = [c.id for c in world_map.continents if c.id != 1 and not c.is_islet]
+
+    def overseas_anchor(east: bool) -> tuple[float, float, set[int] | None]:
+        """Centroid of the easternmost (dragon lands) or westernmost secondary continent, if any exist."""
+        conts = [world_map.continent_by_id(i) for i in secondary_ids]
+        conts = [c for c in conts if c is not None]
+        if not conts:
+            return 0.0, 0.0, None
+        cont = max(conts, key=lambda c: (c.centroid_x, -c.id)) if east else min(conts, key=lambda c: (c.centroid_x, c.id))
+        return cont.centroid_x, cont.centroid_y, {cont.id}
+
+    def pick_start_tile(
+        subrace_id: str,
+        anchor_x: float,
+        anchor_y: float,
+        prefer_safe: bool = False,
+        continents: set[int] | None = None,
+    ) -> MapTile:
+        for md, safe in ((7.0, prefer_safe), (3.0, False)):
             tile = world_map.find_best_expansion_tile(
                 origin_x=anchor_x,
                 origin_y=anchor_y,
                 subrace_id=subrace_id,
                 occupied_coords=occupied_coords,
                 rng=rng,
-                min_dist=3.0,
-                prefer_safe=False,
+                min_dist=md,
+                prefer_safe=safe,
+                allowed_continents=continents,
             )
+            if tile is not None:
+                return tile
+        # Last resort: drop the continent restriction rather than failing worldgen
+        tile = world_map.find_best_expansion_tile(
+            origin_x=anchor_x,
+            origin_y=anchor_y,
+            subrace_id=subrace_id,
+            occupied_coords=occupied_coords,
+            rng=rng,
+            min_dist=3.0,
+        )
         assert tile is not None
         return tile
+
+    home = {1}  # The Shattered Continent
 
     # (a) 100 Outsider Humans cast into a western COASTAL tile (anchored to canon geo:riftfall_shore if pinned)
     rift_pin = next(
@@ -433,29 +457,37 @@ def populate_initial_enclaves(world: World, rng: random.Random) -> None:
     if rift_pin is not None:
         human_tile = world_map.tile_at(rift_pin.x, rift_pin.y)
         if not human_tile.habitable:
-            human_tile = pick_start_tile("human", anchor_x=float(rift_pin.x), anchor_y=float(rift_pin.y), prefer_safe=True)
+            human_tile = pick_start_tile(
+                "human", anchor_x=float(rift_pin.x), anchor_y=float(rift_pin.y), prefer_safe=True, continents=home
+            )
     else:
-        human_tile = pick_start_tile("human", anchor_x=8.0, anchor_y=30.0, prefer_safe=True)
+        human_tile = pick_start_tile("human", anchor_x=8.0 * sx, anchor_y=30.0 * sy, prefer_safe=True, continents=home)
     seed_enclave(human_tile, "human", pop=100, start_archive=False, forced_name="Riftfall Haven")
 
-    # (b) Native Elf Enclaves: High Elf, Wood Elf, Dark Elf
-    seed_enclave(pick_start_tile("high_elf", 26.0, 26.0, prefer_safe=True), "high_elf", pop=120, start_archive=True)
-    seed_enclave(pick_start_tile("wood_elf", 20.0, 34.0, prefer_safe=True), "wood_elf", pop=120, start_archive=False)
-    seed_enclave(pick_start_tile("dark_elf", 32.0, 28.0, prefer_safe=False), "dark_elf", pop=120, start_archive=False)
+    # (b) Native Elf Enclaves: High Elf, Wood Elf, Dark Elf (home continent)
+    seed_enclave(pick_start_tile("high_elf", 26.0 * sx, 26.0 * sy, prefer_safe=True, continents=home), "high_elf", pop=120, start_archive=True)
+    seed_enclave(pick_start_tile("wood_elf", 20.0 * sx, 34.0 * sy, prefer_safe=True, continents=home), "wood_elf", pop=120, start_archive=False)
+    seed_enclave(pick_start_tile("dark_elf", 32.0 * sx, 28.0 * sy, prefer_safe=False, continents=home), "dark_elf", pop=120, start_archive=False)
 
     # (c) Native Dwarf Stronghold (Mountain or Hill Dwarf)
     dwarf_sub = rng.choice(("mountain_dwarf", "hill_dwarf"))
-    seed_enclave(pick_start_tile(dwarf_sub, 36.0, 24.0, prefer_safe=False), dwarf_sub, pop=130, start_archive=True)
+    seed_enclave(pick_start_tile(dwarf_sub, 36.0 * sx, 24.0 * sy, prefer_safe=False, continents=home), dwarf_sub, pop=130, start_archive=True)
 
-    # (d) Native Dragonborn Clans: 1 Chromatic + 1 Metallic (drawn from the 10 elemental lineages)
+    # (d) Native Dragonborn Clans: 1 Chromatic (home continent's dragon corridor) + 1 Metallic (overseas)
     chrom_id = rng.choice(CHROMATIC_DRAGONBORN_IDS)
     metal_id = rng.choice(METALLIC_DRAGONBORN_IDS)
-    seed_enclave(pick_start_tile(chrom_id, 46.0, 30.0, prefer_safe=False), chrom_id, pop=115, start_archive=False)
-    seed_enclave(pick_start_tile(metal_id, 44.0, 16.0, prefer_safe=False), metal_id, pop=115, start_archive=False)
+    seed_enclave(pick_start_tile(chrom_id, 46.0 * sx, 30.0 * sy, prefer_safe=False, continents=home), chrom_id, pop=115, start_archive=False)
+    mx, my, mcont = overseas_anchor(east=True)
+    if mcont is None:  # single-landmass map: keep the canonical home-continent anchor
+        mx, my, mcont = 44.0 * sx, 16.0 * sy, home
+    seed_enclave(pick_start_tile(metal_id, mx, my, prefer_safe=False, continents=mcont), metal_id, pop=115, start_archive=False)
 
-    # (e) Native Halfling Shire (Lightfoot or Stout Halfling)
+    # (e) Native Halfling Shire (Lightfoot or Stout Halfling), overseas when a second continent exists
     half_sub = rng.choice(("lightfoot_halfling", "stout_halfling"))
-    seed_enclave(pick_start_tile(half_sub, 16.0, 42.0, prefer_safe=True), half_sub, pop=115, start_archive=False)
+    hx, hy, hcont = overseas_anchor(east=False)
+    if hcont is None:
+        hx, hy, hcont = 16.0 * sx, 42.0 * sy, home
+    seed_enclave(pick_start_tile(half_sub, hx, hy, prefer_safe=True, continents=hcont), half_sub, pop=115, start_archive=False)
 
 
 def create_initial_world(seed: int, rng: random.Random, *, world_map: object | None = None) -> World:
@@ -465,7 +497,7 @@ def create_initial_world(seed: int, rng: random.Random, *, world_map: object | N
     native Elves (High, Wood, Dark), Dwarves (Hill/Mountain), Dragonborn (Chromatic & Metallic),
     and Halflings (Lightfoot/Stout). Strictly ZERO Half-Elves or Half-Orcs exist at Year 0.
     """
-    wm = world_map if world_map is not None else generate_world_map(seed=seed, width=60, height=60)
+    wm = world_map if world_map is not None else generate_world_map(seed=seed, width=60, height=60)  # multi-continent
     world = World(
         year=1,
         seed=seed,

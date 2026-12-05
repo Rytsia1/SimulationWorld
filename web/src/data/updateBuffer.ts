@@ -82,6 +82,8 @@ function cloneSnapshotFrame(frame: SnapshotFrame): SnapshotFrame {
     activeParties: frame.activeParties ? [...frame.activeParties] : undefined,
     activeQuests: frame.activeQuests ? [...frame.activeQuests] : undefined,
     activeTradeRoutes: frame.activeTradeRoutes ? [...frame.activeTradeRoutes] : undefined,
+    activeJourneys: frame.activeJourneys ? [...frame.activeJourneys] : undefined,
+    factionRelations: frame.factionRelations ? [...frame.factionRelations] : undefined,
     livingDungeons: frame.livingDungeons ? [...frame.livingDungeons] : undefined,
     activeMigrations: frame.activeMigrations ? [...frame.activeMigrations] : undefined,
     settlements: frame.settlements.map((s) => ({ ...s })),

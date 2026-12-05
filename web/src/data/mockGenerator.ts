@@ -1,6 +1,8 @@
 import { finalizeDataset } from './timelineIndex';
+import { valueNoise } from '../map/geometry';
 import {
   extractHouseHint,
+  type BiomeGridData,
   mapRawEventTypeToCategory,
   type HistoryEvent,
   type RegionSite,
@@ -414,9 +416,154 @@ export function generateMockDataset(seed = 1042, years = 1000): SimulationDatase
       dangerCorridorX,
       sourceLabel: `Built-in 1,000-Year Mock World (Seed ${seed})`,
       everBondedHouses: Array.from(everBonded),
+      biomeGrid: buildMockGrid(seed, regions),
     },
     regions,
     snapshots,
     events,
   });
+}
+
+const MOCK_SIZE = 100;
+
+/** A small deterministic continent + islets so the mock world renders like a real export. */
+function buildMockGrid(seed: number, sites: RegionSite[]): BiomeGridData {
+  const W = MOCK_SIZE;
+  const H = MOCK_SIZE;
+  const land = new Uint8Array(W * H);
+  const elev = new Float32Array(W * H);
+  const n = (x: number, y: number, f: number) => valueNoise(x, y, f, seed);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = (x - 50) / 44;
+      const dy = (y - 50) / 43;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const wobble = (n(x, y, 0.08) - 0.5) * 0.45 + (n(x, y, 0.2) - 0.5) * 0.18;
+      const islet = Math.hypot(x - 7, y - 91) < 4.5 + n(x, y, 0.3) * 2 || Math.hypot(x - 94, y - 92) < 3.5 + n(x, y, 0.3) * 2;
+      land[y * W + x] = d + wobble < 0.93 || islet ? 1 : 0;
+    }
+  }
+  for (const s of sites) {
+    for (let y = Math.floor(s.y) - 4; y <= s.y + 4; y++) {
+      for (let x = Math.floor(s.x) - 4; x <= s.x + 4; x++) {
+        if (x >= 0 && y >= 0 && x < W && y < H && Math.hypot(x - s.x, y - s.y) <= 4) land[y * W + x] = 1;
+      }
+    }
+  }
+  const isLand = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && land[y * W + x] === 1;
+
+  const B36 = '0123456789abcdefghijklmnopqrstuvwxyz';
+  const rows: string[] = [];
+  const elevationRows: string[] = [];
+  const landformRows: string[] = [];
+  for (let y = 0; y < H; y++) {
+    let r = '';
+    let er = '';
+    let lr = '';
+    for (let x = 0; x < W; x++) {
+      if (!isLand(x, y)) {
+        r += '~';
+        er += '0';
+        lr += 'O';
+        continue;
+      }
+      const e = Math.max(0.05, Math.min(1, 0.22 + 0.55 * (x / W) ** 1.6 + (n(x, y, 0.12) - 0.5) * 0.45));
+      elev[y * W + x] = e;
+      const coast = !isLand(x + 1, y) || !isLand(x - 1, y) || !isLand(x, y + 1) || !isLand(x, y - 1);
+      // Warp the biome bands so they meander instead of running in straight columns.
+      const wx = x + (n(x, y + 200, 0.06) - 0.5) * 18;
+      let b = '.';
+      if (y < 12 + n(x, 0, 0.1) * 6 || y > 88 - n(x, 9, 0.1) * 6) b = 'T';
+      else if (wx >= 76) b = 'V';
+      else if (wx >= 60) b = 'U';
+      else if (wx >= 22 && wx < 44 && n(x, y, 0.1) > 0.3) b = 'F';
+      if (coast && x < 52 && b !== 'T') b = 'C';
+      if (wx >= 60 && wx < 76 && n(x + 300, y, 0.15) > 0.72) b = 'X';
+      r += b;
+      er += B36[Math.round(e * 35)];
+      lr += e > 0.76 ? 'M' : e > 0.6 ? 'H' : 'P';
+    }
+    rows.push(r);
+    elevationRows.push(er);
+    landformRows.push(lr);
+  }
+
+  // Label connected land masses as continents (4-connected flood fill).
+  const cont = new Int16Array(W * H);
+  const continents: NonNullable<BiomeGridData['continents']> = [];
+  for (let i = 0; i < W * H; i++) {
+    if (!land[i] || cont[i]) continue;
+    const id = continents.length + 1;
+    const stack = [i];
+    cont[i] = id;
+    let count = 0;
+    let cx = 0;
+    let cy = 0;
+    while (stack.length) {
+      const k = stack.pop()!;
+      const x = k % W;
+      const y = (k - x) / W;
+      count++;
+      cx += x;
+      cy += y;
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        const j = ny * W + nx;
+        if (isLand(nx, ny) && !cont[j]) {
+          cont[j] = id;
+          stack.push(j);
+        }
+      }
+    }
+    continents.push({
+      id,
+      name: '',
+      tileCount: count,
+      centroid: [Number((cx / count).toFixed(1)), Number((cy / count).toFixed(1))],
+      isIslet: count < 40,
+    });
+  }
+  const isleNames = ['Gullmere Isle', 'Emberstep Isle', 'Saltmarch Isle', 'Wyrmrest Isle'];
+  [...continents]
+    .sort((a, b) => b.tileCount - a.tileCount)
+    .forEach((c, i) => {
+      c.name = i === 0 ? 'The Dragon Continent' : isleNames[i - 1] ?? `Isle ${c.id}`;
+    });
+  const continentRows = Array.from({ length: H }, (_, y) =>
+    Array.from({ length: W }, (_, x) => B36[Math.min(35, cont[y * W + x])]).join(''),
+  );
+
+  // Rivers run west from the highlands, wiggling, until they reach the sea.
+  const rivers: NonNullable<BiomeGridData['rivers']> = [];
+  const riverSeeds: Array<[string, number, number]> = [
+    ['Silverrun', 47, 44],
+    ['Mossflow', 40, 70],
+    ['Thornwater', 44, 22],
+  ];
+  riverSeeds.forEach(([name, x0, y0], i) => {
+    const pts: Array<[number, number]> = [];
+    let x = x0;
+    let y = y0;
+    while (isLand(x, y) && pts.length < 60) {
+      pts.push([x, y]);
+      x -= 1;
+      y += Math.round((n(x, y + i * 50, 0.25) - 0.5) * 2.4);
+    }
+    pts.push([x, y]);
+    rivers.push({ id: i + 1, name, discharge: 6 + i * 3, hasDelta: false, points: pts });
+  });
+
+  return {
+    width: W,
+    height: H,
+    rows,
+    legend: { '~': 'OCEAN', '.': 'PLAINS', F: 'FOREST', V: 'VOLCANIC', T: 'TUNDRA', C: 'COASTAL', U: 'UNDERGROUND', X: 'CORRUPTED_WASTELAND' },
+    continentRows,
+    continents,
+    seaLanes: [],
+    rivers,
+    lakes: [{ id: 1, name: 'Mirrormere', center: [36, 52], tileCount: 6 }],
+    canonFeatures: [{ id: 'mock:spine', name: 'The Dragonspine', x: 84, y: 45, radius: 6, biome: 'VOLCANIC' }],
+    elevationRows,
+    landformRows,
+  };
 }

@@ -1,0 +1,223 @@
+import { useState, type ReactNode } from 'react';
+import type { ThemeMode } from '../data/types';
+import type { Insets } from '../map/geometry';
+import type { MapLayers, MapMode } from '../map/overlays';
+import { atlasPalette, rgb } from '../map/theme';
+import { CompassIcon } from './Icons';
+
+export interface RealmSwatch {
+  name: string;
+  color: string;
+}
+
+interface MapHudProps {
+  mode: MapMode;
+  layers: MapLayers;
+  theme: ThemeMode;
+  insets: Insets;
+  zoomPct: number;
+  realms: RealmSwatch[];
+  onMode: (mode: MapMode) => void;
+  onLayers: (layers: MapLayers) => void;
+  onZoom: (factor: number) => void;
+  onFit: () => void;
+}
+
+const MODES: Array<[MapMode, string]> = [
+  ['terrain', 'Terrain'],
+  ['political', 'Political'],
+  ['trade', 'Trade & Sea'],
+  ['diplomacy', 'Diplomacy'],
+];
+
+const MODE_LAYERS: Partial<Record<MapMode, Array<[keyof MapLayers, string]>>> = {
+  terrain: [
+    ['arcane', 'Arcane (rifts, ley lines, zones)'],
+    ['dungeons', 'Dungeons & ruins'],
+    ['adventurers', 'Adventurers & quests'],
+  ],
+  trade: [
+    ['lanes', 'Sea lanes'],
+    ['ships', 'Ships & envoys'],
+    ['migrations', 'Migrations'],
+  ],
+};
+
+function Line({ color, dash, width = 2 }: { color: string; dash?: string; width?: number }) {
+  return (
+    <svg width="26" height="10" aria-hidden="true">
+      <line x1="2" y1="5" x2="24" y2="5" stroke={color} strokeWidth={width} strokeDasharray={dash} strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Row({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex items-center gap-2">
+      <span className="flex w-[26px] justify-center">{icon}</span>
+      <span>{children}</span>
+    </li>
+  );
+}
+
+function Legend({ mode, theme, realms }: { mode: MapMode; theme: ThemeMode; realms: RealmSwatch[] }) {
+  const pal = atlasPalette(theme);
+  if (mode === 'political') {
+    return (
+      <ul className="space-y-1">
+        {realms.slice(0, 8).map((r) => (
+          <Row key={r.name} icon={<span className="block h-3 w-5 rounded-sm" style={{ background: r.color, opacity: 0.75 }} />}>
+            {r.name}
+          </Row>
+        ))}
+        {realms.length === 0 && <li style={{ color: 'var(--text-muted)' }}>No realms hold land yet</li>}
+        <Row icon={<span style={{ color: pal.select }}>★</span>}>Capital</Row>
+      </ul>
+    );
+  }
+  if (mode === 'trade') {
+    return (
+      <ul className="space-y-1">
+        <Row icon={<Line color={pal.trade} />}>Land trade route</Row>
+        <Row icon={<Line color={pal.sea} dash="7 4" />}>Sea trade route</Row>
+        <Row icon={<Line color={pal.danger} dash="4 4" />}>Disrupted route</Row>
+        <Row icon={<Line color={pal.smuggled} dash="4 4" />}>Smuggling</Row>
+        <Row icon={<Line color={pal.sea} dash="1 5" width={1.5} />}>Sea lane</Row>
+        <Row icon={<Line color={pal.migration} />}>Migration (arrow = destination)</Row>
+      </ul>
+    );
+  }
+  if (mode === 'diplomacy') {
+    return (
+      <ul className="space-y-1">
+        <Row icon={<Line color={pal.ally} />}>Alliance</Row>
+        <Row icon={<Line color={pal.war} width={2.5} />}>War</Row>
+        <Row icon={<Line color={pal.pact} dash="6 3" />}>Trade pact</Row>
+        <Row icon={<Line color={pal.embassy} dash="1 3" />}>Embassy</Row>
+        <Row icon={<span style={{ color: pal.war }}>✕</span>}>Embargo</Row>
+        <Row icon={<span style={{ color: '#e6b832' }}>◆</span>}>Envoy en route</Row>
+      </ul>
+    );
+  }
+  return (
+    <ul className="space-y-1">
+      <Row icon={<span style={{ color: pal.select }}>★</span>}>Capital</Row>
+      <Row icon={<span style={{ color: pal.ink }}>♜</span>}>City</Row>
+      <Row icon={<span className="block h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: pal.ink }} />}>Town</Row>
+      <Row icon={<span className="block h-1.5 w-1.5 rounded-full" style={{ background: pal.ink }} />}>Village</Row>
+      <Row icon={<span style={{ color: pal.danger }}>✕</span>}>Ruins</Row>
+      <Row icon={<Line color={pal.river} width={2.5} />}>River</Row>
+      <Row
+        icon={
+          <span
+            className="block h-3 w-5 rounded-sm"
+            style={{ background: `repeating-linear-gradient(45deg, ${rgb(pal.corridor, 0.55)} 0 1.5px, transparent 1.5px 5px)` }}
+          />
+        }
+      >
+        Ash Corridor (danger)
+      </Row>
+    </ul>
+  );
+}
+
+export function MapHud({ mode, layers, theme, insets, zoomPct, realms, onMode, onLayers, onZoom, onFit }: MapHudProps) {
+  const [layersOpen, setLayersOpen] = useState(false);
+  // Short screens start with the legend folded so it does not cover the map.
+  const [legendOpen, setLegendOpen] = useState(() => window.innerHeight >= 900);
+  const toggles = MODE_LAYERS[mode];
+
+  return (
+    <>
+      <div className="absolute z-10 flex flex-col items-start gap-2" style={{ top: insets.top + 12, left: insets.left + 12 }}>
+        <div role="radiogroup" aria-label="Map mode" className="hud-glass flex rounded-lg p-0.5 text-xs font-semibold">
+          {MODES.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={mode === key}
+              onClick={() => onMode(key)}
+              className="rounded-md px-3 py-1.5 transition-colors"
+              style={
+                mode === key
+                  ? { background: 'var(--accent-gold-bg)', color: 'var(--accent-gold)', boxShadow: 'inset 0 0 0 1px var(--accent-gold)' }
+                  : { color: 'var(--text-secondary)' }
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {toggles && (
+          <div className="relative">
+            <button
+              type="button"
+              aria-expanded={layersOpen}
+              onClick={() => setLayersOpen((v) => !v)}
+              className="hud-glass rounded-md px-3 py-1.5 text-xs font-medium"
+            >
+              Layers {layersOpen ? '▴' : '▾'}
+            </button>
+            {layersOpen && (
+              <div className="hud-glass absolute left-0 top-full mt-1 w-64 space-y-1.5 rounded-lg p-3 text-xs">
+                {toggles.map(([key, label]) => (
+                  <label key={key} className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={layers[key]}
+                      onChange={() => onLayers({ ...layers, [key]: !layers[key] })}
+                      className="accent-[var(--accent-gold)]"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="absolute z-10 flex flex-col items-end gap-2" style={{ right: insets.right + 12, bottom: insets.bottom + 12 }}>
+        <div className="flex items-center gap-2">
+          <div className="hud-glass flex h-10 w-10 flex-col items-center justify-center rounded-full" title="North">
+            <span className="font-atlas text-[8px] font-bold leading-none" style={{ color: 'var(--accent-gold)' }}>
+              N
+            </span>
+            <CompassIcon className="h-5 w-5" style={{ color: 'var(--accent-gold)' }} />
+          </div>
+          <div className="hud-glass flex items-center rounded-lg text-xs">
+            <button type="button" onClick={() => onZoom(1 / 1.25)} aria-label="Zoom out" className="h-8 w-8 font-semibold">
+              −
+            </button>
+            <span className="w-11 text-center tabular-nums text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              {zoomPct}%
+            </span>
+            <button type="button" onClick={() => onZoom(1.25)} aria-label="Zoom in" className="h-8 w-8 font-semibold">
+              +
+            </button>
+            <button type="button" onClick={onFit} className="h-8 border-l px-2.5 text-[11px] font-medium" style={{ borderColor: 'var(--border-subtle)' }}>
+              Fit
+            </button>
+          </div>
+        </div>
+        <section className="hud-glass w-60 rounded-lg text-[11px]" aria-label="Map legend">
+          <button
+            type="button"
+            onClick={() => setLegendOpen((v) => !v)}
+            aria-expanded={legendOpen}
+            className="font-atlas flex w-full items-center justify-between px-3 py-2 text-[11px] font-bold tracking-wider"
+            style={{ color: 'var(--accent-gold)' }}
+          >
+            LEGEND <span aria-hidden="true">{legendOpen ? '▾' : '▴'}</span>
+          </button>
+          {legendOpen && (
+            <div className="px-3 pb-3" style={{ color: 'var(--text-secondary)' }}>
+              <Legend mode={mode} theme={theme} realms={realms} />
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}

@@ -63,6 +63,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Translucent HUD surfaces floating over the full-screen map */
+.hud-glass {
+  background-color: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
+}
+
 /* Base interactive affordance & visible keyboard focus (WCAG AA) */
 button:not(:disabled),
 a[href],

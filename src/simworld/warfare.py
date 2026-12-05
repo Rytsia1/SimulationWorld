@@ -26,6 +26,7 @@ from simworld.lichdom import (
     is_faction_lich_ruled,
 )
 from simworld.magic import get_faction_arcane_military_bonus
+from simworld.maritime import can_reach
 from simworld.models import (
     Character,
     DiplomacyStatus,
@@ -288,6 +289,8 @@ def step_war_declarations(world: World, rng: random.Random, emit: EmitFn) -> Non
 
         for dfn in factions:
             if dfn.id == atk.id or dfn.id in busy_factions:
+                continue
+            if atk.race != "Demon" and dfn.race != "Demon" and not can_reach(world, atk.id, dfn.id):
                 continue
             rel = get_or_create_relation(world, atk.id, dfn.id)
             if rel.status != DiplomacyStatus.NEUTRAL or rel.score > -40.0:

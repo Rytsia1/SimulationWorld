@@ -29,11 +29,11 @@ class GeographyMapGenerator(BaseGenerator):
 
     name = "geography"
     domain = "geography"
-    version = "2.0.0"
+    version = "3.0.0"
     dependencies = ()
     description = (
-        "Generates 60x60 elevation/landforms, D8 hydrology, orographic climate, ecological biomes, "
-        "9 natural resources, and locked canon geography pins."
+        "Generates multi-continent elevation/landforms, sea lanes, D8 hydrology, orographic climate, "
+        "ecological biomes, 9 natural resources, and locked canon geography pins."
     )
 
     def generate(
@@ -50,7 +50,10 @@ class GeographyMapGenerator(BaseGenerator):
         height = int(params.get("height", context.parameters.get("map_height", 60)))
         map_seed = derived_seed & 0xFFFFFFFF
         canon_pins = extract_geography_pins(context.canon_registry)
-        world_map = generate_world_map(seed=map_seed, width=width, height=height, canon_pins=canon_pins)
+        profile = str(params.get("geography_profile", context.parameters.get("geography_profile", "BALANCED")))
+        world_map = generate_world_map(
+            seed=map_seed, width=width, height=height, canon_pins=canon_pins, profile=profile
+        )
 
         world = context.world
         world.world_map = world_map
@@ -78,6 +81,8 @@ class GeographyMapGenerator(BaseGenerator):
                     "watersheds": len(world_map.watersheds),
                     "deltas": len(world_map.deltas),
                     "underground_waters": len(world_map.underground_waters),
+                    "continents": len(world_map.continents),
+                    "sea_lanes": len(world_map.sea_lanes),
                 },
             )
         ]

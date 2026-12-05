@@ -1,12 +1,15 @@
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import { finalizeDataset } from './timelineIndex';
+import { CORRIDOR_FRACTION, DEFAULT_MAP_SIZE } from '../map/geometry';
 import {
   extractHouseHint,
   mapRawEventTypeToCategory,
   type ActiveMigrationFrame,
   type ActivePartyFrame,
   type ActiveQuestFrame,
+  type ActiveJourneyFrame,
   type ActiveTradeRouteFrame,
+  type FactionRelationFrame,
   type AncientCivilizationSummary,
   type ArcaneOrderSummary,
   type ArtifactBadge,
@@ -309,6 +312,8 @@ export async function loadSqliteDatabase(
         activeTradeRoutes: hasOverlayCols
           ? parseJsonSafe<ActiveTradeRouteFrame[]>(r.active_trade_routes_json, [])
           : [],
+        activeJourneys: parseJsonSafe<ActiveJourneyFrame[]>(r.active_journeys_json, []),
+        factionRelations: parseJsonSafe<FactionRelationFrame[]>(r.faction_relations_json, []),
         livingDungeons: hasOverlayCols
           ? parseJsonSafe<LivingDungeonFrame[]>(r.living_dungeons_json, [])
           : [],
@@ -616,8 +621,8 @@ export async function loadSqliteDatabase(
       : [];
 
     const biomeGrid = (metaMap.get('biome_grid') as BiomeGridData | null | undefined) ?? null;
-    const mapWidth = Number(metaMap.get('map_width') ?? biomeGrid?.width ?? 100);
-    const mapHeight = Number(metaMap.get('map_height') ?? biomeGrid?.height ?? 100);
+    const mapWidth = Number(metaMap.get('map_width') ?? biomeGrid?.width ?? DEFAULT_MAP_SIZE);
+    const mapHeight = Number(metaMap.get('map_height') ?? biomeGrid?.height ?? DEFAULT_MAP_SIZE);
 
     return finalizeDataset({
       metadata: {
@@ -626,7 +631,7 @@ export async function loadSqliteDatabase(
         seed: Number(metaMap.get('seed') ?? 0),
         years: maxYear,
         outcome: String(metaMap.get('outcome') ?? 'SURVIVED'),
-        dangerCorridorX: Number(metaMap.get('danger_corridor_x') ?? mapWidth * 0.56),
+        dangerCorridorX: Number(metaMap.get('danger_corridor_x') ?? mapWidth * CORRIDOR_FRACTION),
         sourceLabel: `${filename} (SQLite)`,
         everBondedHouses: Array.isArray(metaMap.get('ever_bonded_houses'))
           ? (metaMap.get('ever_bonded_houses') as string[])

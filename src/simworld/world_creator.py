@@ -117,16 +117,22 @@ def _apply_geography_profile_to_map(world: Any, profile: GeographyProfile, rng: 
             tile.rainfall = round(max(0.05, tile.rainfall - 0.16), 3)
             if tile.x >= int(wm.width * 0.55) and rng.random() < 0.25:
                 tile.biome = Biome.VOLCANIC
-        elif profile == GeographyProfile.ARCHIPELAGO and tile.biome == Biome.PLAINS:
-            edge_dist = min(tile.x, tile.y, wm.width - 1 - tile.x, wm.height - 1 - tile.y)
-            if edge_dist <= max(6, wm.width // 6) and rng.random() < 0.35:
-                tile.biome = Biome.COASTAL
+        # ARCHIPELAGO is handled at map generation time (many small landmasses), not by relabelling tiles.
+
+    # Biome edits above invalidate the habitable-by-biome index used by expansion placement
+    wm._habitable_by_biome = {b: [] for b in Biome if b != Biome.OCEAN}
+    for t in wm.tiles:
+        if t.habitable:
+            wm._habitable_by_biome[t.biome].append(t)
 
 
 def _rescale_world_for_size_preset(engine: SimulationEngine, gen_config: WorldGenerationConfig) -> None:
     """If world_size != STANDARD (60x60), regenerate map at target size and rescale coordinates cleanly."""
     if gen_config.world_size == WorldSizePreset.STANDARD:
         return
+    wm0 = engine.world.world_map
+    if wm0 is not None and (wm0.width, wm0.height) == (gen_config.map_width, gen_config.map_height):
+        return  # engine already generated the world at the requested size (multi-continent worldgen)
 
     w = engine.world
     new_w, new_h = gen_config.map_width, gen_config.map_height
@@ -136,30 +142,13 @@ def _rescale_world_for_size_preset(engine: SimulationEngine, gen_config: WorldGe
     w.map_height = new_h
     w.danger_corridor_x = round(w.danger_corridor_x * scale_x, 1)
 
-    # Rescale canon pins proportionally so geography checks stay valid on COMPACT/LARGE maps
-    scaled_pins: list[CanonGeographyPin] = []
-    if w.world_map is not None:
-        for pin in getattr(w.world_map, "canon_pins", ()):
-            scaled_pins.append(
-                CanonGeographyPin(
-                    id=pin.id,
-                    name=pin.name,
-                    x=max(2, min(new_w - 3, int(round(pin.x * scale_x)))),
-                    y=max(2, min(new_h - 3, int(round(pin.y * scale_y)))),
-                    radius=max(1, int(round(pin.radius * min(scale_x, scale_y)))),
-                    biome=pin.biome,
-                    landform=pin.landform,
-                    min_elevation=pin.min_elevation,
-                    max_elevation=pin.max_elevation,
-                    lock_biome=pin.lock_biome,
-                    ensure_resources=dict(pin.ensure_resources),
-                )
-            )
+    # generate_world_map rescales the canonical 60x60 canon pins to the target size itself
     w.world_map = generate_world_map(
         seed=gen_config.world_seed,
         width=new_w,
         height=new_h,
-        canon_pins=scaled_pins,
+        canon_pins=list(getattr(w.world_map, "canon_pins", ())),
+        profile=gen_config.geography_profile.value,
     )
     w.danger_corridor_x = w.world_map.danger_corridor_x
 

@@ -96,6 +96,8 @@ def serialize_yearly_snapshot(
         "activeTradeRoutes": list(sn.active_trade_routes),
         "livingDungeons": list(sn.living_dungeons),
         "activeMigrations": list(sn.active_migrations),
+        "activeJourneys": list(sn.active_journeys),
+        "factionRelations": list(sn.faction_relations),
         "settlements": [serialize_settlement_snapshot(ss) for ss in settlement_snapshots],
     }
 

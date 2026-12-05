@@ -199,10 +199,36 @@ class MapTile:
     # Phase 3: Natural Resources & Canon Geography (Steps 3.5 & 3.6)
     resources: dict[str, float] = field(default_factory=dict)
     canon_feature_id: str | None = None
+    # Advanced World Simulation: landmass label (0 = ocean)
+    continent_id: int = 0
 
     @property
     def habitable(self) -> bool:
         return self.biome != Biome.OCEAN
+
+
+@dataclass(slots=True)
+class Continent:
+    """A 4-connected landmass labelled after biome classification."""
+
+    id: int
+    name: str
+    tile_count: int
+    centroid_x: float
+    centroid_y: float
+    is_islet: bool = False
+
+
+@dataclass(slots=True)
+class SeaLane:
+    """Shortest open-ocean passage between two continents' coasts (a < b)."""
+
+    a: int
+    b: int
+    distance: float
+    port_a: tuple[int, int]
+    port_b: tuple[int, int]
+    waypoints: list[tuple[int, int]] = field(default_factory=list)
 
 
 _RIVER_PREFIXES: tuple[str, ...] = (
@@ -217,6 +243,10 @@ _LAKE_NAMES: tuple[str, ...] = (
 _AQUIFER_NAMES: tuple[str, ...] = (
     "The Deepwell Karst", "Underdark Sunless River", "The Mithril Spring-Vein", "Abyssal Aquifer",
 )
+
+
+_CONT_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
+_LANDFORM_CHARS = {"OCEAN": "O", "MOUNTAIN": "M", "HILL": "H", "PLAIN": "P", "VALLEY": "V", "PLATEAU": "T", "BASIN": "B"}
 
 
 def _clamp(val: float, lo: float = 0.0, hi: float = 1.0) -> float:
@@ -295,12 +325,16 @@ class WorldMap:
         deltas: list[RiverDelta] | None = None,
         underground_waters: list[UndergroundWaterSystem] | None = None,
         canon_pins: list[CanonGeographyPin] | None = None,
+        continents: list[Continent] | None = None,
+        sea_lanes: list[SeaLane] | None = None,
     ) -> None:
         self.width = width
         self.height = height
         self.seed = seed
         self.tiles = tiles
         self.danger_corridor_x = danger_corridor_x
+        self.continents: list[Continent] = list(continents or [])
+        self.sea_lanes: list[SeaLane] = list(sea_lanes or [])
         self.rivers: list[River] = list(rivers or [])
         self.lakes: list[Lake] = list(lakes or [])
         self.watersheds: list[Watershed] = list(watersheds or [])
@@ -316,6 +350,17 @@ class WorldMap:
         ix = max(0, min(self.width - 1, int(round(x))))
         iy = max(0, min(self.height - 1, int(round(y))))
         return self.tiles[iy * self.width + ix]
+
+    def continent_of(self, x: float, y: float) -> int:
+        """Continent id at a coordinate (0 = open ocean)."""
+        return self.tile_at(x, y).continent_id
+
+    def continent_by_id(self, cid: int) -> Continent | None:
+        return next((c for c in self.continents if c.id == cid), None)
+
+    def lane_between(self, a: int, b: int) -> SeaLane | None:
+        lo, hi = (a, b) if a < b else (b, a)
+        return next((ln for ln in self.sea_lanes if ln.a == lo and ln.b == hi), None)
 
     def biome_distribution(self) -> dict[str, int]:
         counts: dict[str, int] = {b.value: 0 for b in Biome}
@@ -434,6 +479,8 @@ class WorldMap:
         prefer_safe: bool = False,
         maritime_range: bool = False,
         prefer_ruins: bool = False,
+        allowed_continents: set[int] | None = None,
+        require_coastal: bool = False,
     ) -> MapTile | None:
         """
         Smart race-aware tile selector on the 60x60 grid:
@@ -443,14 +490,19 @@ class WorldMap:
         spec = get_race_spec(subrace_id)
         candidates: list[MapTile] = []
 
+        def _ok(t: MapTile) -> bool:
+            return allowed_continents is None or t.continent_id in allowed_continents
+
         preferred_enums = [Biome(b) for b in spec.preferred_biomes if b in Biome._value2member_map_]
         for b in preferred_enums:
-            blst = self._habitable_by_biome.get(b, ())
+            blst = [t for t in self._habitable_by_biome.get(b, ()) if _ok(t)]
             if blst:
                 step = max(1, len(blst) // 110)
                 candidates.extend(blst[::step])
 
-        all_hab = [t for b, lst in self._habitable_by_biome.items() if b not in preferred_enums for t in lst]
+        all_hab = [
+            t for b, lst in self._habitable_by_biome.items() if b not in preferred_enums for t in lst if _ok(t)
+        ]
         if all_hab:
             step = max(1, len(all_hab) // 100)
             candidates.extend(all_hab[::step])
@@ -469,6 +521,10 @@ class WorldMap:
         scored: list[tuple[float, MapTile]] = []
         for t in candidates:
             if t.biome == Biome.OCEAN or t.carrying_capacity <= 0:
+                continue
+            if allowed_continents is not None and t.continent_id not in allowed_continents:
+                continue
+            if require_coastal and t.biome != Biome.COASTAL:
                 continue
             if prefer_safe and (t.is_danger_zone or t.biome == Biome.VOLCANIC):
                 continue
@@ -553,6 +609,43 @@ class WorldMap:
             "dangerCorridorX": self.danger_corridor_x,
             "legend": BIOME_LEGEND,
             "rows": rows,
+            "continentRows": [
+                "".join(_CONT_CHARS[min(35, self.tiles[y * self.width + x].continent_id)] for x in range(self.width))
+                for y in range(self.height)
+            ],
+            "continents": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "tileCount": c.tile_count,
+                    "centroid": [round(c.centroid_x, 1), round(c.centroid_y, 1)],
+                    "isIslet": c.is_islet,
+                }
+                for c in self.continents
+            ],
+            # Relief for the web atlas: elevation 0..1 quantized to one base-36 char, landform as one letter.
+            "elevationRows": [
+                "".join(
+                    _CONT_CHARS[max(0, min(35, int(round(self.tiles[y * self.width + x].elevation * 35))))]
+                    for x in range(self.width)
+                )
+                for y in range(self.height)
+            ],
+            "landformRows": [
+                "".join(_LANDFORM_CHARS.get(getattr(self.tiles[y * self.width + x].landform, "value", ""), "P") for x in range(self.width))
+                for y in range(self.height)
+            ],
+            "seaLanes": [
+                {
+                    "a": ln.a,
+                    "b": ln.b,
+                    "distance": round(ln.distance, 1),
+                    "portA": list(ln.port_a),
+                    "portB": list(ln.port_b),
+                    "waypoints": [list(p) for p in ln.waypoints],
+                }
+                for ln in self.sea_lanes
+            ],
             "rivers": [
                 {
                     "id": r.id,
@@ -656,14 +749,115 @@ def _build_canon_mask(
     return locked
 
 
+# A landmass is an ellipse (cx, cy, rx, ry) in normalized [-1, 1] map space.
+# Its coastline sits near radial distance ~0.78 from the centre. plan[0] is always the canon
+# "Shattered Continent" so its pins (west landing shore, eastern dragon spine) stay on it.
+_Ellipse = tuple[float, float, float, float]
+
+# (cx, cy, rx, ry) for secondary continents, filled in this order as the map grows.
+_SECONDARY_SLOTS: tuple[_Ellipse, ...] = (
+    (0.62, -0.68, 0.44, 0.28),   # north-east
+    (0.60, 0.70, 0.42, 0.28),    # south-east
+    (-0.50, 0.80, 0.46, 0.24),   # south-west
+    (-0.52, -0.80, 0.44, 0.22),  # north-west
+)
+_MAIN_ELLIPSE: _Ellipse = (-0.16, 0.02, 0.86, 0.64)
+
+_CONTINENT_NAMES: tuple[str, ...] = (
+    "Veyra", "Thalassar", "Korran", "Ashmere", "Sunward Reach", "Dunmoor",
+    "Ostrava", "Isenhal", "Calderon", "Mirefall", "Zephyria", "Harrowgate",
+)
+
+
+def _ellipse_radial(e: _Ellipse, nx: float, ny: float) -> float:
+    return math.hypot((nx - e[0]) / e[2], (ny - e[1]) / e[3])
+
+
+def _ellipses_clear(a: _Ellipse, b: _Ellipse, k: float) -> bool:
+    """True if the k-scaled contours of both ellipses do not intersect (sampled)."""
+    for src, dst in ((a, b), (b, a)):
+        for i in range(24):
+            t = i * math.pi / 12.0
+            px = src[0] + src[2] * k * math.cos(t)
+            py = src[1] + src[3] * k * math.sin(t)
+            if _ellipse_radial(dst, px, py) < k:
+                return False
+    return True
+
+
+def _landmass_plan(seed: int, width: int, profile: str = "BALANCED") -> list[_Ellipse]:
+    """Deterministic multi-continent layout: main canon continent first, then secondary landmasses."""
+    rng = random.Random((seed * 2654435761 + 0x6C0A7) & 0xFFFFFFFF)
+    if profile == "ARCHIPELAGO":
+        main: _Ellipse = (-0.15, 0.02, 0.58, 0.48)
+        plan: list[_Ellipse] = [main]
+        target = 6 if width <= 48 else (8 if width <= 64 else 10)
+        for _ in range(500):
+            if len(plan) > target:
+                break
+            cand: _Ellipse = (
+                rng.uniform(-0.80, 0.80),
+                rng.uniform(-0.78, 0.78),
+                rng.uniform(0.17, 0.30),
+                rng.uniform(0.14, 0.24),
+            )
+            if all(_ellipses_clear(cand, e, 1.18) for e in plan):
+                plan.append(cand)
+        return plan
+
+    count = 2 if width <= 48 else (3 if width <= 64 else 4)  # secondary continents
+    plan = [_MAIN_ELLIPSE]
+    for cx, cy, rx, ry in _SECONDARY_SLOTS[:count]:
+        j = 1.0 + rng.uniform(-0.08, 0.10)
+        plan.append((
+            max(-0.85, min(0.85, cx + rng.uniform(-0.05, 0.05))),
+            max(-0.85, min(0.85, cy + rng.uniform(-0.04, 0.04))),
+            rx * j,
+            ry * j,
+        ))
+    return plan
+
+
+def _sink_tiny_landmasses(
+    elev: list[list[float]],
+    width: int,
+    height: int,
+    sea_level: float,
+    min_size: int = 4,
+) -> None:
+    """Flood-fill land and drown 4-connected specks smaller than min_size (noise islets)."""
+    seen = [[False] * width for _ in range(height)]
+    for sy in range(height):
+        for sx in range(width):
+            if seen[sy][sx] or elev[sy][sx] < sea_level:
+                continue
+            comp = [(sx, sy)]
+            seen[sy][sx] = True
+            i = 0
+            while i < len(comp):
+                cx, cy = comp[i]
+                i += 1
+                for dx, dy in _NEIGHBORS_4:
+                    nx2, ny2 = cx + dx, cy + dy
+                    if 0 <= nx2 < width and 0 <= ny2 < height and not seen[ny2][nx2] and elev[ny2][nx2] >= sea_level:
+                        seen[ny2][nx2] = True
+                        comp.append((nx2, ny2))
+            if len(comp) < min_size:
+                for cx, cy in comp:
+                    elev[cy][cx] = round(sea_level - 0.06, 4)
+
+
 def _generate_elevation_and_landforms(
     seed: int,
     width: int,
     height: int,
     locked: dict[tuple[int, int], CanonGeographyPin],
+    plan: list[_Ellipse] | None = None,
 ) -> tuple[list[list[float]], list[list[float]], list[list[Landform]], list[list[float]], list[list[float]]]:
     """Step 3.1: Generate continuous elevation [0..1], local slope, 7 landforms, volcanic & cavern fields."""
     sea_level = 0.26
+    if plan is None:
+        plan = _landmass_plan(seed, width)
     elev: list[list[float]] = [[0.0] * width for _ in range(height)]
     volc: list[list[float]] = [[0.0] * width for _ in range(height)]
     cav: list[list[float]] = [[0.0] * width for _ in range(height)]
@@ -677,7 +871,10 @@ def _generate_elevation_and_landforms(
                 elev[y][x] = 0.05
                 continue
             nx = (x / max(1, width - 1)) * 2.0 - 1.0
-            radial = math.hypot(nx * 0.95, ny * 0.97)
+            # Nearest / second-nearest landmass (union of ellipses, with an ocean trench between them)
+            radials = sorted(_ellipse_radial(e, nx, ny) for e in plan)
+            radial = radials[0]
+            r_main = _ellipse_radial(plan[0], nx, ny)
             base_fbm = _fbm(x * 0.082, y * 0.082, seed + 11, octaves=4)
             ridge = _ridged_fbm(x * 0.095 + 17.0, y * 0.095 + 9.0, seed + 53, octaves=3)
             plateau_noise = _fbm(x * 0.075 + 41.0, y * 0.075 + 23.0, seed + 109, octaves=2)
@@ -686,12 +883,20 @@ def _generate_elevation_and_landforms(
 
             # Continental base height
             land_h = base_fbm * 0.62 - (radial ** 2.05) * 0.56 + 0.24
+            if len(radials) > 1 and radial > 0.55:
+                gap = radials[1] - radials[0]
+                if gap < 0.6:
+                    land_h -= (0.6 - gap) * 0.75 * min(1.0, (radial - 0.5) / 0.25)
 
-            # Eastern tectonic volcanic spine (around x ~ 0.72 * width)
-            east_spine = math.exp(-(((x - width * 0.72) / (width * 0.15)) ** 2.0))
+            # Eastern tectonic volcanic spine (around x ~ 0.72 * width), kept on the main continent
+            main_affinity = _clamp((1.05 - r_main) / 0.3, 0.0, 1.0)
+            east_spine = math.exp(-(((x - width * 0.72) / (width * 0.15)) ** 2.0)) * main_affinity
             # Secondary interior mountain arc (north-central to west-central)
             interior_arc = math.exp(-(((y - height * 0.30 - math.sin(x * 0.12) * 5.0) / (height * 0.14)) ** 2.0))
-            mountain_lift = (east_spine * 0.36 + interior_arc * 0.22) * ridge
+            coast_fade = _clamp((0.98 - radial) / 0.35, 0.0, 1.0)
+            mountain_lift = (east_spine * 0.36 + interior_arc * 0.22 * coast_fade) * ridge
+            if r_main > 1.05:  # secondary continents get their own central ranges
+                mountain_lift += ridge * 0.20 * _clamp(1.0 - radial / 0.8, 0.0, 1.0)
 
             h = land_h + mountain_lift
 
@@ -706,6 +911,8 @@ def _generate_elevation_and_landforms(
 
             elev[y][x] = round(_clamp(h, 0.02, 0.99), 4)
             volc[y][x] = round(east_spine * 0.65 + ridge * 0.42, 4) if lat < 0.82 else 0.0
+
+    _sink_tiny_landmasses(elev, width, height, sea_level)
 
     # Apply Canon Geography elevation floors/ceilings before slope & hydrology!
     for (cx, cy), pin in locked.items():
@@ -1368,6 +1575,7 @@ def _classify_biomes(
     cav: list[list[float]],
     hydro: dict[str, list[list[Any]]],
     locked: dict[tuple[int, int], CanonGeographyPin],
+    anchor: _Ellipse | None = None,
 ) -> tuple[list[list[Biome]], list[list[str]]]:
     """Step 3.4: Biome = Elevation + Temperature + Rainfall + Humidity + Latitude (respecting canon pins)."""
     raw_biomes: list[list[Biome]] = [[Biome.OCEAN] * width for _ in range(height)]
@@ -1443,7 +1651,7 @@ def _classify_biomes(
                 raw_biomes[y][x] = Biome.COASTAL
 
     # Ensure every habitable canonical biome has a viable cluster (never touching locked canon tiles)
-    _ensure_minimum_biome_clusters(raw_biomes, width, height, locked=locked)
+    _ensure_minimum_biome_clusters(raw_biomes, width, height, locked=locked, anchor=anchor)
 
     # Enforce locked canon biomes last so procedural passes only fill unspecified regions!
     for (cx, cy), pin in locked.items():
@@ -1643,12 +1851,169 @@ def _compute_tile_resources(
     return out
 
 
+def scale_canon_pins(pins: list[CanonGeographyPin], width: int, height: int) -> list[CanonGeographyPin]:
+    """Rescale canon pins authored on the canonical 60x60 grid to a width x height map."""
+    if width == 60 and height == 60:
+        return list(pins)
+    sx, sy = width / 60.0, height / 60.0
+    return [
+        CanonGeographyPin(
+            id=p.id,
+            name=p.name,
+            x=max(2, min(width - 3, int(round(p.x * sx)))),
+            y=max(2, min(height - 3, int(round(p.y * sy)))),
+            radius=max(1, int(round(p.radius * min(sx, sy)))),
+            biome=p.biome,
+            landform=p.landform,
+            min_elevation=p.min_elevation,
+            max_elevation=p.max_elevation,
+            lock_biome=p.lock_biome,
+            ensure_resources=dict(p.ensure_resources),
+        )
+        for p in pins
+    ]
+
+
+def _label_continents(
+    biomes: list[list[Biome]],
+    width: int,
+    height: int,
+    main_xy: tuple[int, int],
+    seed: int,
+) -> tuple[list[list[int]], list[Continent]]:
+    """4-connected land flood fill. Continent 1 is the one holding main_xy (else the largest)."""
+    grid = [[0] * width for _ in range(height)]
+    comps: list[list[tuple[int, int]]] = []
+    for sy in range(height):
+        for sx in range(width):
+            if grid[sy][sx] or biomes[sy][sx] == Biome.OCEAN:
+                continue
+            comp = [(sx, sy)]
+            grid[sy][sx] = -1
+            i = 0
+            while i < len(comp):
+                cx, cy = comp[i]
+                i += 1
+                for dx, dy in _NEIGHBORS_4:
+                    nx2, ny2 = cx + dx, cy + dy
+                    if 0 <= nx2 < width and 0 <= ny2 < height and grid[ny2][nx2] == 0 and biomes[ny2][nx2] != Biome.OCEAN:
+                        grid[ny2][nx2] = -1
+                        comp.append((nx2, ny2))
+            comps.append(comp)
+
+    main_idx = next((i for i, c in enumerate(comps) if main_xy in set(c)), None)
+    order = sorted(range(len(comps)), key=lambda i: (-len(comps[i]), comps[i][0]))
+    if main_idx is None and order:
+        main_idx = order[0]
+    ranked = ([main_idx] if main_idx is not None else []) + [i for i in order if i != main_idx]
+    ranked = ranked[: len(_CONT_CHARS) - 1]  # ids must fit one base-36 character
+
+    name_off = seed % len(_CONTINENT_NAMES)
+    continents: list[Continent] = []
+    for rank, ci in enumerate(ranked, start=1):
+        comp = comps[ci]
+        for cx, cy in comp:
+            grid[cy][cx] = rank
+        islet = len(comp) < 6
+        if rank == 1:
+            name = "The Shattered Continent"
+        else:
+            base = _CONTINENT_NAMES[(name_off + rank) % len(_CONTINENT_NAMES)]
+            name = f"{base} Isle" if islet else base
+        continents.append(
+            Continent(
+                id=rank,
+                name=name,
+                tile_count=len(comp),
+                centroid_x=sum(p[0] for p in comp) / len(comp),
+                centroid_y=sum(p[1] for p in comp) / len(comp),
+                is_islet=islet,
+            )
+        )
+    # Any component beyond the id budget is drowned back to ocean-labelled 0 (never happens on 48..80 maps)
+    for y in range(height):
+        for x in range(width):
+            if grid[y][x] == -1:
+                grid[y][x] = 0
+    return grid, continents
+
+
+def _compute_sea_lanes(
+    biomes: list[list[Biome]],
+    cont_grid: list[list[int]],
+    continents: list[Continent],
+    width: int,
+    height: int,
+) -> list[SeaLane]:
+    """Dijkstra over open ocean from each continent's coast; one lane per continent pair (a < b)."""
+    import heapq
+
+    def is_ocean(x: int, y: int) -> bool:
+        return biomes[y][x] == Biome.OCEAN
+
+    lanes: list[SeaLane] = []
+    ids = [c.id for c in continents if c.tile_count >= 4]
+    for a in ids:
+        # Sources: land tiles of a touching ocean
+        dist: dict[tuple[int, int], float] = {}
+        parent: dict[tuple[int, int], tuple[int, int]] = {}
+        heap: list[tuple[float, int, int]] = []
+        for y in range(height):
+            for x in range(width):
+                if cont_grid[y][x] != a:
+                    continue
+                if any(
+                    0 <= x + dx < width and 0 <= y + dy < height and is_ocean(x + dx, y + dy)
+                    for dx, dy in _NEIGHBORS_8
+                ):
+                    dist[(x, y)] = 0.0
+                    heapq.heappush(heap, (0.0, x, y))
+        best: dict[int, tuple[float, tuple[int, int], tuple[int, int]]] = {}
+        while heap:
+            d, x, y = heapq.heappop(heap)
+            if d > dist.get((x, y), 1e18):
+                continue
+            land_here = cont_grid[y][x] != 0
+            for dx, dy in _NEIGHBORS_8:
+                nx2, ny2 = x + dx, y + dy
+                if not (0 <= nx2 < width and 0 <= ny2 < height):
+                    continue
+                step = 1.4142 if dx and dy else 1.0
+                tgt = cont_grid[ny2][nx2]
+                if is_ocean(nx2, ny2):
+                    nd = d + step
+                    if nd < dist.get((nx2, ny2), 1e18):
+                        dist[(nx2, ny2)] = nd
+                        parent[(nx2, ny2)] = (x, y)
+                        heapq.heappush(heap, (nd, nx2, ny2))
+                elif tgt not in (0, a) and not land_here:
+                    # Reached another continent's coast from an ocean tile
+                    nd = d + step
+                    cur = best.get(tgt)
+                    if cur is None or nd < cur[0]:
+                        best[tgt] = (nd, (x, y), (nx2, ny2))
+        for b, (total, last_ocean, port_b) in best.items():
+            if b <= a:
+                continue
+            path: list[tuple[int, int]] = [last_ocean]
+            while path[-1] in parent:
+                path.append(parent[path[-1]])
+            path.reverse()  # path[0] is the source land tile (port_a)
+            port_a = path[0]
+            mid = path[1:-1]
+            wps = [port_a] + mid[::3] + ([mid[-1]] if mid and (len(mid) - 1) % 3 else []) + [port_b]
+            lanes.append(SeaLane(a=a, b=b, distance=round(total, 2), port_a=port_a, port_b=port_b, waypoints=wps))
+    lanes.sort(key=lambda ln: (ln.a, ln.b))
+    return lanes
+
+
 def generate_world_map(
     seed: int,
     width: int = 60,
     height: int = 60,
     *,
     canon_pins: list[CanonGeographyPin | dict[str, Any]] | None = None,
+    profile: str = "BALANCED",
 ) -> WorldMap:
     """
     Generate a deterministic 60x60 fantasy continent via the Phase 3 6-stage geography pipeline:
@@ -1660,11 +2025,12 @@ def generate_world_map(
       6. Geology & Biome-driven Natural Resources (9 types) + balanced yield coupling
     """
     danger_corridor_x = round(width * 0.57, 1)
-    pins = [CanonGeographyPin.from_any(p) for p in (canon_pins or [])]
+    pins = scale_canon_pins([CanonGeographyPin.from_any(p) for p in (canon_pins or [])], width, height)
     locked = _build_canon_mask(width, height, pins)
+    plan = _landmass_plan(seed, width, str(profile).upper())
 
-    # Stage 1: Elevation & Landforms
-    elev, slope, landform, volc, cav = _generate_elevation_and_landforms(seed, width, height, locked)
+    # Stage 1: Elevation & Landforms (multi-continent landmass plan)
+    elev, slope, landform, volc, cav = _generate_elevation_and_landforms(seed, width, height, locked, plan)
 
     # Stage 2: Prevailing Winds & Orographic Rainfall
     wind_dx, wind_dy, rainfall = _generate_wind_and_rainfall(seed, width, height, elev, landform)
@@ -1681,8 +2047,14 @@ def generate_world_map(
 
     # Stage 5: Ecological Biome & Sub-Biome Classification (protecting locked canon tiles)
     raw_biomes, sub_biomes = _classify_biomes(
-        width, height, elev, landform, temperature, rainfall, humidity, volc, cav, hydro, locked
+        width, height, elev, landform, temperature, rainfall, humidity, volc, cav, hydro, locked, plan[0]
     )
+
+    # Stage 5b: Continents & sea lanes
+    main_cx = max(2, min(width - 3, int(round((plan[0][0] + 1.0) / 2.0 * (width - 1)))))
+    main_cy = max(2, min(height - 3, int(round((plan[0][1] + 1.0) / 2.0 * (height - 1)))))
+    cont_grid, continents = _label_continents(raw_biomes, width, height, (main_cx, main_cy), seed)
+    sea_lanes = _compute_sea_lanes(raw_biomes, cont_grid, continents, width, height)
 
     river_grid = hydro["river"]
     lake_grid = hydro["lake"]
@@ -1785,6 +2157,7 @@ def generate_world_map(
                     wind_dy=wind_dy[y][x],
                     resources=res,
                     canon_feature_id=pin.id if pin is not None else None,
+                    continent_id=cont_grid[y][x],
                 )
             )
 
@@ -1800,6 +2173,8 @@ def generate_world_map(
         deltas=deltas,
         underground_waters=underground_waters,
         canon_pins=pins,
+        continents=continents,
+        sea_lanes=sea_lanes,
     )
 
 
@@ -1809,6 +2184,7 @@ def _ensure_minimum_biome_clusters(
     height: int,
     *,
     locked: dict[tuple[int, int], CanonGeographyPin] | None = None,
+    anchor: _Ellipse | None = None,
 ) -> None:
     locked_coords = locked or {}
     counts: dict[Biome, int] = {b: 0 for b in Biome}
@@ -1826,8 +2202,18 @@ def _ensure_minimum_biome_clusters(
     }
     for biome, (cx, cy) in fallback_spots.items():
         if counts[biome] < 18:
+            if anchor is not None:
+                # Pull the spot inside the main continent so fallback clusters never float at sea
+                gx = cx / max(1, width - 1) * 2.0 - 1.0
+                gy = cy / max(1, height - 1) * 2.0 - 1.0
+                r = _ellipse_radial(anchor, gx, gy)
+                if r > 0.55:
+                    gx = anchor[0] + (gx - anchor[0]) * 0.55 / r
+                    gy = anchor[1] + (gy - anchor[1]) * 0.55 / r
+                    cx = int(round((gx + 1.0) / 2.0 * (width - 1)))
+                    cy = int(round((gy + 1.0) / 2.0 * (height - 1)))
             for dy in range(-2, 3):
                 for dx in range(-2, 3):
                     nx, ny = max(2, min(width - 3, cx + dx)), max(2, min(height - 3, cy + dy))
-                    if (nx, ny) not in locked_coords:
+                    if (nx, ny) not in locked_coords and grid[ny][nx] != Biome.OCEAN:
                         grid[ny][nx] = biome

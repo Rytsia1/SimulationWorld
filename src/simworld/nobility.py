@@ -6,6 +6,7 @@ import random
 from typing import Callable
 
 from simworld.diplomacy import get_or_create_relation
+from simworld.maritime import can_reach
 from simworld.models import (
     Character,
     DiplomacyStatus,
@@ -234,6 +235,8 @@ def forge_marriage_alliance(
 ) -> bool:
     """Seal a royal marriage alliance between fa and fb (+22 diplomacy, reciprocal Inheritance Claims)."""
     if not fa.alive or not fb.alive or fa.id == fb.id or fa.is_planar or fb.is_planar:
+        return False
+    if not can_reach(world, fa.id, fb.id):
         return False
     ha, hb = fa.ruling_house, fb.ruling_house
     if not ha or not hb or ha == hb:
