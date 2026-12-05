@@ -614,6 +614,7 @@ class Faction:
     tier: FactionTier = FactionTier.CITY_STATE
     government_type: str = "Free Civic Council"
     civilization_valid: bool = True
+    political_profile: object | None = None  # Phase 8: PoliticalProfile
     is_planar: bool = False
     has_infernal_pact: bool = False
     pact_years: int = 0

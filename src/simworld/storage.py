@@ -664,6 +664,39 @@ CREATE TABLE IF NOT EXISTS civilization_validations (
     message TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS political_profiles (
+    faction_id INTEGER PRIMARY KEY,
+    faction_name TEXT NOT NULL,
+    government_form TEXT NOT NULL,
+    executive_title TEXT NOT NULL,
+    legislative_body TEXT NOT NULL,
+    centralization REAL NOT NULL,
+    law_code_json TEXT NOT NULL,
+    military_json TEXT NOT NULL,
+    economy_json TEXT NOT NULL,
+    valid INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS political_institutions (
+    faction_id INTEGER NOT NULL,
+    institution_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    influence REAL NOT NULL,
+    loyalty REAL NOT NULL,
+    linked_entity_id TEXT,
+    summary TEXT NOT NULL,
+    PRIMARY KEY (faction_id, institution_id)
+);
+
+CREATE TABLE IF NOT EXISTS political_validations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    severity TEXT NOT NULL,
+    code TEXT NOT NULL,
+    faction_id INTEGER NOT NULL,
+    message TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
 CREATE INDEX IF NOT EXISTS idx_events_year ON events(year);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
@@ -1163,6 +1196,73 @@ def save_simulation(
                     for f in world.factions.values()
                 ],
             )
+
+            from simworld.politics import PoliticalProfile, PoliticalValidator
+
+            pol_report = PoliticalValidator.validate_world_politics(world)
+            pol_rows = []
+            inst_rows = []
+            for f in sorted(world.factions.values(), key=lambda x: x.id):
+                prof = f.political_profile
+                if not isinstance(prof, PoliticalProfile):
+                    continue
+                pol_rows.append(
+                    (
+                        f.id,
+                        f.name,
+                        prof.government_form.value,
+                        prof.executive_title,
+                        prof.legislative_body,
+                        prof.centralization,
+                        json.dumps(prof.law_code.to_dict()),
+                        json.dumps(prof.military.to_dict()),
+                        json.dumps(prof.economy.to_dict()),
+                        int(prof.valid),
+                    )
+                )
+                for inst in prof.institutions:
+                    inst_rows.append(
+                        (
+                            f.id,
+                            inst.id,
+                            inst.name,
+                            inst.category.value,
+                            inst.influence,
+                            inst.loyalty,
+                            inst.linked_entity_id,
+                            inst.summary,
+                        )
+                    )
+            if pol_rows:
+                conn.executemany(
+                    """
+                    INSERT INTO political_profiles (
+                        faction_id, faction_name, government_form, executive_title,
+                        legislative_body, centralization, law_code_json, military_json,
+                        economy_json, valid
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    pol_rows,
+                )
+            if inst_rows:
+                conn.executemany(
+                    """
+                    INSERT INTO political_institutions (
+                        faction_id, institution_id, name, category, influence,
+                        loyalty, linked_entity_id, summary
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    inst_rows,
+                )
+            if pol_report.issues:
+                conn.executemany(
+                    """
+                    INSERT INTO political_validations (
+                        severity, code, faction_id, message
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    [(i.severity, i.code, i.faction_id, i.message) for i in pol_report.issues],
+                )
 
             conn.executemany(
                 """
@@ -2849,6 +2949,84 @@ def load_civilizations_summary(
         conn.close()
 
 
+def load_political_profiles(
+    db_path: str | Path,
+    *,
+    gov_form: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 8 PoliticalProfile rows (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='political_profiles'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        if gov_form is not None:
+            rows = conn.execute(
+                "SELECT * FROM political_profiles WHERE UPPER(government_form) = UPPER(?) ORDER BY faction_id ASC",
+                (gov_form,),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM political_profiles ORDER BY faction_id ASC").fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["valid"] = bool(d["valid"])
+            d["law_code"] = json.loads(d.pop("law_code_json"))
+            d["military"] = json.loads(d.pop("military_json"))
+            d["economy"] = json.loads(d.pop("economy_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_political_institutions(
+    db_path: str | Path,
+    *,
+    faction_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 8 PoliticalInstitution rows."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='political_institutions'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        if faction_id is not None:
+            rows = conn.execute(
+                "SELECT * FROM political_institutions WHERE faction_id = ? ORDER BY influence DESC, institution_id ASC",
+                (faction_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM political_institutions ORDER BY faction_id ASC, influence DESC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def load_political_validations(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted Phase 8 PoliticalValidator issues."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='political_validations'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        rows = conn.execute("SELECT * FROM political_validations ORDER BY id ASC").fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -3154,6 +3332,16 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     for rel in sorted(world.social_network.values(), key=lambda x: getattr(x, "id", 0))
                     if hasattr(rel, "to_dict") and getattr(rel, "active", False)
                 ][:120],
+            },
+            "politics": {
+                "governmentFormCounts": result.stats.get("government_form_counts", {}),
+                "institutionsTotal": int(result.stats.get("political_institutions_total", 0)),
+                "validationValid": bool(result.stats.get("political_validation_valid", True)),
+                "livingProfiles": [
+                    f.political_profile.to_dict()
+                    for f in sorted(world.living_factions(), key=lambda fc: fc.id)
+                    if hasattr(f.political_profile, "to_dict")
+                ],
             },
             "ages": dynamic_ages,
             "canon": (

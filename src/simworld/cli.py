@@ -37,6 +37,9 @@ from simworld.storage import (
     load_geography_features,
     load_geography_summary,
     load_historical_anchors,
+    load_political_institutions,
+    load_political_profiles,
+    load_political_validations,
     load_provenance,
     load_species_catalog,
     load_worldgen_meta,
@@ -221,6 +224,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_bio.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_bio.add_argument("--char-id", type=int, default=None, help="Character ID to inspect (defaults to highest-reputation figure)")
     p_bio.add_argument("--house", type=str, default=None, help="Pick the highest-reputation figure of a specific Noble House")
+
+    # 24. politics
+    p_pol = sub.add_parser("politics", help="Inspect 6 Government Forms, 6-Domain Law Codes, 6-Pillar Militaries, 5-Factor Economies & Political Institutions.")
+    p_pol.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_pol.add_argument("--gov", dest="gov_form", type=str, default=None, help="Filter by government form (MONARCHY, REPUBLIC, OLIGARCHY, THEOCRACY, TRIBAL_CONFEDERATION, MERCHANT_REPUBLIC)")
 
     return parser
 
@@ -698,6 +706,43 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "bio":
         print(format_character_bio_report(args.db, char_id=args.char_id, house=args.house))
+        return 0
+
+    if args.command == "politics":
+        profiles = load_political_profiles(args.db, gov_form=args.gov_form)
+        insts = load_political_institutions(args.db)
+        vals = load_political_validations(args.db)
+        by_fid: dict[int, list[dict[str, object]]] = {}
+        for ins in insts:
+            by_fid.setdefault(int(ins["faction_id"]), []).append(ins)
+        err_cnt = sum(1 for v in vals if v["severity"] == "ERROR")
+        v_status = "VALID" if err_cnt == 0 else f"INVALID ({err_cnt} errors)"
+        print(
+            f"=== POLITICAL & ECONOMIC PROFILES ({len(profiles)} realms | {len(insts)} institutions | Validation: {v_status}) ==="
+        )
+        by_gov: dict[str, int] = {}
+        for p in profiles:
+            by_gov[str(p["government_form"])] = by_gov.get(str(p["government_form"]), 0) + 1
+        if by_gov:
+            print("Governments: " + ", ".join(f"{k}: {v}" for k, v in sorted(by_gov.items())))
+        for p in profiles:
+            law = p["law_code"]
+            mil = p["military"]
+            eco = p["economy"]
+            f_insts = by_fid.get(int(p["faction_id"]), [])
+            inst_str = ", ".join(f"{i['category']}:{i['name']}({i['influence']:.0f})" for i in f_insts[:4])
+            print(
+                f"\n[#{p['faction_id']}] {p['faction_name']} | {p['government_form']} "
+                f"({p['executive_title']} / {p['legislative_body']} · Cent {p['centralization']:.2f} · Valid: {'yes' if p['valid'] else 'NO'})\n"
+                f"   Laws     : Inherit={law['inheritance']} | Prop={law['property_law']} | Tax={law['taxation']} | "
+                f"Crime={law['crime']} | Mil={law['military_obligation']} | Cit={law['citizenship']}\n"
+                f"   Military : Primary={mil['primary_pillar']} (Prof:{mil['professional_army']:.0%} Feud:{mil['feudal_levies']:.0%} "
+                f"Merc:{mil['mercenary_forces']:.0%} Mil:{mil['militia']:.0%} Nav:{mil['naval_forces']:.0%} Spec:{mil['specialized_units_share']:.0%}) | "
+                f"Units: {', '.join(mil['specialized_units'])}\n"
+                f"   Economy  : {eco['primary_sector']} + {eco['secondary_sector']} (Geo:{eco['geography_driver']}, Res:{eco['resource_driver']}, "
+                f"Pop:{eco['population_scale']:,}, Infra:{eco['infrastructure_score']:.2f}, Trade:{eco['trade_connections_count']}, Fiscal:{eco['fiscal_capacity']:.0f})\n"
+                f"   Insts ({len(f_insts)}): {inst_str}"
+            )
         return 0
 
     return 1

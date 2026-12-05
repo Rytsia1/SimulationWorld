@@ -1123,9 +1123,9 @@ def update_ecology(
 
             # Apex resilience differentiation: True Dragons & Krakens endure far longer than terrestrial beasts
             if sp == "True Dragons":
-                hunt_pressure *= 0.22
+                hunt_pressure *= 0.16
                 if world.dragonbond_houses:
-                    hunt_pressure += 0.45
+                    hunt_pressure += 0.40
             elif sp in ("Kraken", "Dragon Turtle"):
                 hunt_pressure *= 0.40
             elif sp in ("Displacer Beast", "Remorhaz", "Umber Hulk"):

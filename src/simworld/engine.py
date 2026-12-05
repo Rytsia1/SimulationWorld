@@ -136,6 +136,14 @@ from simworld.pantheon import (
     initialize_pantheon,
     update_pantheon_5y,
 )
+from simworld.politics import (
+    GovernmentForm,
+    PoliticalProfile,
+    PoliticalValidator,
+    get_settlement_political_economy_bonus,
+    is_elective_succession,
+    update_politics_5y,
+)
 from simworld.quests import generate_world_quests, serialize_active_quests
 from simworld.models import (
     Biome,
@@ -765,6 +773,21 @@ class SimulationEngine:
             "hereditary_traits_bearers": sum(
                 1 for c in self.world.characters.values() if c.hereditary_traits
             ),
+            "government_form_counts": {
+                gf.value: sum(
+                    1
+                    for f in self.world.living_factions()
+                    if isinstance(f.political_profile, PoliticalProfile)
+                    and f.political_profile.government_form == gf
+                )
+                for gf in GovernmentForm
+            },
+            "political_institutions_total": sum(
+                len(f.political_profile.institutions)
+                for f in self.world.living_factions()
+                if isinstance(f.political_profile, PoliticalProfile)
+            ),
+            "political_validation_valid": PoliticalValidator.validate_world_politics(self.world).valid,
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -1035,6 +1058,9 @@ class SimulationEngine:
         # Phase 2.10k: Interpersonal Social Network & Mentorship (5-year tick, Step 7.4)
         update_social_network_5y(self.world, self.rng, self._emit)
 
+        # Phase 2.10l: Political, Legal, Military & Economic Institutional Sync (5-year tick, Phase 8)
+        update_politics_5y(self.world, self._emit)
+
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
         update_adventuring_parties(
@@ -1217,6 +1243,7 @@ class SimulationEngine:
                 + get_settlement_guild_food_bonus(self.world, s.id)
                 + get_settlement_urban_food_bonus(s)
                 + get_settlement_specialization_food_bonus(s)
+                + get_settlement_political_economy_bonus(self.world, s)
             )
 
             # Food production & consumption driven by tile base_food_yield, Habitat Fitness & Ecology flora/livestock
@@ -2258,7 +2285,11 @@ class SimulationEngine:
                     else []
                 )
                 pool = direct if direct else (sibs if sibs else candidates)
-                heir = max(pool, key=lambda c: (c.age, -c.id))
+                if is_elective_succession(self.world, s.faction_id):
+                    # Elective Republic / Merchant Republic / Theocracy / Oligarchy picks highest-skill candidate
+                    heir = max(candidates, key=lambda c: (sum(c.skills.values()) if c.skills else 0, c.age, -c.id))
+                else:
+                    heir = max(pool, key=lambda c: (c.age, -c.id))
 
         if heir is not None:
             heir.role = "RULER"

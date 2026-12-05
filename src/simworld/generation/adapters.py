@@ -803,8 +803,64 @@ class CivilizationIdentityGenerator(BaseGenerator):
         )
 
 
+class PoliticalEconomyGenerator(BaseGenerator):
+    """Generates Phase 8 6-form governments, 6-domain law codes, 6-pillar militaries, 5-factor economies & institutions."""
+
+    name = "politics"
+    domain = "political"
+    version = "1.0.0"
+    dependencies = ("geography", "settlements", "pantheon", "magic", "guilds", "urban", "nobility", "cultures", "civilizations")
+    description = (
+        "Generates validated GovernmentForms, 6-domain LawCodes, 6-pillar MilitaryDoctrines, "
+        "5-factor EconomicProfiles, and live 6-category PoliticalInstitutions."
+    )
+
+    def generate(
+        self,
+        context: GenerationContext,
+        rng: random.Random,
+        *,
+        derived_seed: int,
+        **params: Any,
+    ) -> GenerationResult:
+        from simworld.politics import PoliticalProfile, initialize_political_profiles
+
+        world = context.world
+        report = initialize_political_profiles(world)
+        records: list[ProvenanceRecord] = []
+        for fac in sorted(world.living_factions(), key=lambda f: f.id):
+            prof = fac.political_profile
+            if isinstance(prof, PoliticalProfile):
+                records.append(
+                    self.record_provenance(
+                        context,
+                        entity_type="political_profile",
+                        entity_id=fac.id,
+                        derived_seed=derived_seed,
+                        canon_refs=(f"race:{fac.subrace_id}",),
+                        parent_entities=(f"faction:{fac.id}", f"settlement:{fac.capital_settlement_id}"),
+                        metadata={
+                            "name": fac.name,
+                            "government_form": prof.government_form.value,
+                            "primary_sector": prof.economy.primary_sector,
+                            "primary_military": prof.military.primary_pillar,
+                            "institutions": len(prof.institutions),
+                            "valid": prof.valid,
+                        },
+                    )
+                )
+        return GenerationResult(
+            generator_name=self.name,
+            domain=self.domain,
+            generator_version=self.version,
+            derived_seed=derived_seed,
+            outputs=report,
+            provenance_records=records,
+        )
+
+
 def build_default_generator_registry() -> GeneratorRegistry:
-    """Create and populate the standard GeneratorRegistry with all 12 Year-0 domain adapters."""
+    """Create and populate the standard GeneratorRegistry with all 13 Year-0 domain adapters."""
     registry = GeneratorRegistry()
     for gen in (
         GeographyMapGenerator(),
@@ -819,6 +875,7 @@ def build_default_generator_registry() -> GeneratorRegistry:
         AncientCivilizationsGenerator(),
         CulturesBootstrapGenerator(),
         CivilizationIdentityGenerator(),
+        PoliticalEconomyGenerator(),
     ):
         registry.register(gen)
     return registry

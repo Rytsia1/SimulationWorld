@@ -140,6 +140,14 @@ def _side_military_strength(
     spec_mil = get_faction_specialization_military_bonus(world, leader_id)
     if spec_mil > 0.0:
         total_strength *= 1.0 + spec_mil
+    from simworld.politics import (
+        get_faction_political_mobilization_bonus,
+        get_faction_political_warfare_bonus,
+    )
+
+    pol_mil = get_faction_political_warfare_bonus(world, leader_id) + get_faction_political_mobilization_bonus(world, leader_id)
+    if pol_mil != 0.0:
+        total_strength *= max(0.85, 1.0 + pol_mil)
     if world.ancient_civilizations:
         from simworld.ancients import get_faction_ancient_military_bonus
 
