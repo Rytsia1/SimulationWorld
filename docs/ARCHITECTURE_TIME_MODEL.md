@@ -108,4 +108,20 @@ Every yearly tick emitted by `SimulationRunner` is wrapped into a sequenced `Wor
   - Backend `UpdateBuffer` keeps a bounded window (`max_updates=512`) plus a synthetic latest full-snapshot keyframe so reconnecting clients that fell behind receive `resync_required=True` starting from a full keyframe.
   - Frontend `WorldUpdateBuffer` (`web/src/data/updateBuffer.ts`) reconstructs 1-year `SnapshotFrame`s for smooth interpolation, clamps `displayYear <= simulationYear`, and prunes old frames beyond `maxFrames` while preserving the nearest keyframe at or before `displayYear` and prioritizing high-impact events (`impact_score >= 7`) up to `maxEvents`.
 
+---
+
+## Live Backend API & Worker Process Isolation (`worker.py`, `sessions.py`, `api.py`)
+
+- **Worker Process Isolation**: Each simulation session spawns its own dedicated `multiprocessing.Process` (`src/simworld/worker.py`) executing `SimulationRunner`, isolating CPU-bound ticks from FastAPI's `asyncio` event loop and eliminating Python GIL contention across multiple concurrent sessions.
+- **REST Lifecycle Endpoints** (`src/simworld/api.py`, intentionally without any animation-speed endpoint):
+  - `POST /simulations` — create a new isolated session.
+  - `GET /simulations` / `GET /simulations/{id}` — inspect active sessions and runtime status.
+  - `POST /simulations/{id}/pause` / `POST /simulations/{id}/resume` — pause or resume fixed-cadence execution.
+  - `POST /simulations/{id}/step` — advance exactly 1 year manually (`409 Conflict` if currently running).
+  - `DELETE /simulations/{id}` — stop worker process and remove session.
+- **WebSocket Streaming & Reconnect (`WS /ws/simulations/{id}?last_seq=N`)**:
+  - Disconnecting a browser detaches only its subscriber queue; the worker process and `UpdateBuffer` keep running.
+  - On connect/reconnect, the server sends `init`, checks `UpdateBuffer.get_since(last_seq)`, streams missed updates if in-window (or sends `resync` + full snapshot keyframe if out-of-window), and seamlessly continues live streaming (`update`, `status`, `error`).
+
+
 

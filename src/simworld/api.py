@@ -1,0 +1,264 @@
+"""FastAPI + WebSocket live backend API connecting SessionManager, WorkerProcesses, and Frontend."""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+import inspect
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from simworld.sessions import SessionManager
+
+
+class CreateSimulationRequest(BaseModel):
+    """Parameters for creating a new isolated live simulation session.
+
+    Note: Animation speed is intentionally NOT a backend parameter; it is controlled
+    strictly by the frontend over buffered updates.
+    """
+
+    seed: int = Field(default=42)
+    years: int = Field(default=10_000, ge=1, le=100_000)
+    snapshot_interval: int = Field(default=10, ge=1, le=1000)
+    target_ticks_per_sec: float = Field(default=20.0, gt=0.0, le=1000.0)
+    full_snapshot_interval: int = Field(default=10, ge=1, le=1000)
+    buffer_size: int = Field(default=512, ge=1, le=10_000)
+    auto_start: bool = Field(default=True)
+
+
+def create_app() -> FastAPI:
+    """Create and configure the SimWorld live FastAPI + WebSocket application."""
+    manager = SessionManager()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            await manager.shutdown_all()
+
+    fastapi_kwargs: dict[str, Any] = {
+        "title": "SimWorld Live Simulation API",
+        "version": "0.1.0",
+        "lifespan": lifespan,
+    }
+    if "telemetry" in inspect.signature(FastAPI.__init__).parameters:
+        fastapi_kwargs["telemetry"] = {
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+        }
+
+    app = FastAPI(**fastapi_kwargs)
+    app.state.session_manager = manager
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:4173",
+            "http://127.0.0.1:4173",
+        ],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # ------------------------------------------------------------------
+    # REST Endpoints (4.3)
+    # ------------------------------------------------------------------
+    @app.get("/simulations")
+    async def list_simulations() -> dict[str, Any]:
+        return {"simulations": manager.list_sessions()}
+
+    @app.post("/simulations", status_code=status.HTTP_201_CREATED)
+    async def create_simulation(req: CreateSimulationRequest) -> dict[str, Any]:
+        try:
+            session = await manager.create_session(
+                seed=req.seed,
+                years=req.years,
+                snapshot_interval=req.snapshot_interval,
+                target_ticks_per_sec=req.target_ticks_per_sec,
+                full_snapshot_interval=req.full_snapshot_interval,
+                buffer_size=req.buffer_size,
+                auto_start=req.auto_start,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Failed to start simulation worker: {exc}") from exc
+        return session.summary_dict()
+
+    @app.get("/simulations/{session_id}")
+    async def get_simulation(session_id: str) -> dict[str, Any]:
+        try:
+            session = manager.get_session(session_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+
+        if session.worker.is_alive():
+            try:
+                await session.send_command("status", timeout=5.0)
+            except Exception:
+                pass
+        return session.summary_dict()
+
+    @app.post("/simulations/{session_id}/pause")
+    async def pause_simulation(session_id: str) -> dict[str, Any]:
+        try:
+            session = manager.get_session(session_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+
+        reply = await session.send_command("pause")
+        return {
+            "session_id": session_id,
+            "status": reply.get("status", session.status),
+        }
+
+    @app.post("/simulations/{session_id}/resume")
+    async def resume_simulation(session_id: str) -> dict[str, Any]:
+        try:
+            session = manager.get_session(session_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+
+        current_state = session.status.get("state")
+        cmd = "resume" if current_state == "PAUSED" else "start"
+        reply = await session.send_command(cmd)
+        return {
+            "session_id": session_id,
+            "status": reply.get("status", session.status),
+        }
+
+    @app.post("/simulations/{session_id}/step")
+    async def step_simulation(session_id: str) -> dict[str, Any]:
+        try:
+            session = manager.get_session(session_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+
+        reply = await session.send_command("step")
+        if not reply.get("ok", False):
+            code = reply.get("code")
+            http_status = 409 if code == "CONFLICT" else 400
+            raise HTTPException(status_code=http_status, detail=reply.get("error", "Step failed"))
+        return {
+            "session_id": session_id,
+            "year": reply.get("year"),
+            "status": reply.get("status", session.status),
+        }
+
+    @app.delete("/simulations/{session_id}")
+    async def delete_simulation(session_id: str) -> dict[str, Any]:
+        try:
+            await manager.delete_session(session_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+        return {"session_id": session_id, "deleted": True}
+
+    # ------------------------------------------------------------------
+    # WebSocket Streaming & Reconnect Endpoint (4.4 & 4.5)
+    # ------------------------------------------------------------------
+    @app.websocket("/ws/simulations/{session_id}")
+    async def simulation_websocket(
+        websocket: WebSocket,
+        session_id: str,
+        last_seq: int = Query(default=0, ge=0),
+    ) -> None:
+        await websocket.accept()
+        try:
+            session = manager.get_session(session_id)
+        except KeyError:
+            await websocket.send_json(
+                {
+                    "type": "error",
+                    "session_id": session_id,
+                    "code": "SESSION_NOT_FOUND",
+                    "message": f"Simulation session '{session_id}' does not exist.",
+                }
+            )
+            await websocket.close(code=4404)
+            return
+
+        sub_queue, init_payload, catchup_updates, resync_required = session.subscribe(
+            last_seq=last_seq
+        )
+        recv_task: asyncio.Task[dict[str, Any]] | None = None
+        try:
+            await websocket.send_json(init_payload)
+
+            last_sent_seq = last_seq
+            if resync_required:
+                await websocket.send_json(
+                    {
+                        "type": "resync",
+                        "session_id": session_id,
+                        "reason": "out_of_window",
+                        "latest_seq": session.update_buffer.latest_seq,
+                    }
+                )
+
+            for u in catchup_updates:
+                await websocket.send_json(
+                    {
+                        "type": "update",
+                        "session_id": session_id,
+                        "update": u.to_dict(),
+                        "status": dict(session.status),
+                    }
+                )
+                last_sent_seq = max(last_sent_seq, u.seq)
+
+            recv_task = asyncio.create_task(websocket.receive())
+            while True:
+                get_task = asyncio.create_task(sub_queue.get())
+                done, _ = await asyncio.wait(
+                    {get_task, recv_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+
+                if recv_task in done:
+                    get_task.cancel()
+                    try:
+                        await get_task
+                    except asyncio.CancelledError:
+                        pass
+                    client_msg = recv_task.result()
+                    if client_msg.get("type") == "websocket.disconnect":
+                        break
+                    # Ignore client pings/messages and keep listening for disconnect
+                    recv_task = asyncio.create_task(websocket.receive())
+                    continue
+
+                msg = get_task.result()
+                if msg.get("type") == "update":
+                    seq = int(msg["update"]["seq"])
+                    if seq <= last_sent_seq:
+                        continue
+                    last_sent_seq = seq
+                await websocket.send_json(msg)
+
+                if msg.get("type") == "error" and msg.get("code") == "SESSION_CLOSED":
+                    await websocket.close(code=1001)
+                    break
+        except WebSocketDisconnect:
+            pass
+        finally:
+            if recv_task is not None and not recv_task.done():
+                recv_task.cancel()
+                try:
+                    await recv_task
+                except (asyncio.CancelledError, WebSocketDisconnect, RuntimeError):
+                    pass
+            # Unsubscribe only — the simulation worker continues running for reconnects
+            session.unsubscribe(sub_queue)
+
+    return app
+
+
+app = create_app()

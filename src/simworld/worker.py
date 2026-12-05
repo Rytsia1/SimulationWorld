@@ -1,0 +1,223 @@
+"""Dedicated multiprocessing worker isolating CPU-bound SimulationRunner from the API event loop."""
+
+from __future__ import annotations
+
+import multiprocessing as mp
+import queue
+from typing import Any
+
+from simworld.engine import SimulationConfig
+from simworld.runtime import RunnerConfig, SimulationRunner
+from simworld.updates import WorldUpdate
+
+
+def _simulation_worker_main(
+    session_id: str,
+    sim_config: SimulationConfig,
+    runner_config: RunnerConfig,
+    auto_start: bool,
+    cmd_queue: Any,
+    out_queue: Any,
+) -> None:
+    """Top-level spawn-safe worker process entrypoint for a single simulation session."""
+    runner: SimulationRunner | None = None
+    try:
+        runner = SimulationRunner(sim_config=sim_config, runner_config=runner_config)
+        metadata = runner.get_world_metadata()
+
+        def _on_update(update: WorldUpdate) -> None:
+            assert runner is not None
+            out_queue.put(
+                {
+                    "type": "update",
+                    "session_id": session_id,
+                    "update": update.to_dict(),
+                    "status": runner.get_status().to_dict(),
+                }
+            )
+
+        runner.add_update_listener(_on_update)
+
+        out_queue.put(
+            {
+                "type": "ready",
+                "session_id": session_id,
+                "metadata": metadata,
+                "status": runner.get_status().to_dict(),
+            }
+        )
+
+        if auto_start:
+            runner.start()
+            out_queue.put(
+                {
+                    "type": "status",
+                    "session_id": session_id,
+                    "status": runner.get_status().to_dict(),
+                }
+            )
+
+        while True:
+            try:
+                cmd = cmd_queue.get(timeout=0.05)
+            except queue.Empty:
+                continue
+
+            action = cmd.get("cmd")
+            req_id = cmd.get("req_id")
+
+            if action == "stop":
+                runner.stop()
+                if req_id is not None:
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": True,
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
+                break
+            elif action == "start":
+                runner.start()
+                out_queue.put(
+                    {
+                        "type": "reply",
+                        "req_id": req_id,
+                        "ok": True,
+                        "status": runner.get_status().to_dict(),
+                    }
+                )
+            elif action == "pause":
+                runner.pause()
+                out_queue.put(
+                    {
+                        "type": "reply",
+                        "req_id": req_id,
+                        "ok": True,
+                        "status": runner.get_status().to_dict(),
+                    }
+                )
+            elif action == "resume":
+                runner.resume()
+                out_queue.put(
+                    {
+                        "type": "reply",
+                        "req_id": req_id,
+                        "ok": True,
+                        "status": runner.get_status().to_dict(),
+                    }
+                )
+            elif action == "step":
+                try:
+                    tick = runner.step_once()
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": True,
+                            "year": tick.year,
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
+                except RuntimeError as exc:
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": False,
+                            "code": "CONFLICT",
+                            "error": str(exc),
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
+            elif action == "status":
+                out_queue.put(
+                    {
+                        "type": "reply",
+                        "req_id": req_id,
+                        "ok": True,
+                        "status": runner.get_status().to_dict(),
+                    }
+                )
+            else:
+                out_queue.put(
+                    {
+                        "type": "reply",
+                        "req_id": req_id,
+                        "ok": False,
+                        "code": "BAD_COMMAND",
+                        "error": f"Unknown worker command: {action!r}",
+                    }
+                )
+    except Exception as exc:  # pragma: no cover - defensive worker crash reporting
+        out_queue.put(
+            {
+                "type": "error",
+                "session_id": session_id,
+                "code": "WORKER_ERROR",
+                "message": str(exc),
+            }
+        )
+    finally:
+        if runner is not None:
+            runner.stop()
+
+
+class WorkerHandle:
+    """Process handle managing IPC queues and lifecycle for a single simulation worker process."""
+
+    def __init__(
+        self,
+        session_id: str,
+        sim_config: SimulationConfig,
+        runner_config: RunnerConfig,
+        auto_start: bool = True,
+    ) -> None:
+        ctx = mp.get_context("spawn")
+        self.session_id = session_id
+        self.cmd_queue: Any = ctx.Queue()
+        self.out_queue: Any = ctx.Queue()
+        self._process = ctx.Process(
+            target=_simulation_worker_main,
+            args=(session_id, sim_config, runner_config, auto_start, self.cmd_queue, self.out_queue),
+            name=f"SimWorldWorker-{session_id}",
+            daemon=True,
+        )
+        self._process.start()
+
+    @property
+    def pid(self) -> int | None:
+        return self._process.pid
+
+    def is_alive(self) -> bool:
+        return self._process.is_alive()
+
+    def send(self, payload: dict[str, Any]) -> None:
+        self.cmd_queue.put(payload)
+
+    def drain_nowait(self, max_items: int = 128) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for _ in range(max_items):
+            try:
+                items.append(self.out_queue.get_nowait())
+            except queue.Empty:
+                break
+        return items
+
+    def shutdown(self, timeout: float = 3.0) -> None:
+        if self._process.is_alive():
+            try:
+                self.cmd_queue.put({"cmd": "stop"})
+            except Exception:
+                pass
+            self._process.join(timeout=timeout)
+            if self._process.is_alive():
+                self._process.terminate()
+                self._process.join(timeout=1.0)
+        for q in (self.cmd_queue, self.out_queue):
+            try:
+                q.close()
+                q.join_thread()
+            except Exception:
+                pass

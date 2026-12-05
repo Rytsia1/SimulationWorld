@@ -385,6 +385,30 @@ class SimulationRunner:
                 uptime += max(0.0, now - self._run_segment_start)
             return self._engine.finalize(elapsed_seconds=uptime)
 
+    def get_world_metadata(self) -> dict[str, object]:
+        """Return static/initial world map metadata for live client initialization."""
+        with self._lock:
+            w = self._engine.world
+            return {
+                "width": w.map_width,
+                "height": w.map_height,
+                "seed": w.seed,
+                "years": self._sim_config.years,
+                "dangerCorridorX": w.danger_corridor_x,
+                "biomeGrid": w.world_map.to_compact_dict() if w.world_map is not None else None,
+                "regions": [
+                    {
+                        "id": r.id,
+                        "name": r.name,
+                        "biome": r.biome.value,
+                        "x": r.x,
+                        "y": r.y,
+                        "isDangerZone": r.is_danger_zone,
+                    }
+                    for r in w.regions.values()
+                ],
+            }
+
     # ------------------------------------------------------------------
     # Internal Worker Loop & Helpers
     # ------------------------------------------------------------------

@@ -1,0 +1,295 @@
+"""Async simulation session manager bridging worker processes, UpdateBuffer, and WebSocket subscribers."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+import uuid
+
+from simworld.engine import SimulationConfig
+from simworld.runtime import RunnerConfig
+from simworld.updates import UpdateBuffer, WorldDelta, WorldUpdate
+from simworld.worker import WorkerHandle
+
+
+def _world_update_from_dict(raw: dict[str, Any]) -> WorldUpdate:
+    raw_delta = raw.get("delta")
+    delta: WorldDelta | None = None
+    if raw_delta is not None:
+        delta = WorldDelta(
+            base_seq=int(raw_delta["baseSeq"]),
+            world_changes=dict(raw_delta.get("worldChanges", {})),
+            settlement_patches=list(raw_delta.get("settlementPatches", [])),
+            settlement_removed=list(raw_delta.get("settlementRemoved", [])),
+        )
+    return WorldUpdate(
+        seq=int(raw["seq"]),
+        year=int(raw["year"]),
+        kind=raw["kind"],
+        events=list(raw.get("events", [])),
+        snapshot=raw.get("snapshot"),
+        delta=delta,
+        extinct=bool(raw.get("extinct", False)),
+    )
+
+
+class SimulationSession:
+    """Owns one isolated simulation worker process, its bounded UpdateBuffer, and WS subscribers."""
+
+    def __init__(
+        self,
+        session_id: str,
+        sim_config: SimulationConfig,
+        runner_config: RunnerConfig,
+        auto_start: bool = True,
+    ) -> None:
+        self.session_id = session_id
+        self.sim_config = sim_config
+        self.runner_config = runner_config
+        self.worker = WorkerHandle(
+            session_id=session_id,
+            sim_config=sim_config,
+            runner_config=runner_config,
+            auto_start=auto_start,
+        )
+        self.update_buffer = UpdateBuffer(max_updates=runner_config.buffer_size)
+        self.metadata: dict[str, Any] = {}
+        self.status: dict[str, Any] = {}
+        self.last_error: str | None = None
+
+        self._ready_event = asyncio.Event()
+        self._pending_replies: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._closed = False
+        self._pump_task: asyncio.Task[None] = asyncio.create_task(
+            self._pump_worker_queue(),
+            name=f"SessionPump-{session_id}",
+        )
+
+    @property
+    def worker_pid(self) -> int | None:
+        return self.worker.pid
+
+    @property
+    def subscriber_count(self) -> int:
+        return len(self._subscribers)
+
+    async def wait_ready(self, timeout: float = 15.0) -> None:
+        await asyncio.wait_for(self._ready_event.wait(), timeout=timeout)
+        if self.last_error is not None and not self.metadata:
+            raise RuntimeError(self.last_error)
+
+    def summary_dict(self) -> dict[str, Any]:
+        return {
+            "session_id": self.session_id,
+            "worker_pid": self.worker_pid,
+            "subscribers": len(self._subscribers),
+            "status": dict(self.status),
+            "metadata": self.metadata,
+        }
+
+    def subscribe(
+        self,
+        last_seq: int = 0,
+    ) -> tuple[asyncio.Queue[dict[str, Any]], dict[str, Any], list[WorldUpdate], bool]:
+        """Attach a WebSocket subscriber and atomically snapshot catch-up state from UpdateBuffer."""
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=512)
+        self._subscribers.add(q)
+        catchup_updates, resync_required = self.update_buffer.get_since(last_seq=last_seq)
+        init_payload = {
+            "type": "init",
+            "session_id": self.session_id,
+            "worker_pid": self.worker_pid,
+            "metadata": self.metadata,
+            "status": dict(self.status),
+        }
+        return q, init_payload, catchup_updates, resync_required
+
+    def unsubscribe(self, q: asyncio.Queue[dict[str, Any]]) -> None:
+        """Detach a disconnected WebSocket without affecting the running worker process."""
+        self._subscribers.discard(q)
+
+    async def send_command(
+        self,
+        cmd: str,
+        timeout: float = 10.0,
+    ) -> dict[str, Any]:
+        if self._closed:
+            raise RuntimeError(f"Session {self.session_id} is closed")
+        req_id = uuid.uuid4().hex
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        self._pending_replies[req_id] = fut
+        self.worker.send({"cmd": cmd, "req_id": req_id})
+        try:
+            reply = await asyncio.wait_for(fut, timeout=timeout)
+            if "status" in reply and isinstance(reply["status"], dict):
+                self.status = reply["status"]
+            return reply
+        finally:
+            self._pending_replies.pop(req_id, None)
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._pump_task.cancel()
+        try:
+            await self._pump_task
+        except asyncio.CancelledError:
+            pass
+
+        for fut in self._pending_replies.values():
+            if not fut.done():
+                fut.set_exception(RuntimeError(f"Session {self.session_id} was closed"))
+        self._pending_replies.clear()
+
+        self._broadcast(
+            {
+                "type": "error",
+                "session_id": self.session_id,
+                "code": "SESSION_CLOSED",
+                "message": "Simulation session was terminated.",
+            }
+        )
+        self._subscribers.clear()
+        await asyncio.to_thread(self.worker.shutdown)
+
+    def _broadcast(self, message: dict[str, Any]) -> None:
+        for q in list(self._subscribers):
+            try:
+                q.put_nowait(message)
+            except asyncio.QueueFull:
+                # Drop oldest unread message for slow consumer; seq gap will trigger resync
+                try:
+                    q.get_nowait()
+                    q.put_nowait(message)
+                except Exception:
+                    pass
+
+    async def _pump_worker_queue(self) -> None:
+        while not self._closed:
+            messages = self.worker.drain_nowait(max_items=64)
+            if not messages:
+                await asyncio.sleep(0.008)
+                continue
+
+            for msg in messages:
+                msg_type = msg.get("type")
+                if msg_type == "ready":
+                    self.metadata = msg.get("metadata", {})
+                    self.status = msg.get("status", {})
+                    self._ready_event.set()
+                elif msg_type == "status":
+                    self.status = msg.get("status", self.status)
+                    self._broadcast(
+                        {
+                            "type": "status",
+                            "session_id": self.session_id,
+                            "status": dict(self.status),
+                        }
+                    )
+                elif msg_type == "update":
+                    raw_update = msg["update"]
+                    update_obj = _world_update_from_dict(raw_update)
+                    self.update_buffer.push(update_obj)
+                    self.status = msg.get("status", self.status)
+                    self._broadcast(
+                        {
+                            "type": "update",
+                            "session_id": self.session_id,
+                            "update": raw_update,
+                            "status": dict(self.status),
+                        }
+                    )
+                elif msg_type == "reply":
+                    req_id = msg.get("req_id")
+                    if "status" in msg and isinstance(msg["status"], dict):
+                        self.status = msg["status"]
+                    if req_id and req_id in self._pending_replies:
+                        fut = self._pending_replies[req_id]
+                        if not fut.done():
+                            fut.set_result(msg)
+                elif msg_type == "error":
+                    self.last_error = str(msg.get("message", "Unknown worker error"))
+                    self._ready_event.set()
+                    self._broadcast(
+                        {
+                            "type": "error",
+                            "session_id": self.session_id,
+                            "code": msg.get("code", "WORKER_ERROR"),
+                            "message": self.last_error,
+                        }
+                    )
+
+
+class SessionManager:
+    """Registry managing multiple isolated SimulationSessions."""
+
+    def __init__(self) -> None:
+        self._sessions: dict[str, SimulationSession] = {}
+
+    async def create_session(
+        self,
+        *,
+        seed: int = 42,
+        years: int = 10_000,
+        snapshot_interval: int = 10,
+        target_ticks_per_sec: float = 20.0,
+        full_snapshot_interval: int = 10,
+        buffer_size: int = 512,
+        auto_start: bool = True,
+    ) -> SimulationSession:
+        session_id = uuid.uuid4().hex[:12]
+        sim_cfg = SimulationConfig(
+            seed=seed,
+            years=years,
+            snapshot_interval=snapshot_interval,
+        )
+        runner_cfg = RunnerConfig(
+            target_ticks_per_sec=target_ticks_per_sec,
+            capture_snapshot=True,
+            full_snapshot_interval=full_snapshot_interval,
+            buffer_size=buffer_size,
+        )
+        session = SimulationSession(
+            session_id=session_id,
+            sim_config=sim_cfg,
+            runner_config=runner_cfg,
+            auto_start=auto_start,
+        )
+        try:
+            await session.wait_ready(timeout=15.0)
+        except Exception:
+            await session.close()
+            raise
+        self._sessions[session_id] = session
+        return session
+
+    def get_session(self, session_id: str) -> SimulationSession:
+        if session_id not in self._sessions:
+            raise KeyError(session_id)
+        return self._sessions[session_id]
+
+    def list_sessions(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "session_id": s.session_id,
+                "worker_pid": s.worker_pid,
+                "subscribers": s.subscriber_count,
+                "status": dict(s.status),
+            }
+            for s in self._sessions.values()
+        ]
+
+    async def delete_session(self, session_id: str) -> None:
+        session = self._sessions.pop(session_id, None)
+        if session is None:
+            raise KeyError(session_id)
+        await session.close()
+
+    async def shutdown_all(self) -> None:
+        sessions = list(self._sessions.values())
+        self._sessions.clear()
+        for session in sessions:
+            await session.close()
