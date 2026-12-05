@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Callable
 
 from simworld.models import Biome, Character, DeityState, Faction, Settlement, World
+from simworld.races import get_race_spec
 from simworld.worldgen import clamp
 
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
@@ -80,14 +81,21 @@ def _pick_faith_for_settlement(
     if s.subrace_id == "tiefling":
         return rng.choice(("TRICKERY", "DEATH", "DARKNESS"))
 
+    spec = get_race_spec(s.subrace_id)
+    race_keys: list[str] = [s.subrace_id]
+    if spec.race == "Dragonborn" and spec.alignment_group:
+        race_keys.append(f"dragonborn_{spec.alignment_group.lower()}")
+
     scored: list[tuple[float, str]] = []
     biome_prefs = BIOME_FAITH_PREFERENCE.get(s.biome, ("LIGHT", "LIFE", "WAR"))
     for did in ALL_DOMAIN_IDS:
         cfg = PANTHEON_CONFIG_BY_ID[did]
-        pref_races = cfg.get("preferred_races", [])
+        pref_races = list(cfg.get("preferred_races", []))
         score = 0.0
-        if s.subrace_id in pref_races:
-            score += 3.2 - 0.5 * list(pref_races).index(s.subrace_id)
+        for rk in race_keys:
+            if rk in pref_races:
+                score += 3.2 - 0.5 * pref_races.index(rk)
+                break
         if did in biome_prefs:
             score += 2.2 - 0.5 * biome_prefs.index(did)
         if used_domains is not None and did not in used_domains:
@@ -390,6 +398,24 @@ def _check_faith_schisms(world: World, rng: random.Random, emit: EmitFn) -> None
         break
 
 
+def register_deity(world: World, deity: DeityState) -> bool:
+    """Register a deity into world.pantheon after validating against CanonRegistry (if present)."""
+    if world.canon_registry is not None:
+        from simworld.canon import CanonRegistry, CanonValidator
+
+        if isinstance(world.canon_registry, CanonRegistry):
+            res = CanonValidator(world.canon_registry).validate_new_deity(
+                deity_id=deity.id,
+                name=deity.name,
+                domain=deity.domain,
+                alignment=deity.alignment,
+            )
+            if not res.valid:
+                return False
+    world.pantheon[deity.id] = deity
+    return True
+
+
 def _check_mortal_ascension(world: World, rng: random.Random, emit: EmitFn) -> None:
     """Allow a legendary Mortal Chosen or Lv 14+ arch-hero to claim a FORGOTTEN domain."""
     forgotten = [d for d in world.pantheon.values() if d.divine_rank == "FORGOTTEN"]
@@ -412,9 +438,29 @@ def _check_mortal_ascension(world: World, rng: random.Random, emit: EmitFn) -> N
     candidates.sort(key=lambda item: item[0], reverse=True)
     _, home, hero = candidates[0]
     deity = rng.choice(forgotten)
+    new_epithet = f"The Ascended of {home.name}"
+    if world.canon_registry is not None:
+        from simworld.canon import CanonRegistry, CanonValidator
+
+        if isinstance(world.canon_registry, CanonRegistry):
+            res = CanonValidator(world.canon_registry).validate_deity_mutation(
+                deity_id=deity.id,
+                proposed_changes={
+                    "name": hero.name,
+                    "epithet": new_epithet,
+                    "domain": deity.domain,
+                    "alignment": deity.alignment,
+                },
+                current_rank=deity.divine_rank,
+                is_mortal_ascension=True,
+                current_deity_count=len(world.pantheon),
+            )
+            if not res.valid:
+                return
+
     old_name = deity.name
     deity.name = hero.name
-    deity.epithet = f"The Ascended of {home.name}"
+    deity.epithet = new_epithet
     deity.ascended_from = f"{hero.name} of House {hero.house} ({hero.race})"
     deity.fallen_year = None
     deity.schism_sects.clear()

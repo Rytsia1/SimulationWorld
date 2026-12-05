@@ -482,6 +482,36 @@ CREATE TABLE IF NOT EXISTS settlement_snapshots (
     PRIMARY KEY (year, settlement_id)
 );
 
+CREATE TABLE IF NOT EXISTS canon_entities (
+    id TEXT PRIMARY KEY,
+    entity_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    immutable INTEGER NOT NULL,
+    summary TEXT NOT NULL,
+    immutable_fields_json TEXT NOT NULL,
+    attributes_json TEXT NOT NULL,
+    tags_json TEXT NOT NULL,
+    era TEXT,
+    source TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS historical_anchors (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    end_year INTEGER,
+    era TEXT NOT NULL,
+    anchor_mode TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    impact_score INTEGER NOT NULL,
+    summary TEXT NOT NULL,
+    immutable_facts_json TEXT NOT NULL,
+    locked_entity_ids_json TEXT NOT NULL,
+    allow_procedural_context INTEGER NOT NULL,
+    triggered INTEGER NOT NULL,
+    triggered_event_id INTEGER
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
 CREATE INDEX IF NOT EXISTS idx_events_year ON events(year);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
@@ -608,6 +638,14 @@ def save_simulation(
                     ("dynamic_ages", json.dumps(dynamic_ages, separators=(",", ":"))),
                 ]
             )
+            canon_reg = getattr(world, "canon_registry", None)
+            if canon_reg is not None:
+                from simworld.canon import CanonRegistry
+
+                if isinstance(canon_reg, CanonRegistry):
+                    meta_rows.append(
+                        ("canon_constraints", json.dumps(canon_reg.constraints.to_dict(), separators=(",", ":")))
+                    )
             conn.executemany("INSERT INTO run_meta (key, value) VALUES (?, ?)", meta_rows)
 
             conn.executemany(
@@ -1175,6 +1213,62 @@ def save_simulation(
                     for cu in world.cultures.values()
                 ],
             )
+
+            if canon_reg is not None:
+                from simworld.canon import CanonRegistry
+
+                if isinstance(canon_reg, CanonRegistry):
+                    conn.executemany(
+                        """
+                        INSERT INTO canon_entities (
+                            id, entity_type, name, immutable, summary, immutable_fields_json,
+                            attributes_json, tags_json, era, source
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        [
+                            (
+                                ent.id,
+                                ent.entity_type.value,
+                                ent.name,
+                                int(ent.immutable),
+                                ent.summary,
+                                json.dumps(list(ent.immutable_fields)),
+                                json.dumps(ent.attributes),
+                                json.dumps(list(ent.tags)),
+                                ent.era,
+                                ent.source,
+                            )
+                            for ent in canon_reg.list_entities()
+                        ],
+                    )
+                    conn.executemany(
+                        """
+                        INSERT INTO historical_anchors (
+                            id, name, year, end_year, era, anchor_mode, event_type,
+                            impact_score, summary, immutable_facts_json, locked_entity_ids_json,
+                            allow_procedural_context, triggered, triggered_event_id
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        [
+                            (
+                                anc.id,
+                                anc.name,
+                                anc.year,
+                                anc.end_year,
+                                anc.era,
+                                anc.anchor_mode.value,
+                                anc.event_type,
+                                anc.impact_score,
+                                anc.summary,
+                                json.dumps(anc.immutable_facts),
+                                json.dumps(list(anc.locked_entity_ids)),
+                                int(anc.allow_procedural_context),
+                                int(anc.triggered),
+                                anc.triggered_event_id,
+                            )
+                            for anc in canon_reg.list_anchors()
+                        ],
+                    )
 
             conn.executemany(
                 """
@@ -1756,6 +1850,72 @@ def load_adventuring_parties(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_canon_entities(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted Canon Entities ordered by entity_type, id (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='canon_entities'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        rows = conn.execute(
+            "SELECT * FROM canon_entities ORDER BY entity_type ASC, id ASC"
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["immutable"] = bool(d["immutable"])
+            d["immutable_fields"] = json.loads(d.pop("immutable_fields_json"))
+            d["attributes"] = json.loads(d.pop("attributes_json"))
+            d["tags"] = json.loads(d.pop("tags_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_historical_anchors(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted Historical Anchors ordered by year, id (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_anchors'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        rows = conn.execute(
+            "SELECT * FROM historical_anchors ORDER BY year ASC, id ASC"
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["allow_procedural_context"] = bool(d["allow_procedural_context"])
+            d["triggered"] = bool(d["triggered"])
+            d["immutable_facts"] = json.loads(d.pop("immutable_facts_json"))
+            d["locked_entity_ids"] = json.loads(d.pop("locked_entity_ids_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_canon_constraints(db_path: str | Path) -> dict[str, Any]:
+    """Load persisted Canon Constraints dict from run_meta (returns {} for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT value FROM run_meta WHERE key = 'canon_constraints'"
+        ).fetchone()
+        if not row:
+            return {}
+        return dict(json.loads(row[0]))
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -2021,6 +2181,16 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 for cu in world.cultures.values()
             ],
             "ages": dynamic_ages,
+            "canon": (
+                {
+                    "entitiesCount": len(world.canon_registry.entities),
+                    "constraints": world.canon_registry.constraints.to_dict(),
+                    "anchors": [a.to_dict() for a in world.canon_registry.list_anchors()],
+                }
+                if getattr(world, "canon_registry", None) is not None
+                and hasattr(world.canon_registry, "list_anchors")
+                else None
+            ),
             "stats": result.stats,
         },
         "regions": [

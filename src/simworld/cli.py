@@ -24,7 +24,15 @@ from simworld.extractor import (
     run_batch_test,
     trace_lineage,
 )
-from simworld.storage import export_web_json, load_artifacts, load_dungeons, save_simulation
+from simworld.storage import (
+    export_web_json,
+    load_artifacts,
+    load_canon_constraints,
+    load_canon_entities,
+    load_dungeons,
+    load_historical_anchors,
+    save_simulation,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -70,6 +78,17 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=1.0,
         help="Multiplier for Abyssal Rift and Infernal Pact frequency (default: 1.0).",
+    )
+    p_run.add_argument(
+        "--canon",
+        type=str,
+        default=None,
+        help="Optional path to a custom canon JSON overlay file.",
+    )
+    p_run.add_argument(
+        "--canon-strict",
+        action="store_true",
+        help="Enforce CanonValidator in STRICT mode (raise on any canon violation).",
     )
 
     # 2. chronicle
@@ -153,6 +172,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_cau.add_argument("--top", type=int, default=5, help="Top multi-step domino chains to print (default: 5)")
     p_cau.add_argument("--event-id", type=int, default=None, help="Explain why a specific Event #ID happened & its cascade")
 
+    # 17. canon
+    p_can = sub.add_parser("canon", help="Inspect registered Canon Entities, Constraints, and Historical Anchors.")
+    p_can.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_can.add_argument("--type", dest="entity_type", type=str, default=None, help="Filter canon entities by type (e.g. DEITY, RACE, MAGICAL_LAW)")
+
     return parser
 
 
@@ -168,6 +192,8 @@ def main(argv: list[str] | None = None) -> int:
                 years=args.years,
                 snapshot_interval=args.snapshot_interval,
                 fiend_intensity=args.fiend_intensity,
+                canon_path=args.canon,
+                canon_strict=args.canon_strict,
             )
         )
         result = engine.run()
@@ -453,6 +479,32 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "causes":
         print(format_causes_report(args.db, top_n=args.top, event_id=args.event_id))
+        return 0
+
+    if args.command == "canon":
+        entities = load_canon_entities(args.db)
+        anchors = load_historical_anchors(args.db)
+        constraints = load_canon_constraints(args.db)
+        if args.entity_type:
+            needle = args.entity_type.strip().upper()
+            entities = [e for e in entities if e["entity_type"].upper() == needle]
+        print(f"=== CANON REGISTRY ({len(entities)} entities, {len(anchors)} historical anchors) ===")
+        if constraints:
+            print("\nConstraints:")
+            for k, v in sorted(constraints.items()):
+                if k == "custom_rules" and not v:
+                    continue
+                print(f"  - {k}: {v}")
+        if entities:
+            print("\nCanon Entities:")
+            for e in entities:
+                lock = "IMMUTABLE" if e["immutable"] else "MUTABLE"
+                print(f"  [{e['entity_type']:<20}] {e['id']:<32} | {e['name']} ({lock}; src={e['source']})")
+        if anchors:
+            print("\nHistorical Anchors:")
+            for a in anchors:
+                status = f"TRIGGERED (Event #{a['triggered_event_id']})" if a["triggered"] else a["anchor_mode"]
+                print(f"  Y{int(a['year']):>6} | {a['id']:<30} | {a['name']} [{status}]")
         return 0
 
     return 1

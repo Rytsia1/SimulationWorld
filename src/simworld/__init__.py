@@ -1,5 +1,20 @@
 """SimWorld: Headless, deterministic, tick-based autonomous fantasy history simulator."""
 
+from simworld.canon import (
+    AnchorMode,
+    CanonConstraints,
+    CanonEntity,
+    CanonEntityType,
+    CanonRegistry,
+    CanonValidator,
+    CanonViolation,
+    CanonViolationError,
+    EnforcementMode,
+    HistoricalAnchor,
+    ValidationResult,
+    load_canon_with_overlay,
+    load_default_canon,
+)
 from simworld.engine import SimulationConfig, SimulationEngine, SimulationResult, TickResult
 from simworld.persistence import (
     CheckpointInfo,
@@ -43,15 +58,25 @@ from simworld.models import (
 )
 
 __all__ = [
+    "AnchorMode",
     "Biome",
+    "CanonConstraints",
+    "CanonEntity",
+    "CanonEntityType",
+    "CanonRegistry",
+    "CanonValidator",
+    "CanonViolation",
+    "CanonViolationError",
     "Character",
     "CheckpointInfo",
     "DiplomacyRelation",
     "DiplomacyStatus",
+    "EnforcementMode",
     "EventLog",
     "Faction",
     "FactionTier",
     "GlobalThreat",
+    "HistoricalAnchor",
     "Region",
     "RunnerConfig",
     "RunnerState",
@@ -67,6 +92,7 @@ __all__ = [
     "TECH_CATALOG",
     "TickResult",
     "UpdateBuffer",
+    "ValidationResult",
     "War",
     "World",
     "WorldDelta",
@@ -75,6 +101,8 @@ __all__ = [
     "YearlySnapshot",
     "apply_update_to_frame",
     "deserialize_engine_state",
+    "load_canon_with_overlay",
+    "load_default_canon",
     "measure_max_tick_throughput",
     "serialize_engine_state",
 ]

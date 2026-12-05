@@ -773,7 +773,7 @@ def _step_tiefling_emergence(
 
     new_sid = world.allocate_settlement_id()
     founder = spawn_char_fn(world, "", "tiefling", rng.randint(22, 34), None, new_sid, "FOUNDER", rng)
-    inherited = {t for t in host.known_techs if rng.random() < 0.75}
+    inherited = {t for t in sorted(host.known_techs) if rng.random() < 0.75}
     colony = Settlement(
         id=new_sid,
         name=dest.name,

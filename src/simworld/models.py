@@ -836,6 +836,7 @@ class World:
     map_width: int = 60
     map_height: int = 60
     world_map: object | None = None
+    canon_registry: object | None = None
     dragon_population: int = 35
     extinct: bool = False
     extinction_year: int | None = None

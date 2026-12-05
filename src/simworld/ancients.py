@@ -169,6 +169,29 @@ def initialize_ancient_civilizations(world: World, rng: random.Random) -> None:
         fall_year = rng.randint(int(f_min), int(f_max))
         race_label = str(tmpl["race_label"])
         fall_cause = str(tmpl["fall_cause"])
+        pinned_artifact_name: str | None = None
+
+        # Honor any explicitly pinned canonical facts for this ancient civilization
+        canon_reg = getattr(world, "canon_registry", None)
+        if canon_reg is not None:
+            from simworld.canon import CanonRegistry
+
+            if isinstance(canon_reg, CanonRegistry):
+                canon_ent = canon_reg.get_entity(f"ancient_civ:{cid}")
+                if canon_ent is not None:
+                    attrs = canon_ent.attributes
+                    if attrs.get("pinned_name"):
+                        civ_name = str(attrs["pinned_name"])
+                    if attrs.get("pinned_ruin_name"):
+                        ruin_site_name = str(attrs["pinned_ruin_name"])
+                    if attrs.get("pinned_rise_year") is not None:
+                        rise_year = int(attrs["pinned_rise_year"])
+                    if attrs.get("pinned_fall_year") is not None:
+                        fall_year = int(attrs["pinned_fall_year"])
+                    if attrs.get("fall_cause"):
+                        fall_cause = str(attrs["fall_cause"])
+                    if attrs.get("pinned_artifact_name"):
+                        pinned_artifact_name = str(attrs["pinned_artifact_name"])
 
         # 1. Create permanent Year-0 Primordial Ruin (LivingDungeon)
         did = world.allocate_dungeon_id()
@@ -202,6 +225,8 @@ def initialize_ancient_civilizations(world: World, rng: random.Random) -> None:
         # 2. Create buried Pre-Timeline Ancient Artifact slumbering inside the Primordial Ruin!
         art_arch = str(tmpl["artifact_archetype"])
         art_name = rng.choice(tmpl["artifact_names"])  # type: ignore[arg-type]
+        if pinned_artifact_name:
+            art_name = pinned_artifact_name
         mil, res, dip, dfn, af, summary = _build_artifact_stats(art_arch, is_cursed=False)
         aid = world.allocate_artifact_id()
         art_origin_year = rng.randint(rise_year + 250, fall_year - 200)

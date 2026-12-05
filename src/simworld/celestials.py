@@ -679,7 +679,7 @@ def _step_aasimar_emergence(
 
     new_sid = world.allocate_settlement_id()
     founder = spawn_char_fn(world, "", "aasimar", rng.randint(24, 42), None, new_sid, "FOUNDER", rng)
-    inherited = {t for t in host.known_techs if rng.random() < 0.78}
+    inherited = {t for t in sorted(host.known_techs) if rng.random() < 0.78}
     colony = Settlement(
         id=new_sid,
         name=dest.name,

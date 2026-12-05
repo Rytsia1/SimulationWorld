@@ -1,0 +1,279 @@
+{
+  "version": 1,
+  "constraints": {
+    "allow_new_deities": false,
+    "allow_forgotten_domain_ascension": true,
+    "allow_new_races": false,
+    "allow_emergent_canonical_races": true,
+    "allow_modify_immutable_entities": false,
+    "allow_duplicate_unique_artifacts": false,
+    "allow_alter_historical_anchors": false,
+    "allow_break_magical_laws": false,
+    "max_legendary_artifacts": 18,
+    "enforcement_mode": "REJECT",
+    "custom_rules": {}
+  },
+  "entities": [
+    {
+      "id": "continent:shattered_continent",
+      "entity_type": "CONTINENT",
+      "name": "The Shattered Continent",
+      "immutable": true,
+      "summary": "A 60x60 bounded fantasy continent ringed by oceans, with an eastern volcanic dragon corridor and western coastal landing shores.",
+      "immutable_fields": ["id", "name", "width", "height", "eastern_corridor"],
+      "attributes": {
+        "width": 60,
+        "height": 60,
+        "eastern_corridor": "VOLCANIC",
+        "western_landing_biome": "COASTAL"
+      },
+      "tags": ["geography", "core_canon"],
+      "era": "Primordial"
+    },
+    {
+      "id": "magic_law:the_weave",
+      "entity_type": "MAGICAL_LAW",
+      "name": "Law of The Weave",
+      "immutable": true,
+      "summary": "All arcane craft draws from The Weave; reckless forbidden rituals fracture stability and unleash Spellplagues and Dead Magic Zones.",
+      "immutable_fields": ["id", "name", "spellplague_consequence"],
+      "attributes": {
+        "stability_scale": [0.0, 100.0],
+        "spellplague_consequence": "dead_magic_zone_and_apex_loss"
+      },
+      "tags": ["magic", "cosmology", "core_canon"],
+      "era": "Primordial"
+    },
+    {
+      "id": "magic_law:ley_conduits",
+      "entity_type": "MAGICAL_LAW",
+      "name": "Law of Continental Ley Meridians",
+      "immutable": true,
+      "summary": "Four continental Ley Lines intersect into Ley Nexuses that channel ambient arcane flux across the continent.",
+      "immutable_fields": ["id", "name", "ley_line_count"],
+      "attributes": {
+        "ley_line_count": 4
+      },
+      "tags": ["magic", "geography", "core_canon"],
+      "era": "Primordial"
+    },
+    {
+      "id": "ancient_civ:aether_spires",
+      "entity_type": "ANCIENT_CIVILIZATION",
+      "name": "The Aetherial Spires",
+      "immutable": true,
+      "summary": "Pre-timeline arcane empire felled by the First Hubris Weave Collapse, leaving High Aether-Script and Mythallar Resonance.",
+      "immutable_fields": ["id", "archetype", "language_name", "secret_id", "fall_cause"],
+      "attributes": {
+        "archetype": "ARCANE_SPIRES",
+        "language_name": "High Aether-Script",
+        "secret_id": "mythallar_resonance",
+        "fall_cause": "a pre-timeline Weave Collapse (the First Hubris)"
+      },
+      "tags": ["ancient", "pre_timeline", "core_canon"],
+      "era": "Pre-Timeline"
+    },
+    {
+      "id": "ancient_civ:deep_forge",
+      "entity_type": "ANCIENT_CIVILIZATION",
+      "name": "The Deepforge Concord",
+      "immutable": true,
+      "summary": "Pre-timeline subterranean runesmith empire felled by an Abyssal Breach, leaving Runic Khazad-Glyph and Runic Golemcraft.",
+      "immutable_fields": ["id", "archetype", "language_name", "secret_id", "fall_cause"],
+      "attributes": {
+        "archetype": "DEEP_FORGE",
+        "language_name": "Runic Khazad-Glyph",
+        "secret_id": "runic_golemcraft",
+        "fall_cause": "an awakened subterranean Abyssal Breach"
+      },
+      "tags": ["ancient", "pre_timeline", "core_canon"],
+      "era": "Pre-Timeline"
+    },
+    {
+      "id": "ancient_civ:wyrm_speakers",
+      "entity_type": "ANCIENT_CIVILIZATION",
+      "name": "The First Wyrm-Speakers",
+      "immutable": true,
+      "summary": "Pre-timeline elder dragonkin covenant felled by the First Great Wyrmfire Reckoning, leaving Old Wyrm-Tongue and Wyrm-Tongue Wards.",
+      "immutable_fields": ["id", "archetype", "language_name", "secret_id", "fall_cause"],
+      "attributes": {
+        "archetype": "WYRM_SPEAKERS",
+        "language_name": "Old Wyrm-Tongue",
+        "secret_id": "wyrm_tongue_wards",
+        "fall_cause": "the First Great Wyrmfire Reckoning"
+      },
+      "tags": ["ancient", "pre_timeline", "core_canon"],
+      "era": "Pre-Timeline"
+    },
+    {
+      "id": "ancient_civ:star_navigators",
+      "entity_type": "ANCIENT_CIVILIZATION",
+      "name": "The Sunken Star-Navigators",
+      "immutable": true,
+      "summary": "Pre-timeline pelagic seafarers felled by the Great Sinking & Phylactery Tide, leaving Pelagic Star-Cant and Astral Ley-Weaving.",
+      "immutable_fields": ["id", "archetype", "language_name", "secret_id", "fall_cause"],
+      "attributes": {
+        "archetype": "STAR_NAVIGATORS",
+        "language_name": "Pelagic Star-Cant",
+        "secret_id": "astral_ley_weaving",
+        "fall_cause": "the Great Sinking & Phylactery Tide"
+      },
+      "tags": ["ancient", "pre_timeline", "core_canon"],
+      "era": "Pre-Timeline"
+    },
+    {
+      "id": "artifact:dawnbreaker",
+      "entity_type": "UNIQUE_ARTIFACT",
+      "name": "Dawnbreaker",
+      "immutable": true,
+      "summary": "One-of-a-kind mythic radiant blade; no duplicate blade may bear its canonical identity.",
+      "immutable_fields": ["id", "name", "archetype"],
+      "attributes": {
+        "archetype": "Blade",
+        "is_cursed": false
+      },
+      "tags": ["artifact", "unique", "core_canon"],
+      "era": "Mythic"
+    },
+    {
+      "id": "artifact:codex_first_weave",
+      "entity_type": "UNIQUE_ARTIFACT",
+      "name": "Codex of the First Weave",
+      "immutable": true,
+      "summary": "Primordial grimoire forged by the Aetherial Spires before Year 0.",
+      "immutable_fields": ["id", "name", "archetype"],
+      "attributes": {
+        "archetype": "Grimoire",
+        "is_cursed": false
+      },
+      "tags": ["artifact", "unique", "pre_timeline"],
+      "era": "Pre-Timeline"
+    },
+    {
+      "id": "artifact:aegis_khaz_barak",
+      "entity_type": "UNIQUE_ARTIFACT",
+      "name": "Aegis of Khaz-Barak",
+      "immutable": true,
+      "summary": "Primordial runic bulwark forged by the Deepforge Concord before Year 0.",
+      "immutable_fields": ["id", "name", "archetype"],
+      "attributes": {
+        "archetype": "Aegis",
+        "is_cursed": false
+      },
+      "tags": ["artifact", "unique", "pre_timeline"],
+      "era": "Pre-Timeline"
+    },
+    {
+      "id": "artifact:firstfang_drakkaris",
+      "entity_type": "UNIQUE_ARTIFACT",
+      "name": "Firstfang of Drakkaris",
+      "immutable": true,
+      "summary": "Primordial wyrm-forged blade of the First Wyrm-Speakers.",
+      "immutable_fields": ["id", "name", "archetype"],
+      "attributes": {
+        "archetype": "Blade",
+        "is_cursed": false
+      },
+      "tags": ["artifact", "unique", "pre_timeline"],
+      "era": "Pre-Timeline"
+    },
+    {
+      "id": "artifact:astrolabe_thalassor",
+      "entity_type": "UNIQUE_ARTIFACT",
+      "name": "Astrolabe of Thalassor",
+      "immutable": true,
+      "summary": "Primordial celestial navigation relic of the Sunken Star-Navigators.",
+      "immutable_fields": ["id", "name", "archetype"],
+      "attributes": {
+        "archetype": "Relic",
+        "is_cursed": false
+      },
+      "tags": ["artifact", "unique", "pre_timeline"],
+      "era": "Pre-Timeline"
+    }
+  ],
+  "historical_anchors": [
+    {
+      "id": "anchor:first_delving_breach",
+      "name": "The Abyssal Breach of the First Delving",
+      "year": -2900,
+      "era": "Pre-Timeline",
+      "anchor_mode": "PRE_TIMELINE",
+      "event_type": "ANCIENT_CATACLYSM",
+      "impact_score": 10,
+      "summary": "The Deepforge runesmiths pierced an Abyssal seal beneath the mountains, sealing their empire in primordial ruins.",
+      "immutable_facts": {
+        "ancient_civ_id": "deep_forge",
+        "cause": "an awakened subterranean Abyssal Breach"
+      },
+      "locked_entity_ids": ["ancient_civ:deep_forge"],
+      "allow_procedural_context": true
+    },
+    {
+      "id": "anchor:first_hubris",
+      "name": "The First Hubris (Primordial Weave Collapse)",
+      "year": -2500,
+      "era": "Pre-Timeline",
+      "anchor_mode": "PRE_TIMELINE",
+      "event_type": "ANCIENT_CATACLYSM",
+      "impact_score": 10,
+      "summary": "Overreaching arcana shattered the Aetherial Spires in a pre-timeline Weave Collapse.",
+      "immutable_facts": {
+        "ancient_civ_id": "aether_spires",
+        "cause": "a pre-timeline Weave Collapse (the First Hubris)"
+      },
+      "locked_entity_ids": ["ancient_civ:aether_spires", "magic_law:the_weave"],
+      "allow_procedural_context": true
+    },
+    {
+      "id": "anchor:wyrmfire_reckoning",
+      "name": "The First Great Wyrmfire Reckoning",
+      "year": -1500,
+      "era": "Pre-Timeline",
+      "anchor_mode": "PRE_TIMELINE",
+      "event_type": "ANCIENT_CATACLYSM",
+      "impact_score": 9,
+      "summary": "Elder wyrms scoured the eastern volcanic citadels of the First Wyrm-Speakers.",
+      "immutable_facts": {
+        "ancient_civ_id": "wyrm_speakers",
+        "cause": "the First Great Wyrmfire Reckoning"
+      },
+      "locked_entity_ids": ["ancient_civ:wyrm_speakers"],
+      "allow_procedural_context": true
+    },
+    {
+      "id": "anchor:great_sinking",
+      "name": "The Great Sinking & Phylactery Tide",
+      "year": -1000,
+      "era": "Pre-Timeline",
+      "anchor_mode": "PRE_TIMELINE",
+      "event_type": "ANCIENT_CATACLYSM",
+      "impact_score": 9,
+      "summary": "The pelagic observatories of the Star-Navigators vanished beneath the waves.",
+      "immutable_facts": {
+        "ancient_civ_id": "star_navigators",
+        "cause": "the Great Sinking & Phylactery Tide"
+      },
+      "locked_entity_ids": ["ancient_civ:star_navigators"],
+      "allow_procedural_context": true
+    },
+    {
+      "id": "anchor:riftfall_arrival",
+      "name": "The Riftfall Arrival of the 100 Outsiders",
+      "year": 1,
+      "era": "Age of Arrival",
+      "anchor_mode": "YEAR_ZERO",
+      "event_type": "HUMAN_ARRIVAL",
+      "impact_score": 9,
+      "summary": "100 Outsider Humans arrived on the western coast at Riftfall Haven, entering a continent already inhabited by native Elves, Dwarves, Dragonborn, and Halflings.",
+      "immutable_facts": {
+        "landing_settlement": "Riftfall Haven",
+        "starting_human_population": 100,
+        "year": 1,
+        "zero_hybrid_races_at_year_zero": true
+      },
+      "locked_entity_ids": ["continent:shattered_continent", "race:human"],
+      "allow_procedural_context": true
+    }
+  ]
+}

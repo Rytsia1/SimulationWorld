@@ -13,8 +13,10 @@ import threading
 from typing import Any, Iterator
 import zlib
 
+from simworld import canon as _canon
 from simworld import models as _models
 from simworld import world_map as _world_map
+from simworld.canon import AnchorMode, CanonEntityType, EnforcementMode
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.models import Biome, DiplomacyStatus, FactionTier
 from simworld.world_map import WorldMap
@@ -49,15 +51,18 @@ CREATE INDEX IF NOT EXISTS idx_session_checkpoints_sid_year
 
 # Explicit allow-lists for safe, lossless typed JSON serialization (no pickle).
 _ENUM_REGISTRY: dict[str, type[Enum]] = {
+    "AnchorMode": AnchorMode,
     "Biome": Biome,
+    "CanonEntityType": CanonEntityType,
     "DiplomacyStatus": DiplomacyStatus,
+    "EnforcementMode": EnforcementMode,
     "FactionTier": FactionTier,
 }
 
 _DATACLASS_REGISTRY: dict[str, type[Any]] = {
     "SimulationConfig": SimulationConfig,
 }
-for _mod in (_models, _world_map):
+for _mod in (_models, _world_map, _canon):
     for _name in dir(_mod):
         _obj = getattr(_mod, _name)
         if isinstance(_obj, type) and is_dataclass(_obj):

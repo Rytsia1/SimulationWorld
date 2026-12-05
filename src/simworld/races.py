@@ -168,6 +168,14 @@ def step_emergent_races_decadal(
                 world.human_elf_peace_years[pair] = nxt
 
                 if nxt >= 50 and h.minority_race is None and e.minority_race is None:
+                    if world.canon_registry is not None:
+                        from simworld.canon import CanonRegistry, CanonValidator
+
+                        if isinstance(world.canon_registry, CanonRegistry):
+                            if not CanonValidator(world.canon_registry).validate_race(
+                                "half_elf", "Half-Elf", is_emergent=True
+                            ).valid:
+                                continue
                     host = h if rng.random() < 0.65 else e
                     host.minority_race = "half_elf"
                     first_ever = "half_elf" not in world.emerged_races
@@ -222,6 +230,14 @@ def step_emergent_races_decadal(
             continue
         is_frontier_military = s.race in ("Human", "Dragonborn") or s.is_danger_zone
         if is_frontier_military and s.conflict_heat >= 4 and world.year >= 80:
+            if world.canon_registry is not None:
+                from simworld.canon import CanonRegistry, CanonValidator
+
+                if isinstance(world.canon_registry, CanonRegistry):
+                    if not CanonValidator(world.canon_registry).validate_race(
+                        "half_orc", "Half-Orc", is_emergent=True
+                    ).valid:
+                        continue
             if rng.random() < 0.42:
                 s.minority_race = "half_orc"
                 s.conflict_heat = 0
@@ -325,7 +341,7 @@ def _found_hybrid_settlement(
     new_sid = world.allocate_settlement_id()
     founder = spawn_char_fn(world, "", subrace_id, rng.randint(20, 32), None, new_sid, "FOUNDER", rng)
 
-    inherited = {t for t in origin.known_techs if rng.random() < 0.72}
+    inherited = {t for t in sorted(origin.known_techs) if rng.random() < 0.72}
     colony = Settlement(
         id=new_sid,
         name=dest.name,

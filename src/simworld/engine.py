@@ -22,7 +22,14 @@ from simworld.artifacts import (
     transfer_artifacts_on_succession,
     try_rediscover_buried_artifact,
 )
+from simworld.canon import (
+    AnchorMode,
+    CanonRegistry,
+    CanonValidator,
+    load_canon_with_overlay,
+)
 from simworld.causality import CausalityTracker
+from simworld.config import SimulationConfig
 from simworld.celestials import initialize_settlement_faith, update_divine_balance
 from simworld.cultures import (
     celebrate_royal_funeral,
@@ -156,15 +163,6 @@ from simworld.worldgen import (
 )
 
 
-@dataclass
-class SimulationConfig:
-    seed: int = 42
-    years: int = 10_000
-    snapshot_interval: int = 10
-    max_active_settlements: int = 20
-    fiend_intensity: float = 1.0
-
-
 @dataclass(slots=True)
 class TickResult:
     """Lightweight structured summary returned by each single-year step_year() call."""
@@ -197,7 +195,13 @@ class SimulationEngine:
     def __init__(self, config: SimulationConfig) -> None:
         self.config = config
         self.rng = random.Random(config.seed)
+        self.canon: CanonRegistry = load_canon_with_overlay(
+            config.canon_path,
+            strict=config.canon_strict,
+        )
+        self.canon_validator: CanonValidator = CanonValidator(self.canon)
         self.world = create_initial_world(config.seed, self.rng)
+        self.world.canon_registry = self.canon
         initialize_eco_zones(self.world, self.rng)
         initialize_shadow_orders(self.world, self.rng)
         for s in self.world.settlements.values():
@@ -305,6 +309,15 @@ class SimulationEngine:
         engine._causality = CausalityTracker.from_state_dict(state["causality"])  # type: ignore[arg-type]
         engine._initialized = bool(state["initialized"])
         engine._ticks_completed = int(state["ticks_completed"])  # type: ignore[arg-type]
+        if isinstance(engine.world.canon_registry, CanonRegistry):
+            engine.canon = engine.world.canon_registry
+        else:
+            engine.canon = load_canon_with_overlay(
+                engine.config.canon_path,
+                strict=engine.config.canon_strict,
+            )
+            engine.world.canon_registry = engine.canon
+        engine.canon_validator = CanonValidator(engine.canon)
         return engine
 
     def _emit(
@@ -342,7 +355,7 @@ class SimulationEngine:
             for s in self.world.settlements.values()
             if s.id != 1
         )
-        self._emit(
+        ev = self._emit(
             event_type="HUMAN_ARRIVAL",
             impact_score=9,
             actor_ids=[founder.id],
@@ -353,8 +366,31 @@ class SimulationEngine:
                 f"{native_summary}."
             ),
         )
+        if self.config.enable_canon_anchors:
+            for anchor in self.canon.anchors_for_year(1, mode=AnchorMode.YEAR_ZERO):
+                if anchor.event_type == "HUMAN_ARRIVAL" and not anchor.triggered:
+                    anchor.triggered = True
+                    anchor.triggered_event_id = ev.id
         self._record_snapshot(migration_year=False)
         self._initialized = True
+
+    def _trigger_historical_anchors_for_year(self) -> None:
+        """Emit any untriggered canonical TIMELINE_EVENT anchors scheduled for the current year."""
+        if not self.config.enable_canon_anchors:
+            return
+        for anchor in self.canon.anchors_for_year(self.world.year, mode=AnchorMode.TIMELINE_EVENT):
+            if anchor.triggered:
+                continue
+            summary = anchor.summary or f"CANONICAL HISTORICAL ANCHOR: {anchor.name} (Year {anchor.year})."
+            ev = self._emit(
+                event_type=anchor.event_type,
+                impact_score=anchor.impact_score,
+                actor_ids=[],
+                settlement_id=None,
+                summary=summary,
+            )
+            anchor.triggered = True
+            anchor.triggered_event_id = ev.id
 
     def step_year(self, capture_snapshot: bool | None = None) -> TickResult:
         """Advance the simulation by exactly one year (1 tick = 1 year).
@@ -386,6 +422,7 @@ class SimulationEngine:
         target_year = self._ticks_completed + 1
         self.world.year = target_year
 
+        self._trigger_historical_anchors_for_year()
         migration_year = self._run_year_pipeline()
 
         living = self.world.living_settlements()
@@ -605,6 +642,10 @@ class SimulationEngine:
             "causal_links_total": self._causality.linked_count,
             "causal_chains_count": len(self._causality.root_ids_with_children),
             "longest_causal_chain": self._causality.max_chain_depth,
+            "canon_entities": len(self.canon.entities),
+            "canon_anchors": len(self.canon.anchors),
+            "canon_checks_passed": self.canon.checks_passed,
+            "canon_violations_blocked": self.canon.violations_blocked,
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -1665,7 +1706,7 @@ class SimulationEngine:
             col_house = founder.house
             self._register_character(founder)
 
-            inherited_techs = {t for t in s.known_techs if self.rng.random() < 0.78}
+            inherited_techs = {t for t in sorted(s.known_techs) if self.rng.random() < 0.78}
             colony = Settlement(
                 id=new_sid,
                 name=target.name,

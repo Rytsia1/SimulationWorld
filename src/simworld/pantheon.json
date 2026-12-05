@@ -21,7 +21,7 @@
       "epithet": "Mother of the Hearth",
       "domain": "LIFE",
       "alignment": "GOOD",
-      "preferred_races": ["halfling_stout", "human", "dwarf_hill"],
+      "preferred_races": ["stout_halfling", "human", "hill_dwarf"],
       "orthodox_sect": "The Hearthkeepers",
       "schism_sects": ["The Crimson Menders", "Sisters of Quiet Mercy"],
       "passive_modifiers": {
@@ -36,7 +36,7 @@
       "epithet": "The Endless Quill",
       "domain": "KNOWLEDGE",
       "alignment": "NEUTRAL",
-      "preferred_races": ["elf_high", "human", "half_elf"],
+      "preferred_races": ["high_elf", "human", "half_elf"],
       "orthodox_sect": "The Sealed Archive",
       "schism_sects": ["The Open Ink", "Seekers of the Unwritten"],
       "passive_modifiers": {
@@ -51,7 +51,7 @@
       "epithet": "The World-Anvil",
       "domain": "FORGE",
       "alignment": "GOOD",
-      "preferred_races": ["dwarf_mountain", "dwarf_hill", "dragonborn_metallic"],
+      "preferred_races": ["mountain_dwarf", "hill_dwarf", "dragonborn_metallic"],
       "orthodox_sect": "The Stone-Bound",
       "schism_sects": ["The Emberwrights", "Hammers of the Deep"],
       "passive_modifiers": {
@@ -66,7 +66,7 @@
       "epithet": "The Root-Mother",
       "domain": "NATURE",
       "alignment": "NEUTRAL",
-      "preferred_races": ["elf_wood", "halfling_lightfoot", "halfling_stout"],
+      "preferred_races": ["wood_elf", "lightfoot_halfling", "stout_halfling"],
       "orthodox_sect": "Wardens of the Canopy",
       "schism_sects": ["The Thorn-Reclaimers", "Circle of the Wild Hunt"],
       "passive_modifiers": {
@@ -111,7 +111,7 @@
       "epithet": "The Smiling Mask",
       "domain": "TRICKERY",
       "alignment": "NEUTRAL",
-      "preferred_races": ["halfling_lightfoot", "tiefling", "half_elf"],
+      "preferred_races": ["lightfoot_halfling", "tiefling", "half_elf"],
       "orthodox_sect": "The Gilded Coin",
       "schism_sects": ["The Whispering Knife", "The Unseen Ledger"],
       "passive_modifiers": {
@@ -126,7 +126,7 @@
       "epithet": "The Silent Ferryman",
       "domain": "DEATH",
       "alignment": "NEUTRAL",
-      "preferred_races": ["elf_dark", "tiefling"],
+      "preferred_races": ["dark_elf", "tiefling"],
       "orthodox_sect": "Keepers of the Final Ledger",
       "schism_sects": ["The Ash-Reapers", "Order of the Pale Hour"],
       "passive_modifiers": {
@@ -141,7 +141,7 @@
       "epithet": "Mistress of the Hollow Veil",
       "domain": "DARKNESS",
       "alignment": "EVIL",
-      "preferred_races": ["elf_dark", "dragonborn_chromatic", "tiefling"],
+      "preferred_races": ["dark_elf", "dragonborn_chromatic", "tiefling"],
       "orthodox_sect": "The Deep Covenant",
       "schism_sects": ["The Night-Eaters", "Weavers of the Eclipse"],
       "passive_modifiers": {

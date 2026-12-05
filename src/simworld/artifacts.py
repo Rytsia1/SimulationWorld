@@ -63,7 +63,14 @@ def forge_legendary_artifact(
     is_cursed: bool = False,
 ) -> LegendaryArtifact | None:
     """Forge a unique named Legendary Artifact and initialize its Object Biography."""
-    if len(world.artifacts) >= MAX_ARTIFACTS or not settlement.alive:
+    canon_reg = getattr(world, "canon_registry", None)
+    max_artifacts = MAX_ARTIFACTS
+    if canon_reg is not None:
+        from simworld.canon import CanonRegistry
+
+        if isinstance(canon_reg, CanonRegistry):
+            max_artifacts = canon_reg.constraints.max_legendary_artifacts
+    if len(world.artifacts) >= max_artifacts or not settlement.alive:
         return None
     if archetype not in HEROIC_NAMES:
         archetype = "Relic"
@@ -75,6 +82,19 @@ def forge_legendary_artifact(
         base_name = f"{rng.choice(pool)} of {settlement.name}"
     if base_name in used_names:
         base_name = f"{base_name} #{len(world.artifacts) + 1}"
+
+    if canon_reg is not None:
+        from simworld.canon import CanonRegistry, CanonValidator
+
+        if isinstance(canon_reg, CanonRegistry):
+            res = CanonValidator(canon_reg).validate_artifact(
+                name=base_name,
+                archetype=archetype,
+                existing_names=used_names,
+                current_count=len(world.artifacts),
+            )
+            if not res.valid:
+                return None
 
     mil, res, dip, dfn, af, summary = _build_artifact_stats(archetype, is_cursed)
     creator_name = f"{creator.name} of House {creator.house}" if creator else f"Artisans of {settlement.name}"
