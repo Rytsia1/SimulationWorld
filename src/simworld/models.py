@@ -111,6 +111,18 @@ class Character:
     phylactery_settlement_id: int | None = None
     reformed_count: int = 0
     children_count: int = 0
+    # Phase 7: Full Character Profile, Family Tree & Hereditary Bloodline Traits
+    personality: str = "Balanced"
+    skills: dict[str, int] = field(default_factory=dict)
+    occupation: str = "Noble"
+    education: str = "Court Tutelage"
+    goals: list[str] = field(default_factory=list)
+    religion: str | None = None
+    reputation: float = 0.0
+    second_parent_id: int | None = None
+    spouse_id: int | None = None
+    children_ids: list[int] = field(default_factory=list)
+    hereditary_traits: list[str] = field(default_factory=list)
 
     def trait(self, key: str) -> float:
         return self.traits.get(key, 0.5)
@@ -162,6 +174,14 @@ class NobleHouse:
     marriages_count: int = 0
     assassinations_plotted: int = 0
     claims_pressed: int = 0
+    # Phase 7: Enriched Dynasty Identity, Bloodline & Cadet Branches
+    motto: str = "Honor Through Endurance"
+    heraldry: str = "Argent Shield, Azure Chevron"
+    founder_id: int | None = None
+    head_id: int | None = None
+    bloodline_traits: list[str] = field(default_factory=list)
+    parent_house_name: str | None = None
+    generation_count: int = 1
 
 
 @dataclass(slots=True)
@@ -884,6 +904,7 @@ class World:
     ancient_civilizations: dict[str, AncientCivilization] = field(default_factory=dict)
     cultures: dict[str, Culture] = field(default_factory=dict)
     languages: dict[str, object] = field(default_factory=dict)  # lang_id -> Language
+    social_network: dict[int, object] = field(default_factory=dict)  # rel_id -> CharacterRelationship
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -925,6 +946,7 @@ class World:
     next_migration_id: int = 1
     next_culture_id: int = 1
     next_language_id: int = 1
+    next_relationship_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -1049,3 +1071,8 @@ class World:
         lid = f"lang_{self.next_language_id}"
         self.next_language_id += 1
         return lid
+
+    def allocate_relationship_id(self) -> int:
+        rid = self.next_relationship_id
+        self.next_relationship_id += 1
+        return rid

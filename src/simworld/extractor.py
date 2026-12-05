@@ -832,12 +832,50 @@ def format_houses_report(db_path: str | Path, limit: int = 15) -> str:
         span = f"Y{h['founded_year']}-" + (f"Y{h['extinct_year']}" if h["extinct_year"] is not None else "alive")
         allies = ", ".join(h["married_houses"][:3]) or "-"
         rivals = ", ".join(h["rival_houses"][:3]) or "-"
+        cadet = f" (Cadet of {h['parent_house_name']})" if h.get("parent_house_name") else ""
+        bt = ", ".join(h.get("bloodline_traits") or []) or "none"
         lines.append(
             f"{h['name']:<16} | {h['race']:<11} | {span:<13} | {h['prestige']:5.0f} | "
             f"{h['marriages_count']:4d} | {h['claims_pressed']:3d} | {h['assassinations_plotted']:4d} | "
-            f"M:[{allies}] R:[{rivals}]"
+            f"M:[{allies}] R:[{rivals}]{cadet}"
+        )
+        lines.append(
+            f"   Motto: \"{h.get('motto', 'Honor Through Endurance')}\" | Heraldry: {h.get('heraldry', 'N/A')} | "
+            f"Gen {h.get('generation_count', 1)} | Bloodline: {bt}"
         )
     return "\n".join(lines)
+
+
+def format_character_bio_report(
+    db_path: str | Path,
+    *,
+    char_id: int | None = None,
+    house: str | None = None,
+) -> str:
+    """Step 7.6: Format a strictly event-grounded historical biography from a simulation DB."""
+    from simworld.characters import format_character_biography, generate_character_biography_from_db
+
+    target_id = char_id
+    if target_id is None:
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        try:
+            if house:
+                row = conn.execute(
+                    "SELECT id FROM characters WHERE LOWER(house) = LOWER(?) ORDER BY reputation DESC, id ASC LIMIT 1",
+                    (house,),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT id FROM characters ORDER BY reputation DESC, id ASC LIMIT 1"
+                ).fetchone()
+            if row is None:
+                return "No matching character found in database."
+            target_id = int(row["id"])
+        finally:
+            conn.close()
+    bio = generate_character_biography_from_db(db_path, target_id)
+    return format_character_biography(bio)
 
 
 def format_migrations_report(db_path: str | Path, limit: int = 20) -> str:

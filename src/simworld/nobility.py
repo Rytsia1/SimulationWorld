@@ -27,30 +27,132 @@ _REGENT_NAMES: tuple[str, ...] = (
     "Lucian", "Margery", "Oswin", "Rowena", "Soren", "Vivienne",
 )
 
+_DYNASTY_MOTTOS: tuple[str, ...] = (
+    "Honor Through Endurance",
+    "By Blade and Charter",
+    "From Ash We Rise",
+    "Ever Vigilant, Never Broken",
+    "Crown, Kin, and Covenant",
+    "Blood Remembers the Oath",
+    "Through Storm and Starlight",
+    "Stone Holds, Steel Prevails",
+    "Wealth Follows Wisdom",
+    "First in the Breach",
+    "Roots Deep, Branches High",
+    "Light Against the Long Night",
+)
 
-def ensure_noble_house(world: World, house_name: str, race: str = "Human", founded_year: int | None = None) -> NobleHouse:
-    """Ensure a first-class NobleHouse entry exists for house_name."""
+_HERALDRY_FIELDS: tuple[str, ...] = ("Argent", "Azure", "Gules", "Sable", "Vert", "Or", "Purpure")
+_HERALDRY_CHARGES: tuple[str, ...] = (
+    "Crowned Wyrm", "Iron Tower", "Golden Stag", "Twin Oars", "Starlit Oak",
+    "Crossed Halberds", "Silver Compass", "Obsidian Anvil", "Crescent Hawk", "Radiant Sun",
+)
+
+
+def _deterministic_house_identity(house_name: str) -> tuple[str, str]:
+    h = sum((idx + 1) * ord(ch) for idx, ch in enumerate(house_name))
+    motto = _DYNASTY_MOTTOS[h % len(_DYNASTY_MOTTOS)]
+    f1 = _HERALDRY_FIELDS[h % len(_HERALDRY_FIELDS)]
+    f2 = _HERALDRY_FIELDS[(h // 7 + 2) % len(_HERALDRY_FIELDS)]
+    if f2 == f1:
+        f2 = _HERALDRY_FIELDS[(h + 1) % len(_HERALDRY_FIELDS)]
+    charge = _HERALDRY_CHARGES[(h // 13) % len(_HERALDRY_CHARGES)]
+    return motto, f"{f1} Field, {f2} {charge}"
+
+
+def ensure_noble_house(
+    world: World,
+    house_name: str,
+    race: str = "Human",
+    founded_year: int | None = None,
+    *,
+    founder_id: int | None = None,
+    parent_house_name: str | None = None,
+) -> NobleHouse:
+    """Ensure a first-class NobleHouse entry exists with motto, heraldry, bloodline & cadet branch metadata."""
     if not house_name:
         house_name = "Commonborn"
     existing = world.noble_houses.get(house_name)
     if existing is not None:
+        if existing.founder_id is None and founder_id is not None:
+            existing.founder_id = founder_id
+        if existing.head_id is None and founder_id is not None:
+            existing.head_id = founder_id
+        if existing.parent_house_name is None and parent_house_name is not None:
+            existing.parent_house_name = parent_house_name
         return existing
     fy = founded_year if founded_year is not None else world.house_founding_years.get(house_name, world.year)
+    motto, heraldry = _deterministic_house_identity(house_name)
+    bloodline: list[str] = []
+    if founder_id is not None and founder_id in world.characters:
+        bloodline = list(world.characters[founder_id].hereditary_traits)
+    elif parent_house_name and parent_house_name in world.noble_houses:
+        bloodline = list(world.noble_houses[parent_house_name].bloodline_traits)
     nh = NobleHouse(
         name=house_name,
         race=race,
         founded_year=fy,
         prestige=35.0 if house_name in world.dragonbond_houses else 20.0,
+        motto=motto,
+        heraldry=heraldry,
+        founder_id=founder_id,
+        head_id=founder_id,
+        bloodline_traits=bloodline,
+        parent_house_name=parent_house_name,
+        generation_count=1,
     )
     world.noble_houses[house_name] = nh
     return nh
 
 
+def create_cadet_branch_house(
+    world: World,
+    parent_house_name: str,
+    scion: Character,
+    rng: random.Random,
+) -> NobleHouse:
+    """Step 7.5: Establish a cadet branch NobleHouse linked to parent_house_name when a junior scion founds a colony."""
+    existing = set(world.noble_houses.keys()) | set(world.house_founding_years.keys())
+    base_stem = parent_house_name[:6]
+    suffixes = ("mont", "vale", "crest", "ward", "ford", "mere", "hold", "spire")
+    cadet_name = None
+    for suf in suffixes:
+        cand = f"{base_stem}{suf}"
+        if cand not in existing:
+            cadet_name = cand
+            break
+    if cadet_name is None:
+        cadet_name = generate_house_name(rng, existing)
+    scion.house = cadet_name
+    world.house_founding_years.setdefault(cadet_name, max(1, world.year))
+    nh = ensure_noble_house(
+        world,
+        cadet_name,
+        race=scion.race,
+        founded_year=max(1, world.year),
+        founder_id=scion.id,
+        parent_house_name=parent_house_name,
+    )
+    if scion.hereditary_traits and not nh.bloodline_traits:
+        nh.bloodline_traits = list(scion.hereditary_traits)
+    return nh
+
+
 def initialize_noble_houses(world: World) -> None:
-    """Register all Year-0 ruling houses into world.noble_houses."""
-    for c in world.characters.values():
+    """Register all Year-0 ruling houses into world.noble_houses with founders, heads & bloodline traits."""
+    for c in sorted(world.characters.values(), key=lambda ch: ch.id):
         if c.house:
-            ensure_noble_house(world, c.house, race=c.race, founded_year=world.house_founding_years.get(c.house, 1))
+            nh = ensure_noble_house(
+                world,
+                c.house,
+                race=c.race,
+                founded_year=world.house_founding_years.get(c.house, 1),
+                founder_id=c.id if c.role in ("FOUNDER", "RULER") else None,
+            )
+            if c.role in ("FOUNDER", "RULER") and c.alive:
+                nh.head_id = c.id
+            if c.hereditary_traits and not nh.bloodline_traits:
+                nh.bloodline_traits = list(c.hereditary_traits)
 
 
 def register_house_rivalry(
@@ -72,6 +174,12 @@ def register_house_rivalry(
     nh_b.rival_houses.add(house_a)
     nh_a.married_houses.discard(house_b)
     nh_b.married_houses.discard(house_a)
+    if nh_a.head_id and nh_b.head_id and nh_a.head_id != nh_b.head_id:
+        from simworld.characters import RelationshipType, add_or_update_relationship
+
+        add_or_update_relationship(
+            world, nh_a.head_id, nh_b.head_id, RelationshipType.RIVAL, f"blood feud ({reason})", strength=75.0
+        )
     if emit is not None:
         emit(
             "HOUSE_RIVALRY",
@@ -161,6 +269,25 @@ def forge_marriage_alliance(
         grant_inheritance_claim(world, ha, cap_b, f"royal marriage alliance between House {ha} and House {hb}")
     if cap_a and cap_a.alive:
         grant_inheritance_claim(world, hb, cap_a, f"royal marriage alliance between House {hb} and House {ha}")
+
+    # Phase 7: Record interpersonal POLITICAL_ALLY tie & reputation boost between allied rulers
+    if fa.ruler_id and fb.ruler_id and fa.ruler_id != fb.ruler_id:
+        from simworld.characters import RelationshipType, add_or_update_relationship
+
+        add_or_update_relationship(
+            world,
+            fa.ruler_id,
+            fb.ruler_id,
+            RelationshipType.POLITICAL_ALLY,
+            f"royal marriage alliance between House {ha} and House {hb}",
+            strength=78.0,
+        )
+        ra = world.characters.get(fa.ruler_id)
+        rb = world.characters.get(fb.ruler_id)
+        if ra and ra.alive:
+            ra.reputation = round(min(100.0, ra.reputation + 6.0), 1)
+        if rb and rb.alive:
+            rb.reputation = round(min(100.0, rb.reputation + 6.0), 1)
 
     emit(
         "MARRIAGE_ALLIANCE",

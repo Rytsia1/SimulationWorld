@@ -29,6 +29,14 @@ from simworld.canon import (
     load_canon_with_overlay,
 )
 from simworld.causality import CausalityTracker
+from simworld.characters import (
+    ensure_ruler_consort,
+    get_character_bloodline_lifespan_delta,
+    get_siblings,
+    min_reproductive_age_for_subrace,
+    update_social_network_5y,
+    validate_family_consistency,
+)
 from simworld.civilizations import (
     CivilizationValidator,
     assign_settlement_identity_and_specialization,
@@ -114,6 +122,7 @@ from simworld.migrations import (
 from simworld.nobility import (
     begin_regency_if_minor,
     check_foreign_inheritance_claim_on_extinction,
+    create_cadet_branch_house,
     ensure_noble_house,
     get_settlement_court_snapshot_fields,
     handle_succession_dispute_among_heirs,
@@ -745,6 +754,17 @@ class SimulationEngine:
             },
             "total_urban_districts": sum(len(s.urban_districts) for s in living),
             "civilization_validation_valid": CivilizationValidator.validate_world_civilizations(self.world).valid,
+            "social_relationships_total": len(self.world.social_network),
+            "social_relationships_active": sum(
+                1 for r in self.world.social_network.values() if getattr(r, "active", False)
+            ),
+            "family_consistency_valid": len(validate_family_consistency(self.world)) == 0,
+            "cadet_branches_count": sum(
+                1 for nh in self.world.noble_houses.values() if nh.parent_house_name is not None
+            ),
+            "hereditary_traits_bearers": sum(
+                1 for c in self.world.characters.values() if c.hereditary_traits
+            ),
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -1011,6 +1031,9 @@ class SimulationEngine:
 
         # Phase 2.10j: Civilization Specialization Realignment (5-year tick, Step 5.6)
         realign_degraded_specializations_5y(self.world, self.rng, self._emit)
+
+        # Phase 2.10k: Interpersonal Social Network & Mentorship (5-year tick, Step 7.4)
+        update_social_network_5y(self.world, self.rng, self._emit)
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
@@ -1785,20 +1808,31 @@ class SimulationEngine:
             new_sid = self.world.allocate_settlement_id()
             col_spec = get_race_spec(s.subrace_id)
             col_age = max(20, int(col_spec.lifespan_min * self.rng.uniform(0.25, 0.40)))
+            min_rep = min_reproductive_age_for_subrace(ruler.subrace_id)
+            can_be_child = ruler.age >= (col_age + min_rep)
+            scion_of_house = False
             if self.rng.random() < 0.65:
+                scion_of_house = True
+                sp_parent_id = None
+                if can_be_child and ruler.spouse_id is not None and ruler.spouse_id in self.world.characters:
+                    sp = self.world.characters[ruler.spouse_id]
+                    if sp.age >= (col_age + min_reproductive_age_for_subrace(sp.subrace_id)):
+                        sp_parent_id = sp.id
                 founder = spawn_character(
                     self.world,
                     house=ruler.house,
                     subrace_id=s.subrace_id,
                     age=col_age,
-                    parent_id=ruler.id,
+                    parent_id=ruler.id if can_be_child else None,
+                    second_parent_id=sp_parent_id,
                     settlement_id=new_sid,
                     role="FOUNDER",
                     rng=self.rng,
                     parent_traits=ruler.traits,
                     existing_houses=self._existing_houses,
                 )
-                ruler.children_count += 1
+                if can_be_child:
+                    ruler.children_count += 1
             else:
                 founder = spawn_character(
                     self.world,
@@ -1840,6 +1874,11 @@ class SimulationEngine:
             parent_fac = self.world.factions.get(s.faction_id)
             parent_size = len(self.world.faction_settlements(s.faction_id)) if parent_fac else 1
             if col_house != ruler.house or (parent_size >= 3 and self.rng.random() < 0.65) or self.rng.random() < 0.42:
+                # Phase 7 (Step 7.5): Independent scion may establish a named Cadet Branch house
+                if scion_of_house and founder.house == ruler.house and self.rng.random() < 0.35:
+                    cadet_nh = create_cadet_branch_house(self.world, ruler.house, founder, self.rng)
+                    self._active_houses.add(cadet_nh.name)
+                    self._existing_houses.add(cadet_nh.name)
                 new_fac = create_faction_for_settlement(self.world, colony, founder, self.rng)
                 if parent_fac:
                     if parent_fac.race == "Tiefling" and parent_fac.stigma_cleared:
@@ -2116,7 +2155,10 @@ class SimulationEngine:
             tech = s.tech_level if (s and s.alive) else 1.0
             spec = get_race_spec(c.subrace_id)
             death_prob = compute_annual_mortality(
-                c.age, c.subrace_id, tech, extra_lifespan=50 if c.is_chosen else 0
+                c.age,
+                c.subrace_id,
+                tech,
+                extra_lifespan=(50 if c.is_chosen else 0) + get_character_bloodline_lifespan_delta(c),
             )
 
             if self.rng.random() < death_prob:
@@ -2149,12 +2191,20 @@ class SimulationEngine:
             if min_parent_age <= ruler.age <= max_parent_age and len(unlanded_heirs) < heir_cap and ruler.children_count < 5:
                 famine_penalty = 0.45 if (s.food / max(s.population, 1)) < 0.7 else 1.0
                 if self.rng.random() < (birth_base * famine_penalty):
+                    # Phase 7 (Step 7.2): Ensure adult ruler has a biologically validated consort so child has 2 parents
+                    consort = ensure_ruler_consort(
+                        self.world, ruler, self.rng, existing_houses=self._existing_houses
+                    )
+                    if consort is not None and consort.id not in self._living_char_ids:
+                        self._register_character(consort)
+                        living_by_house.setdefault(consort.house, []).append(consort)
                     child = spawn_character(
                         self.world,
                         house=ruler.house,
                         subrace_id=ruler.subrace_id,
                         age=0,
                         parent_id=ruler.id,
+                        second_parent_id=consort.id if consort is not None else None,
                         settlement_id=s.id,
                         role="HEIR",
                         rng=self.rng,
@@ -2164,6 +2214,8 @@ class SimulationEngine:
                     if ruler.is_chosen or ruler.chosen_generations > 0:
                         child.chosen_generations = max(1, ruler.chosen_generations) + 1
                     ruler.children_count += 1
+                    if consort is not None:
+                        consort.children_count += 1
                     self._living_char_ids.add(child.id)
                     living_by_house.setdefault(child.house, []).append(child)
 
@@ -2186,21 +2238,36 @@ class SimulationEngine:
         }
 
         heir: Character | None = None
+        candidates: list[Character] = []
         if old_house:
-            # Prefer direct child of old_ruler, then any unlanded living member of old_house
+            # Phase 7 (Step 7.5): Family-tree-first succession (direct children -> siblings -> same-house kin)
             candidates = [
                 self.world.characters[cid] for cid in self._living_char_ids
-                if self.world.characters[cid].house == old_house and cid not in active_ruler_ids
+                if self.world.characters[cid].house == old_house
+                and cid not in active_ruler_ids
+                and self.world.characters[cid].role != "CONSORT"
             ]
             if candidates:
-                direct = [c for c in candidates if old_ruler and c.parent_id == old_ruler.id]
-                pool = direct if direct else candidates
-                heir = max(pool, key=lambda c: c.age)
+                direct = [
+                    c for c in candidates
+                    if old_ruler and (c.parent_id == old_ruler.id or c.second_parent_id == old_ruler.id or c.id in old_ruler.children_ids)
+                ]
+                sibs = (
+                    [sb for sb in get_siblings(self.world, old_ruler.id) if sb.alive and sb.id not in active_ruler_ids and sb.house == old_house]
+                    if old_ruler is not None
+                    else []
+                )
+                pool = direct if direct else (sibs if sibs else candidates)
+                heir = max(pool, key=lambda c: (c.age, -c.id))
 
         if heir is not None:
             heir.role = "RULER"
             heir.settlement_id = s.id
             s.ruler_id = heir.id
+            nh = ensure_noble_house(self.world, heir.house, race=heir.race)
+            nh.head_id = heir.id
+            if old_ruler and (heir.parent_id == old_ruler.id or heir.second_parent_id == old_ruler.id):
+                nh.generation_count += 1
             transfer_artifacts_on_succession(self.world, s, old_ruler, heir)
             if heir.chosen_generations > 0:
                 s.chosen_bloodline_gens = max(s.chosen_bloodline_gens, heir.chosen_generations)
@@ -2237,12 +2304,18 @@ class SimulationEngine:
         if claimant_fac is not None:
             c_spec = get_race_spec(claimant_fac.subrace_id)
             gov_age = max(20, int(c_spec.lifespan_min * self.rng.uniform(0.28, 0.42)))
+            cl_ruler = self.world.characters.get(claimant_fac.ruler_id) if claimant_fac.ruler_id else None
+            gov_parent_id = (
+                cl_ruler.id
+                if (cl_ruler is not None and cl_ruler.age >= gov_age + min_reproductive_age_for_subrace(cl_ruler.subrace_id))
+                else None
+            )
             governor = self._spawn_and_register_char(
                 self.world,
                 house=claimant_fac.ruling_house,
                 subrace_id=claimant_fac.subrace_id,
                 age=gov_age,
-                parent_id=claimant_fac.ruler_id,
+                parent_id=gov_parent_id,
                 settlement_id=s.id,
                 role="RULER",
                 rng=self.rng,

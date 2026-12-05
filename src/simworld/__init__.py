@@ -16,6 +16,17 @@ from simworld.canon import (
     load_canon_with_overlay,
     load_default_canon,
 )
+from simworld.characters import (
+    CharacterRelationship,
+    FamilyConsistencyIssue,
+    HEREDITARY_TRAIT_CATALOG,
+    HereditaryTraitSpec,
+    RelationshipType,
+    generate_character_biography,
+    generate_character_biography_from_db,
+    get_extended_family,
+    validate_family_consistency,
+)
 from simworld.civilizations import (
     CivilizationValidationReport,
     CivilizationValidator,
@@ -127,7 +138,12 @@ from simworld.models import (
     World,
     YearlySnapshot,
 )
-from simworld.storage import load_civilization_validations, load_languages, load_urban_districts
+from simworld.storage import (
+    load_character_relationships,
+    load_civilization_validations,
+    load_languages,
+    load_urban_districts,
+)
 
 __all__ = [
     "AnchorMode",
@@ -142,6 +158,7 @@ __all__ = [
     "CanonViolation",
     "CanonViolationError",
     "Character",
+    "CharacterRelationship",
     "CheckpointInfo",
     "CivilizationValidationReport",
     "CivilizationValidator",
@@ -153,16 +170,19 @@ __all__ = [
     "EventLog",
     "Faction",
     "FactionTier",
+    "FamilyConsistencyIssue",
     "FoodWebLink",
     "FoodWebRelation",
+    "GenderSystem",
     "GenerationContext",
     "GenerationResult",
     "GenerationTemplate",
     "GeneratorRegistry",
-    "GenderSystem",
     "GlobalThreat",
     "GrammarProfile",
+    "HEREDITARY_TRAIT_CATALOG",
     "HabitatRequirement",
+    "HereditaryTraitSpec",
     "HistoricalAnchor",
     "LANGUAGE_FAMILIES",
     "Lake",
@@ -179,6 +199,7 @@ __all__ = [
     "ProvenanceStore",
     "RESOURCE_TYPES",
     "Region",
+    "RelationshipType",
     "River",
     "RiverDelta",
     "RunnerConfig",
@@ -227,10 +248,14 @@ __all__ = [
     "compute_mutual_intelligibility",
     "deserialize_engine_state",
     "extract_geography_pins",
+    "generate_character_biography",
+    "generate_character_biography_from_db",
     "generate_character_name",
     "generate_language_house_name",
     "generate_language_settlement_name",
+    "get_extended_family",
     "load_canon_with_overlay",
+    "load_character_relationships",
     "load_civilization_validations",
     "load_default_canon",
     "load_languages",
@@ -238,4 +263,5 @@ __all__ = [
     "measure_max_tick_throughput",
     "score_settlement_tile",
     "serialize_engine_state",
+    "validate_family_consistency",
 ]

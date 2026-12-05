@@ -122,8 +122,27 @@ def spawn_character(
     rng: random.Random,
     parent_traits: dict[str, float] | None = None,
     existing_houses: set[str] | None = None,
+    second_parent_id: int | None = None,
 ) -> Character:
-    """Create a race-aware Character applying race trait_biases and language-driven cultural naming."""
+    """Create a race-aware Character with full Phase 7 profile, family links, bloodline traits & cultural naming."""
+    from simworld.characters import (
+        inherit_hereditary_traits,
+        link_parent_child,
+        min_reproductive_age_for_subrace,
+        populate_character_profile,
+    )
+
+    # Enforce strict biological parent-child age consistency across all callers
+    child_birth_year = max(1, world.year) - age
+    if parent_id is not None and parent_id in world.characters:
+        pa_chk = world.characters[parent_id]
+        if child_birth_year - pa_chk.birth_year < min_reproductive_age_for_subrace(pa_chk.subrace_id):
+            parent_id = None
+    if second_parent_id is not None and second_parent_id in world.characters:
+        pb_chk = world.characters[second_parent_id]
+        if child_birth_year - pb_chk.birth_year < min_reproductive_age_for_subrace(pb_chk.subrace_id):
+            second_parent_id = None
+
     spec = get_race_spec(subrace_id)
     # Phase 6 (Step 6.3): Hybrid Cultural Naming — resolve settlement's living Language when present
     lang = None
@@ -162,12 +181,25 @@ def spawn_character(
         char_name = _gen_lang_char(lang, rng, role=role)
     else:
         char_name = generate_person_name(rng)
+
+    parent_a = world.characters.get(parent_id) if parent_id is not None else None
+    parent_b = world.characters.get(second_parent_id) if second_parent_id is not None else None
+    house_bt = world.noble_houses[house].bloodline_traits if house in world.noble_houses else ()
+    hereditary = inherit_hereditary_traits(
+        parent_a,
+        parent_b,
+        rng,
+        house_traits=house_bt,
+        is_dragon_bonded=(house in world.dragonbond_houses),
+    )
+
     char = Character(
         id=world.allocate_character_id(),
         name=char_name,
         house=house,
         age=age,
         parent_id=parent_id,
+        second_parent_id=second_parent_id,
         alive=True,
         traits=traits,
         birth_year=max(1, world.year) - age,
@@ -177,8 +209,14 @@ def spawn_character(
         role=role,
         dnd_class=dnd_cls,
         level=start_level,
+        hereditary_traits=hereditary,
     )
     world.characters[char.id] = char
+    if parent_a is not None:
+        link_parent_child(parent_a, char, is_second_parent=False)
+    if parent_b is not None:
+        link_parent_child(parent_b, char, is_second_parent=True)
+    populate_character_profile(world, char, rng)
     return char
 
 
@@ -268,7 +306,11 @@ def populate_initial_enclaves(world: World, rng: random.Random) -> None:
         region = create_region_for_tile(world, tile, rng, used_names, forced_name=forced_name)
         sid = world.allocate_settlement_id()
 
-        founder_age = max(22, int(spec.lifespan_min * rng.uniform(0.28, 0.42)))
+        from simworld.characters import link_marriage, min_reproductive_age_for_subrace
+
+        min_rep = min_reproductive_age_for_subrace(subrace_id)
+        heir_age = max(4, int(spec.lifespan_min * rng.uniform(0.06, 0.14)))
+        founder_age = max(heir_age + min_rep + 2, int(spec.lifespan_min * rng.uniform(0.28, 0.42)))
         founder = spawn_character(
             world,
             house="",
@@ -280,13 +322,26 @@ def populate_initial_enclaves(world: World, rng: random.Random) -> None:
             rng=rng,
             existing_houses=existing_houses,
         )
-        heir_age = max(4, int(spec.lifespan_min * rng.uniform(0.06, 0.14)))
+        consort_age = max(heir_age + min_rep + 1, founder_age + rng.randint(-3, 2))
+        consort = spawn_character(
+            world,
+            house="",
+            subrace_id=subrace_id,
+            age=consort_age,
+            parent_id=None,
+            settlement_id=sid,
+            role="CONSORT",
+            rng=rng,
+            existing_houses=existing_houses,
+        )
+        link_marriage(world, founder, consort)
         spawn_character(
             world,
             house=founder.house,
             subrace_id=subrace_id,
             age=heir_age,
             parent_id=founder.id,
+            second_parent_id=consort.id,
             settlement_id=sid,
             role="HEIR",
             rng=rng,
@@ -294,6 +349,7 @@ def populate_initial_enclaves(world: World, rng: random.Random) -> None:
             existing_houses=existing_houses,
         )
         founder.children_count = 1
+        consort.children_count = 1
 
         fid = world.allocate_faction_id()
         faction = Faction(

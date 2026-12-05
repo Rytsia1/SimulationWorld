@@ -288,7 +288,14 @@ CREATE TABLE IF NOT EXISTS noble_houses (
     rival_houses_json TEXT NOT NULL,
     marriages_count INTEGER NOT NULL,
     assassinations_plotted INTEGER NOT NULL,
-    claims_pressed INTEGER NOT NULL
+    claims_pressed INTEGER NOT NULL,
+    motto TEXT NOT NULL DEFAULT 'Honor Through Endurance',
+    heraldry TEXT NOT NULL DEFAULT 'Argent Shield, Azure Chevron',
+    founder_id INTEGER,
+    head_id INTEGER,
+    bloodline_traits_json TEXT NOT NULL DEFAULT '[]',
+    parent_house_name TEXT,
+    generation_count INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS inheritance_claims (
@@ -457,6 +464,9 @@ CREATE TABLE IF NOT EXISTS characters (
     subrace_id TEXT NOT NULL DEFAULT 'human',
     age INTEGER NOT NULL,
     parent_id INTEGER,
+    second_parent_id INTEGER,
+    spouse_id INTEGER,
+    children_ids_json TEXT NOT NULL DEFAULT '[]',
     alive INTEGER NOT NULL,
     birth_year INTEGER NOT NULL,
     death_year INTEGER,
@@ -464,7 +474,26 @@ CREATE TABLE IF NOT EXISTS characters (
     settlement_id INTEGER,
     role TEXT NOT NULL,
     is_dragon_tamer INTEGER NOT NULL,
-    traits_json TEXT NOT NULL
+    traits_json TEXT NOT NULL,
+    personality TEXT NOT NULL DEFAULT 'Balanced',
+    skills_json TEXT NOT NULL DEFAULT '{}',
+    occupation TEXT NOT NULL DEFAULT 'Noble',
+    education TEXT NOT NULL DEFAULT 'Court Tutelage',
+    goals_json TEXT NOT NULL DEFAULT '[]',
+    religion TEXT,
+    reputation REAL NOT NULL DEFAULT 0.0,
+    hereditary_traits_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS character_relationships (
+    id INTEGER PRIMARY KEY,
+    char_a_id INTEGER NOT NULL,
+    char_b_id INTEGER NOT NULL,
+    rel_type TEXT NOT NULL,
+    strength REAL NOT NULL,
+    formed_year INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    active INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -1443,8 +1472,9 @@ def save_simulation(
                 INSERT INTO noble_houses (
                     name, race, founded_year, extinct_year, prestige,
                     married_houses_json, rival_houses_json, marriages_count,
-                    assassinations_plotted, claims_pressed
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    assassinations_plotted, claims_pressed, motto, heraldry,
+                    founder_id, head_id, bloodline_traits_json, parent_house_name, generation_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1458,6 +1488,13 @@ def save_simulation(
                         nh.marriages_count,
                         nh.assassinations_plotted,
                         nh.claims_pressed,
+                        nh.motto,
+                        nh.heraldry,
+                        nh.founder_id,
+                        nh.head_id,
+                        json.dumps(nh.bloodline_traits),
+                        nh.parent_house_name,
+                        nh.generation_count,
                     )
                     for nh in sorted(world.noble_houses.values(), key=lambda x: x.name)
                 ],
@@ -1820,10 +1857,12 @@ def save_simulation(
             conn.executemany(
                 """
                 INSERT INTO characters (
-                    id, name, house, race, subrace_id, age, parent_id, alive, birth_year,
+                    id, name, house, race, subrace_id, age, parent_id, second_parent_id,
+                    spouse_id, children_ids_json, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
-                    is_dragon_tamer, traits_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    is_dragon_tamer, traits_json, personality, skills_json,
+                    occupation, education, goals_json, religion, reputation, hereditary_traits_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1834,6 +1873,9 @@ def save_simulation(
                         c.subrace_id,
                         c.age,
                         c.parent_id,
+                        c.second_parent_id,
+                        c.spouse_id,
+                        json.dumps(c.children_ids),
                         int(c.alive),
                         c.birth_year,
                         c.death_year,
@@ -1842,10 +1884,43 @@ def save_simulation(
                         c.role,
                         int(c.is_dragon_tamer),
                         json.dumps(c.traits),
+                        c.personality,
+                        json.dumps(c.skills),
+                        c.occupation,
+                        c.education,
+                        json.dumps(c.goals),
+                        c.religion,
+                        round(c.reputation, 1),
+                        json.dumps(c.hereditary_traits),
                     )
                     for c in world.characters.values()
                 ],
             )
+
+            if world.social_network:
+                from simworld.characters import CharacterRelationship
+
+                conn.executemany(
+                    """
+                    INSERT INTO character_relationships (
+                        id, char_a_id, char_b_id, rel_type, strength, formed_year, reason, active
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            rel.id,
+                            rel.char_a_id,
+                            rel.char_b_id,
+                            rel.rel_type.value,
+                            rel.strength,
+                            rel.formed_year,
+                            rel.reason,
+                            int(rel.active),
+                        )
+                        for rel in sorted(world.social_network.values(), key=lambda x: getattr(x, "id", 0))
+                        if isinstance(rel, CharacterRelationship)
+                    ],
+                )
 
             conn.executemany(
                 """
@@ -2255,6 +2330,45 @@ def load_noble_houses(db_path: str | Path) -> list[dict[str, Any]]:
             d = dict(r)
             d["married_houses"] = json.loads(d.pop("married_houses_json"))
             d["rival_houses"] = json.loads(d.pop("rival_houses_json"))
+            d["bloodline_traits"] = json.loads(d.pop("bloodline_traits_json", "[]") or "[]")
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_character_relationships(
+    db_path: str | Path,
+    *,
+    char_id: int | None = None,
+    rel_type: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted interpersonal character relationships (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='character_relationships'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        clauses: list[str] = []
+        params: list[Any] = []
+        if char_id is not None:
+            clauses.append("(char_a_id = ? OR char_b_id = ?)")
+            params.extend([char_id, char_id])
+        if rel_type is not None:
+            clauses.append("UPPER(rel_type) = UPPER(?)")
+            params.append(rel_type)
+        where_sql = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = conn.execute(
+            f"SELECT * FROM character_relationships{where_sql} ORDER BY active DESC, strength DESC, id ASC",
+            params,
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["active"] = bool(d["active"])
             out.append(d)
         return out
     finally:
@@ -3028,6 +3142,19 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 for lg in sorted(world.languages.values(), key=lambda x: getattr(x, "id", ""))
                 if hasattr(lg, "grammar")
             ],
+            "socialNetwork": {
+                "totalRelationships": len(world.social_network),
+                "activeRelationships": sum(
+                    1 for r in world.social_network.values() if getattr(r, "active", False)
+                ),
+                "familyConsistencyValid": bool(result.stats.get("family_consistency_valid", True)),
+                "cadetBranchesCount": int(result.stats.get("cadet_branches_count", 0)),
+                "relationships": [
+                    rel.to_dict()
+                    for rel in sorted(world.social_network.values(), key=lambda x: getattr(x, "id", 0))
+                    if hasattr(rel, "to_dict") and getattr(rel, "active", False)
+                ][:120],
+            },
             "ages": dynamic_ages,
             "canon": (
                 {

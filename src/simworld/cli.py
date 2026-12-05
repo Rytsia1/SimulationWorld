@@ -12,6 +12,7 @@ from simworld.extractor import (
     format_ages_report,
     format_ancients_report,
     format_causes_report,
+    format_character_bio_report,
     format_chronicle,
     format_cultures_report,
     format_festivals_report,
@@ -214,6 +215,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_lang.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_lang.add_argument("--family", type=str, default=None, help="Filter languages by family (e.g. Commonic, Elvish, Dwarvic, Draconic, Syncretic-Creole)")
     p_lang.add_argument("--limit", type=int, default=20, help="Max languages to print (default: 20; 0=all)")
+
+    # 23. bio
+    p_bio = sub.add_parser("bio", help="Generate a strictly event-grounded Historical Biography for a tracked character.")
+    p_bio.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_bio.add_argument("--char-id", type=int, default=None, help="Character ID to inspect (defaults to highest-reputation figure)")
+    p_bio.add_argument("--house", type=str, default=None, help="Pick the highest-reputation figure of a specific Noble House")
 
     return parser
 
@@ -687,6 +694,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "languages":
         print(format_languages_report(args.db, family=args.family, limit=args.limit))
+        return 0
+
+    if args.command == "bio":
+        print(format_character_bio_report(args.db, char_id=args.char_id, house=args.house))
         return 0
 
     return 1

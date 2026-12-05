@@ -518,13 +518,13 @@ class UrbanBootstrapGenerator(BaseGenerator):
 
 
 class NobilityBootstrapGenerator(BaseGenerator):
-    """Registers first-class NobleHouse dynasties for all Year-0 ruling houses."""
+    """Registers first-class NobleHouse dynasties (motto, heraldry, bloodline traits) & Year-0 mentorship ties."""
 
     name = "nobility"
     domain = "political"
-    version = "1.0.0"
+    version = "2.0.0"
     dependencies = ("settlements",)
-    description = "Registers Year-0 NobleHouse dynasties and baseline prestige."
+    description = "Registers Year-0 NobleHouse dynasties with mottos, heraldry, bloodline traits & family ties."
 
     def generate(
         self,
@@ -534,16 +534,37 @@ class NobilityBootstrapGenerator(BaseGenerator):
         derived_seed: int,
         **params: Any,
     ) -> GenerationResult:
+        from simworld.characters import RelationshipType, add_or_update_relationship
+
         world = context.world
         initialize_noble_houses(world)
+        # Seed initial royal mentorship ties between Year-0 founders and their heirs
+        for s in sorted(world.settlements.values(), key=lambda st: st.id):
+            if s.ruler_id is not None and s.ruler_id in world.characters:
+                founder = world.characters[s.ruler_id]
+                for ch_id in founder.children_ids:
+                    add_or_update_relationship(
+                        world,
+                        founder.id,
+                        ch_id,
+                        RelationshipType.MENTOR,
+                        f"founding tutelage in {s.name}",
+                        strength=70.0,
+                    )
         records = [
             self.record_provenance(
                 context,
                 entity_type="noble_house",
                 entity_id=nh.name,
                 derived_seed=derived_seed,
-                parent_entities=(),
-                metadata={"race": nh.race, "founded_year": nh.founded_year},
+                parent_entities=((f"character:{nh.founder_id}",) if nh.founder_id else ()),
+                metadata={
+                    "race": nh.race,
+                    "founded_year": nh.founded_year,
+                    "motto": nh.motto,
+                    "heraldry": nh.heraldry,
+                    "bloodline_traits": list(nh.bloodline_traits),
+                },
             )
             for nh in sorted(world.noble_houses.values(), key=lambda h: h.name)
         ]
