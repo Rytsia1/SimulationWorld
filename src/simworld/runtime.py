@@ -454,6 +454,13 @@ class SimulationRunner:
                 ],
             }
 
+    def get_overview(self) -> dict[str, object]:
+        """Notables, realms, wars and culture/faith data for the visualizer (on demand, never per tick)."""
+        from simworld.overview import build_overview
+
+        with self._lock:
+            return build_overview(self._engine.world, self._engine.events)
+
     def save_checkpoint(self, reason: str = "manual") -> CheckpointInfo | None:
         """Persist a full lossless checkpoint of the current engine state to SessionStore."""
         with self._lock:

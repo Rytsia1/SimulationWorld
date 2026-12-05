@@ -7,7 +7,7 @@ from typing import Callable
 
 from simworld.celestials import liberate_infernal_vassal
 from simworld.diplomacy import get_or_create_relation
-from simworld.dnd_classes import get_class_spec
+from simworld.abilities import class_bonus
 from simworld.models import Biome, Character, Settlement, ShadowOrder, World
 from simworld.worldgen import clamp
 
@@ -456,7 +456,7 @@ def update_shadow_orders(
             ruler = world.characters.get(s.ruler_id)
             if not ruler or not ruler.alive or ruler.trait("cunning") < 0.78:
                 continue
-            esp_mult = 1.0 + get_class_spec(ruler.dnd_class).espionage_bonus
+            esp_mult = 1.0 + class_bonus(ruler, "espionage")
             purge_chance = clamp((ruler.trait("cunning") - 0.72) * 0.14 * esp_mult, 0.01, 0.075)
             if rng.random() < purge_chance:
                 order.cell_settlement_ids.discard(sid)

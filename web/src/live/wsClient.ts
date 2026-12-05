@@ -1,4 +1,16 @@
-import type { BiomeGridData, RegionSite } from '../data/types';
+import type {
+  ArcaneOrderSummary,
+  BiomeGridData,
+  CultureProfile,
+  DeitySummary,
+  FactionInfo,
+  GuildProfile,
+  LanguageInfo,
+  NobleHouseSummary,
+  NotableInfo,
+  RegionSite,
+  WarInfo,
+} from '../data/types';
 import type { WorldUpdateMessage } from '../data/updateBuffer';
 
 export const DEFAULT_API_BASE_URL =
@@ -155,6 +167,25 @@ export async function getSimulation(
   return fetchJson<LiveSessionSummary>(
     `${normalizeBaseUrl(apiBaseUrl)}/simulations/${encodeURIComponent(sessionId)}`,
   );
+}
+
+export interface LiveOverviewPayload {
+  notables: NotableInfo[];
+  factions: FactionInfo[];
+  wars: WarInfo[];
+  languages: LanguageInfo[];
+  nobleHouses: NobleHouseSummary[];
+  guilds: GuildProfile[];
+  arcaneOrders: ArcaneOrderSummary[];
+  cultures: CultureProfile[];
+  pantheon: DeitySummary[];
+}
+
+export async function getOverview(
+  apiBaseUrl: string,
+  sessionId: string,
+): Promise<{ session_id: string; year: number | null; overview: LiveOverviewPayload }> {
+  return fetchJson(`${normalizeBaseUrl(apiBaseUrl)}/simulations/${encodeURIComponent(sessionId)}/overview`);
 }
 
 export async function pauseSimulation(

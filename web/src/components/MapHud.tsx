@@ -30,16 +30,22 @@ const MODES: Array<[MapMode, string]> = [
   ['diplomacy', 'Diplomacy'],
 ];
 
+const NOTABLES_TOGGLE: [keyof MapLayers, string] = ['notables', 'Notable people (shield badges)'];
+
 const MODE_LAYERS: Partial<Record<MapMode, Array<[keyof MapLayers, string]>>> = {
+  political: [NOTABLES_TOGGLE],
+  diplomacy: [NOTABLES_TOGGLE],
   terrain: [
     ['arcane', 'Arcane (rifts, ley lines, zones)'],
     ['dungeons', 'Dungeons & ruins'],
     ['adventurers', 'Adventurers & quests'],
+    NOTABLES_TOGGLE,
   ],
   trade: [
     ['lanes', 'Sea lanes'],
     ['ships', 'Ships & envoys'],
     ['migrations', 'Migrations'],
+    NOTABLES_TOGGLE,
   ],
 };
 
@@ -106,6 +112,7 @@ function Legend({ mode, theme, realms }: { mode: MapMode; theme: ThemeMode; real
       <Row icon={<span className="block h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: pal.ink }} />}>Town</Row>
       <Row icon={<span className="block h-1.5 w-1.5 rounded-full" style={{ background: pal.ink }} />}>Village</Row>
       <Row icon={<span style={{ color: pal.danger }}>✕</span>}>Ruins</Row>
+      <Row icon={<span className="block h-3 w-2.5 rounded-b-full border-2" style={{ borderColor: pal.ink, background: pal.select }} />}>Notable person</Row>
       <Row icon={<Line color={pal.river} width={2.5} />}>River</Row>
       <Row
         icon={

@@ -6,6 +6,7 @@ import random
 from dataclasses import dataclass
 from typing import Callable
 
+from simworld.abilities import ensure_subclass
 from simworld.ecology import get_eco_zone
 from simworld.models import (
     Biome,
@@ -483,6 +484,7 @@ def _execute_guild_action(
                     ch = world.characters.get(cid)
                     if ch and ch.alive and ch.level < 18:
                         ch.level = min(20, ch.level + 1)
+                        ensure_subclass(world, ch)
                 g.actions_count += 1
                 g.reputation = round(clamp(g.reputation + 2.0, -100.0, 100.0), 1)
                 break

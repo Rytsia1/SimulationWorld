@@ -6,6 +6,7 @@ import math
 import random
 from typing import Callable
 
+from simworld.abilities import QUEST_SKILL, build_sheet, ensure_subclass, is_arcane, skill_bonus
 from simworld.artifacts import forge_legendary_artifact, try_rediscover_buried_artifact
 from simworld.celestials import liberate_infernal_vassal, purify_tiles_around
 from simworld.diplomacy import get_or_create_relation
@@ -228,6 +229,7 @@ def _try_form_party(
                 break
         used_classes.add(hero.dnd_class)
         hero.level = rng.randint(1, 3)
+        build_sheet(world, hero)  # class and level were re-rolled above
         members.append(hero)
 
     pid = world.allocate_party_id()
@@ -288,12 +290,16 @@ def _resolve_party_quest(
         contrib = 0.05
         if qtype in cspec.quest_tags:
             contrib += 0.08
-        if cspec.is_arcane and magic_dead:
+        if is_arcane(m) and magic_dead:
             contrib -= 0.07  # Wizards/Sorcerers/Warlocks struggle inside Dead Magic Zones / Spellplague!
         synergy += contrib
 
     if has_bard:
         synergy += 0.12
+    quest_skill = QUEST_SKILL.get(qtype)
+    if quest_skill is not None:
+        # best party member at the skill this quest leans on; small, capped D&D-skill edge
+        synergy += min(0.06, 0.006 * max(0, max(skill_bonus(m, quest_skill) for m in members)))
     difficulty = {
         "EXPLORE_ANCIENT_RUINS": 0.24,
         "PROTECT_TRADE_ROUTE": 0.28,
@@ -319,6 +325,7 @@ def _resolve_party_quest(
         lv_gain = 2 if tier <= 2 else (2 if rng.random() < 0.55 else 1)
         for m in members:
             m.level = min(20, m.level + lv_gain)
+            ensure_subclass(world, m)
 
         reward_note = ""
         impact = 7 if tier <= 2 else 8

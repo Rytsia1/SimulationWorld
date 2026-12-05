@@ -154,6 +154,28 @@ def _simulation_worker_main(
                             "status": runner.get_status().to_dict(),
                         }
                     )
+            elif action == "overview":
+                try:
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": True,
+                            "overview": runner.get_overview(),
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
+                except Exception as exc:  # keep the worker alive; the client just keeps its last data
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": False,
+                            "code": "OVERVIEW_FAILED",
+                            "error": str(exc),
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
             elif action == "status":
                 out_queue.put(
                     {

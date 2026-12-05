@@ -12,7 +12,7 @@ from simworld.artifacts import (
 )
 from simworld.celestials import liberate_infernal_vassal
 from simworld.diplomacy import get_or_create_relation, rel_key
-from simworld.dnd_classes import get_class_spec
+from simworld.abilities import ability_mod, class_bonus, is_arcane
 from simworld.ecology import (
     deplete_zone_flora_from_disaster,
     get_faction_domestication_military_bonus,
@@ -169,8 +169,8 @@ def _side_military_strength(
     cunning = commander.trait("cunning") if (commander and commander.alive) else 0.5
     cls_mil = 0.0
     if commander and commander.alive:
-        cspec = get_class_spec(commander.dnd_class)
-        cls_mil = cspec.military_bonus * (0.25 if (cspec.is_arcane and plague_now) else 1.0)
+        cls_mil = class_bonus(commander, "military") * (0.25 if (is_arcane(commander) and plague_now) else 1.0)
+        cls_mil += 0.03 * max(ability_mod(commander, "STR"), ability_mod(commander, "DEX")) + 0.02 * ability_mod(commander, "CON")
     tactical_mult = (0.85 + 0.28 * courage + 0.24 * cunning + cls_mil) * rng.uniform(0.82, 1.18)
     return total_strength * tactical_mult, mobilized, commander, leader_towns
 

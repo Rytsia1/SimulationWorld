@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from simworld.artifacts import get_settlement_artifact_research_bonus
-from simworld.dnd_classes import get_class_spec
+from simworld.abilities import class_bonus, skill_bonus
 from simworld.ecology import get_firelichen_research_bonus
 from simworld.models import Biome, Character, DiplomacyStatus, Region, Settlement, World
 from simworld.races import get_race_spec
@@ -191,7 +191,7 @@ def research_settlement_knowledge(
     if region.relic_richness >= 1.8 and chosen_id in ("ironworking", "gunpowder", "siege_engineering", "runic_metallurgy"):
         race_research_mult += 0.45
     race_research_mult += get_firelichen_research_bonus(world, s, chosen_id)
-    race_research_mult += get_class_spec(ruler.dnd_class).research_bonus
+    race_research_mult += class_bonus(ruler, "research") + 0.015 * skill_bonus(ruler, "Arcana")
     race_research_mult += get_settlement_artifact_research_bonus(world, s.id)
     if world.trade_routes:
         from simworld.trade import get_settlement_trade_research_bonus

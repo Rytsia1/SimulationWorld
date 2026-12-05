@@ -36,6 +36,7 @@ export class LiveWorldStateManager {
   private majorEvents: HistoryEvent[] = [];
   private majorEventIds = new Set<number>();
   private initialized = false;
+  private overview: Partial<WorldMetadata> = {};
 
   constructor(retention?: Partial<BufferRetentionConfig>) {
     this.buffer = new WorldUpdateBuffer(retention);
@@ -73,6 +74,7 @@ export class LiveWorldStateManager {
       sourceLabel: `Live Session ${sessionId} (Seed ${rawMeta.seed})`,
       everBondedHouses: Array.from(this.everBondedSet),
       biomeGrid: rawMeta.biomeGrid ?? null,
+      ...this.overview,
     };
     this.initialized = true;
     return this.getDatasetView();
@@ -149,6 +151,13 @@ export class LiveWorldStateManager {
     return result;
   }
 
+  /** Merge the on-demand overview payload (notables, realms, wars, ...) into metadata and return a fresh view. */
+  setOverview(o: Partial<WorldMetadata>): SimulationDataset {
+    this.overview = { ...this.overview, ...o };
+    this.metadata = { ...this.metadata, ...this.overview };
+    return this.getDatasetView();
+  }
+
   getDatasetView(): SimulationDataset {
     return {
       metadata: this.metadata,
@@ -191,5 +200,6 @@ export class LiveWorldStateManager {
     this.majorEvents = [];
     this.majorEventIds.clear();
     this.initialized = false;
+    this.overview = {};
   }
 }

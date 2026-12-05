@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable
 
 from simworld.artifacts import get_faction_artifact_diplomacy_bonus
-from simworld.dnd_classes import get_class_spec
+from simworld.abilities import class_bonus, skill_bonus
 from simworld.pantheon import get_faction_dominant_faith, get_faction_faith_diplomacy_offset
 from simworld.maritime import faction_continents, in_contact, launch_journey
 from simworld.models import (
@@ -453,7 +453,7 @@ def step_diplomacy_phase(world: World, rng: random.Random, emit: EmitFn) -> None
         if r is not None:
             rt = r.traits
             fac_traits[fid] = (rt.get("ambition", 0.5), rt.get("empathy", 0.5), rt.get("cunning", 0.5))
-            fac_cls_diplo[fid] = get_class_spec(r.dnd_class).diplomacy_bonus
+            fac_cls_diplo[fid] = class_bonus(r, "diplomacy") + 0.015 * skill_bonus(r, "Persuasion")
         else:
             fac_traits[fid] = (0.5, 0.5, 0.5)
             fac_cls_diplo[fid] = 0.0

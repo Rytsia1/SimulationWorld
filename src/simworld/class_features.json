@@ -1,0 +1,114 @@
+{
+  "_note": "Ability priorities, saving throws, skill choices and subclass names follow the D&D 5e SRD structure; all numbers below are this simulator's own.",
+  "classes": {
+    "Fighter": {
+      "primary": ["STR", "CON", "DEX"], "saves": ["STR", "CON"], "skill_count": 2,
+      "skills": ["Acrobatics", "Animal Handling", "Athletics", "History", "Insight", "Intimidation", "Perception", "Survival"],
+      "subclasses": [
+        {"id": "Champion", "skills": ["Athletics"], "bonuses": {"military": 0.04}},
+        {"id": "Battle Master", "skills": ["History"], "bonuses": {"military": 0.05}},
+        {"id": "Eldritch Knight", "skills": ["Arcana"], "arcane": true, "bonuses": {"military": 0.03, "research": 0.02}}
+      ]
+    },
+    "Barbarian": {
+      "primary": ["STR", "CON", "DEX"], "saves": ["STR", "CON"], "skill_count": 2,
+      "skills": ["Animal Handling", "Athletics", "Intimidation", "Nature", "Perception", "Survival"],
+      "subclasses": [
+        {"id": "Berserker", "skills": ["Intimidation"], "bonuses": {"military": 0.05}},
+        {"id": "Wildheart", "skills": ["Survival"], "bonuses": {"military": 0.03, "food": 0.02}},
+        {"id": "World Tree", "skills": ["Nature"], "bonuses": {"military": 0.03, "faith": 0.05}}
+      ]
+    },
+    "Rogue": {
+      "primary": ["DEX", "INT", "CHA"], "saves": ["DEX", "INT"], "skill_count": 4,
+      "skills": ["Acrobatics", "Athletics", "Deception", "Insight", "Intimidation", "Investigation", "Perception", "Performance", "Persuasion", "Sleight of Hand", "Stealth"],
+      "subclasses": [
+        {"id": "Thief", "skills": ["Sleight of Hand"], "bonuses": {"espionage": 0.08}},
+        {"id": "Assassin", "skills": ["Stealth", "Deception"], "bonuses": {"espionage": 0.12, "military": 0.02}},
+        {"id": "Arcane Trickster", "skills": ["Arcana"], "arcane": true, "bonuses": {"espionage": 0.06, "research": 0.03}}
+      ]
+    },
+    "Ranger": {
+      "primary": ["DEX", "WIS", "CON"], "saves": ["STR", "DEX"], "skill_count": 3,
+      "skills": ["Animal Handling", "Athletics", "Insight", "Investigation", "Nature", "Perception", "Stealth", "Survival"],
+      "subclasses": [
+        {"id": "Hunter", "skills": ["Survival"], "bonuses": {"military": 0.04}},
+        {"id": "Beast Master", "skills": ["Animal Handling"], "bonuses": {"food": 0.03, "military": 0.02}},
+        {"id": "Gloom Stalker", "skills": ["Stealth"], "bonuses": {"espionage": 0.08, "military": 0.02}}
+      ]
+    },
+    "Wizard": {
+      "primary": ["INT", "CON", "DEX"], "saves": ["INT", "WIS"], "skill_count": 2,
+      "skills": ["Arcana", "History", "Insight", "Investigation", "Medicine", "Religion"],
+      "subclasses": [
+        {"id": "Evocation", "skills": ["Arcana"], "bonuses": {"military": 0.06}},
+        {"id": "Abjuration", "skills": ["History"], "bonuses": {"research": 0.04, "military": 0.02}},
+        {"id": "Necromancy", "skills": ["Medicine"], "bonuses": {"research": 0.04, "faith": -0.04}}
+      ]
+    },
+    "Cleric": {
+      "primary": ["WIS", "CON", "STR"], "saves": ["WIS", "CHA"], "skill_count": 2,
+      "skills": ["History", "Insight", "Medicine", "Persuasion", "Religion"],
+      "subclasses": [
+        {"id": "Life", "skills": ["Medicine"], "bonuses": {"faith": 0.15, "food": 0.04}},
+        {"id": "Light", "skills": ["Arcana"], "bonuses": {"faith": 0.15, "research": 0.02}},
+        {"id": "War", "skills": ["Intimidation"], "bonuses": {"faith": 0.10, "military": 0.06}},
+        {"id": "Knowledge", "skills": ["History", "Arcana"], "bonuses": {"faith": 0.08, "research": 0.08}}
+      ]
+    },
+    "Paladin": {
+      "primary": ["STR", "CHA", "CON"], "saves": ["WIS", "CHA"], "skill_count": 2,
+      "skills": ["Athletics", "Insight", "Intimidation", "Medicine", "Persuasion", "Religion"],
+      "subclasses": [
+        {"id": "Devotion", "skills": ["Persuasion"], "bonuses": {"faith": 0.15, "diplomacy": 0.08}},
+        {"id": "Vengeance", "skills": ["Intimidation"], "bonuses": {"faith": 0.08, "military": 0.06}},
+        {"id": "Ancients", "skills": ["Nature"], "bonuses": {"faith": 0.12, "food": 0.03}}
+      ]
+    },
+    "Bard": {
+      "primary": ["CHA", "DEX", "CON"], "saves": ["DEX", "CHA"], "skill_count": 3,
+      "skills": [],
+      "subclasses": [
+        {"id": "Lore", "skills": ["Arcana", "History"], "bonuses": {"research": 0.04, "diplomacy": 0.06}},
+        {"id": "Valor", "skills": ["Athletics"], "bonuses": {"military": 0.05, "diplomacy": 0.04}},
+        {"id": "Glamour", "skills": ["Persuasion", "Deception"], "bonuses": {"diplomacy": 0.10}}
+      ]
+    },
+    "Druid": {
+      "primary": ["WIS", "CON", "DEX"], "saves": ["INT", "WIS"], "skill_count": 2,
+      "skills": ["Arcana", "Animal Handling", "Insight", "Medicine", "Nature", "Perception", "Religion", "Survival"],
+      "subclasses": [
+        {"id": "Land", "skills": ["Nature"], "bonuses": {"food": 0.06}},
+        {"id": "Moon", "skills": ["Animal Handling"], "bonuses": {"military": 0.04, "food": 0.02}},
+        {"id": "Stars", "skills": ["Arcana"], "bonuses": {"research": 0.05, "faith": 0.05}}
+      ]
+    },
+    "Monk": {
+      "primary": ["DEX", "WIS", "CON"], "saves": ["STR", "DEX"], "skill_count": 2,
+      "skills": ["Acrobatics", "Athletics", "History", "Insight", "Religion", "Stealth"],
+      "subclasses": [
+        {"id": "Open Hand", "skills": ["Insight"], "bonuses": {"diplomacy": 0.05, "military": 0.03}},
+        {"id": "Shadow", "skills": ["Stealth"], "bonuses": {"espionage": 0.10}},
+        {"id": "Elements", "skills": ["Arcana"], "bonuses": {"military": 0.04, "research": 0.02}}
+      ]
+    },
+    "Sorcerer": {
+      "primary": ["CHA", "CON", "DEX"], "saves": ["CON", "CHA"], "skill_count": 2,
+      "skills": ["Arcana", "Deception", "Insight", "Intimidation", "Persuasion", "Religion"],
+      "subclasses": [
+        {"id": "Draconic", "skills": ["Persuasion"], "bonuses": {"military": 0.05, "diplomacy": 0.04}},
+        {"id": "Wild Magic", "skills": ["Arcana"], "bonuses": {"research": 0.04}},
+        {"id": "Aberrant", "skills": ["Deception"], "bonuses": {"espionage": 0.04, "research": 0.03}}
+      ]
+    },
+    "Warlock": {
+      "primary": ["CHA", "CON", "DEX"], "saves": ["WIS", "CHA"], "skill_count": 2,
+      "skills": ["Arcana", "Deception", "History", "Intimidation", "Investigation", "Nature", "Religion"],
+      "subclasses": [
+        {"id": "Fiend", "skills": ["Intimidation"], "bonuses": {"military": 0.05, "faith": -0.05}},
+        {"id": "Archfey", "skills": ["Persuasion"], "bonuses": {"diplomacy": 0.08}},
+        {"id": "Great Old One", "skills": ["Arcana"], "bonuses": {"research": 0.06, "espionage": 0.04}}
+      ]
+    }
+  }
+}

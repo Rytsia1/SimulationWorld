@@ -4,6 +4,7 @@ import {
   getCategoryColor,
   type EventCategory,
   type LivingDungeonFrame,
+  type NotableInfo,
   type SettlementFrame,
   type SimulationDataset,
   type ThemeMode,
@@ -30,12 +31,14 @@ import {
   drawJourneys,
   drawLineage,
   drawMigrations,
+  drawNotables,
   drawParties,
   drawPulses,
   drawQuests,
   drawSeaLanes,
   drawSettlements,
   drawTrade,
+  notableBadges,
   queueAreaLabels,
   type MapLayers,
   type MapMode,
@@ -60,6 +63,8 @@ interface WorldMapCanvasProps {
   /** Where HUD controls sit; defaults to `insets` (a drawer can push the HUD without refitting the map). */
   hudInsets?: Insets;
   onSelectSettlement: (id: number | null) => void;
+  /** Opens the character sheet for a notable person's badge. */
+  onOpenNotable?: (id: number) => void;
 }
 
 interface HoverInfo {
@@ -91,11 +96,13 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
   insets = NO_INSETS,
   hudInsets = insets,
   onSelectSettlement,
+  onOpenNotable,
 }: WorldMapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
   const [hoverDungeon, setHoverDungeon] = useState<HoverDungeonInfo | null>(null);
+  const [hoverNotable, setHoverNotable] = useState<{ n: NotableInfo; x: number; y: number } | null>(null);
   const [zoomPct, setZoomPct] = useState(100);
   const [mode, setMode] = useState<MapMode>('terrain');
   const [layers, setLayers] = useState<MapLayers>(DEFAULT_LAYERS);
@@ -283,6 +290,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       }
       drawLineage(scene);
       drawSettlements(scene);
+      if (P.layers.notables) drawNotables(scene);
       if (P.mode === 'trade' && P.layers.ships) drawJourneys(scene, false);
       if (P.mode === 'diplomacy') drawJourneys(scene, true);
       if (P.mode === 'terrain' && P.layers.adventurers) {
@@ -338,6 +346,18 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
     return best;
   };
 
+  const findNotableAt = (clientX: number, clientY: number) => {
+    if (!canvasRef.current || !layers.notables) return null;
+    const [px, py] = localPoint(clientX, clientY);
+    const frame = getInterpolatedSnapshot(dataset.snapshots, currentYear);
+    let best: { n: NotableInfo; x: number; y: number; d: number } | null = null;
+    for (const b of notableBadges(viewTransform(), frame, dataset.metadata.notables ?? [], currentYear)) {
+      const d = Math.hypot(px - b.x, py - b.y);
+      if (d <= 8 && (!best || d < best.d)) best = { n: b.n, x: b.x, y: b.y, d };
+    }
+    return best;
+  };
+
   const findDungeonAt = (clientX: number, clientY: number): HoverDungeonInfo | null => {
     if (!canvasRef.current || mode !== 'terrain' || !layers.dungeons) return null;
     const [px, py] = localPoint(clientX, clientY);
@@ -376,16 +396,21 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       setHoverDungeon(null);
       return;
     }
-    const hit = findSettlementAt(e.clientX, e.clientY);
+    const person = findNotableAt(e.clientX, e.clientY);
+    setHoverNotable(person);
+    const hit = person ? null : findSettlementAt(e.clientX, e.clientY);
     hoveredIdRef.current = hit ? hit.settlement.id : null;
     setHoverInfo(hit);
-    setHoverDungeon(hit ? null : findDungeonAt(e.clientX, e.clientY));
+    setHoverDungeon(hit || person ? null : findDungeonAt(e.clientX, e.clientY));
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const wasMoved = dragRef.current.moved;
     dragRef.current.active = false;
-    if (!wasMoved) onSelectSettlement(findSettlementAt(e.clientX, e.clientY)?.settlement.id ?? null);
+    if (wasMoved) return;
+    const person = findNotableAt(e.clientX, e.clientY);
+    if (person && onOpenNotable) onOpenNotable(person.n.id);
+    else onSelectSettlement(findSettlementAt(e.clientX, e.clientY)?.settlement.id ?? null);
   };
 
   const zoomBy = (factor: number) => {
@@ -489,6 +514,25 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
                 {hoverInfo.settlement.faithSect ? ` (${hoverInfo.settlement.faithSect})` : ''}
               </div>
             ) : null}
+          </div>
+        </div>
+      )}
+
+      {hoverNotable && !cinemaMode && (
+        <div
+          className="hud-glass pointer-events-none absolute z-20 w-52 rounded-lg px-3 py-2 text-xs"
+          style={{ left: tooltipLeft(hoverNotable.x, 208), top: Math.max(12, hoverNotable.y - 62) }}
+        >
+          <div className="font-semibold">{hoverNotable.n.name}</div>
+          <div className="mt-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            {hoverNotable.n.title}
+          </div>
+          <div className="mt-0.5 text-[11px] font-medium" style={{ color: 'var(--accent-gold)' }}>
+            Lv {hoverNotable.n.level} {hoverNotable.n.cls}
+            {hoverNotable.n.subclass ? ` · ${hoverNotable.n.subclass}` : ''}
+          </div>
+          <div className="mt-0.5 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+            Click for character sheet
           </div>
         </div>
       )}

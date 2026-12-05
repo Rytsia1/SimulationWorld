@@ -214,6 +214,36 @@ export interface GuildBadge {
   isHq: boolean;
 }
 
+/** An important person (top ~60 by renown) with a full D&D character sheet. */
+export interface NotableInfo {
+  id: number;
+  name: string;
+  title: string;
+  house: string;
+  race: string;
+  subrace: string;
+  role: string;
+  cls: string;
+  subclass: string | null;
+  level: number;
+  abilities: Record<string, number>;
+  proficiencies: string[];
+  saves: string[];
+  profBonus: number;
+  rulerSkills: Record<string, number>;
+  birthYear: number;
+  deathYear: number | null;
+  deathCause: string | null;
+  alive: boolean;
+  settlementId: number | null;
+  settlementName: string | null;
+  renown: number;
+  flags: string[];
+  traits: Record<string, number>;
+  personality: string;
+  eventIds: number[];
+}
+
 export interface NobleHouseSummary {
   name: string;
   race: string;
@@ -270,6 +300,49 @@ export interface CultureProfile {
   shiftsCount: number;
 }
 
+export interface FactionInfo {
+  id: number;
+  name: string;
+  tier: string;
+  governmentType: string;
+  race: string;
+  subraceId: string;
+  rulingHouse: string;
+  capitalSettlementId: number;
+  rulerId: number | null;
+  ideology: string;
+  foundedYear: number;
+  collapsedYear: number | null;
+  alive: boolean;
+}
+
+export interface WarInfo {
+  id: number;
+  attackerFactionId: number;
+  defenderFactionId: number;
+  attackerAllies: number[];
+  defenderAllies: number[];
+  startYear: number;
+  endYear: number | null;
+  outcome: string | null;
+  casusBelli: string;
+  casualties: number;
+  active: boolean;
+}
+
+export interface LanguageInfo {
+  id: string;
+  name: string;
+  familyName: string;
+  parentLanguageId: string | null;
+  secondaryParentId?: string | null;
+  foundedYear: number;
+  extinctYear: number | null;
+  evolutionStage: string;
+  evolutionGeneration: number;
+  isCreole: boolean;
+}
+
 export interface WorldMetadata {
   width: number;
   height: number;
@@ -289,6 +362,10 @@ export interface WorldMetadata {
   wildMagicZones?: WildMagicZoneSite[];
   arcaneOrders?: ArcaneOrderSummary[];
   guilds?: GuildProfile[];
+  notables?: NotableInfo[];
+  factions?: FactionInfo[];
+  wars?: WarInfo[];
+  languages?: LanguageInfo[];
   nobleHouses?: NobleHouseSummary[];
   ancientCivilizations?: AncientCivilizationSummary[];
   cultures?: CultureProfile[];
@@ -440,6 +517,7 @@ export interface SettlementFrame {
   isLichRuled?: boolean;
   undeadRatio?: number;
   shadowCells?: string[];
+  rulerId?: number | null;
   rulerClass?: string;
   rulerLevel?: number;
   artifacts?: ArtifactBadge[];

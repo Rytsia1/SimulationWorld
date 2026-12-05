@@ -38,6 +38,7 @@ def serialize_settlement_snapshot(ss: SettlementSnapshot) -> dict[str, Any]:
         "isLichRuled": ss.is_lich_ruled,
         "undeadRatio": ss.undead_ratio,
         "shadowCells": list(ss.shadow_cells),
+        "rulerId": ss.ruler_id,
         "rulerClass": ss.ruler_class,
         "rulerLevel": ss.ruler_level,
         "artifacts": list(ss.artifacts),

@@ -69,7 +69,7 @@ from simworld.diplomacy import (
     step_internal_politics,
     sync_factions_and_tiers,
 )
-from simworld.dnd_classes import get_class_spec
+from simworld.abilities import class_bonus, ensure_subclass
 from simworld.dungeons import (
     create_living_dungeon_from_ruin,
     serialize_living_dungeons,
@@ -929,6 +929,7 @@ class SimulationEngine:
                     is_lich_ruled=bool(s.alive and ruler and ruler.alive and ruler.is_lich),
                     undead_ratio=round(s.undead_ratio, 3) if s.alive else 0.0,
                     shadow_cells=get_settlement_shadow_cells(self.world, s.id) if s.alive else [],
+                    ruler_id=ruler.id if ruler else None,
                     ruler_class=ruler.dnd_class if ruler else "Fighter",
                     ruler_level=ruler.level if ruler else 1,
                     artifacts=serialize_settlement_artifacts(self.world, s.id) if s.alive else [],
@@ -1304,7 +1305,7 @@ class SimulationEngine:
                     )
 
             empathy_bonus = 0.05 * ruler.trait("empathy") if (ruler and ruler.alive) else 0.0
-            class_food_bonus = get_class_spec(ruler.dnd_class).food_bonus if (ruler and ruler.alive) else 0.0
+            class_food_bonus = class_bonus(ruler, "food") if (ruler and ruler.alive) else 0.0
             ally_bonus = min(0.12, 0.03 * sum(1 for aid in s.allies if self.world.settlements[aid].alive))
 
             crop_bonus = 0.12 if "crop_rotation" in s.known_techs else 0.0
@@ -2361,6 +2362,10 @@ class SimulationEngine:
         # 1. Age characters & evaluate race-specific lifespan mortality (Liches are immortal!)
         for c in living_chars:
             c.age += 1
+            # Seasoned rulers slowly gain levels (no RNG: spread by id so they don't all level in one year)
+            if c.role in ("RULER", "FOUNDER") and c.level < 12 and (self.world.year + c.id) % 15 == 0:
+                c.level += 1
+                ensure_subclass(self.world, c)
             if c.is_lich:
                 continue
             s = self.world.settlements.get(c.settlement_id) if c.settlement_id else None

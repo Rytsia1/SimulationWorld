@@ -5,6 +5,7 @@ import {
   type BiomeGridData,
   mapRawEventTypeToCategory,
   type HistoryEvent,
+  type NotableInfo,
   type RegionSite,
   type SettlementFrame,
   type SimulationDataset,
@@ -19,6 +20,60 @@ function mulberry32(seed: number): () => number {
     r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+const MOCK_CLASSES: Array<[string, string[], string[], string[]]> = [
+  ['Fighter', ['Champion', 'Battle Master'], ['STR', 'CON'], ['Athletics', 'Intimidation']],
+  ['Wizard', ['Evocation', 'Abjuration'], ['INT', 'WIS'], ['Arcana', 'History']],
+  ['Cleric', ['Life', 'Knowledge'], ['WIS', 'CHA'], ['Medicine', 'Religion']],
+  ['Rogue', ['Thief', 'Assassin'], ['DEX', 'INT'], ['Stealth', 'Deception']],
+  ['Paladin', ['Devotion', 'Vengeance'], ['WIS', 'CHA'], ['Persuasion', 'Religion']],
+  ['Bard', ['Lore', 'Glamour'], ['DEX', 'CHA'], ['Performance', 'Persuasion']],
+];
+
+/** A dozen plausible notable people so the Notables drawer works on the built-in mock world. */
+function buildMockNotables(seed: number, snapshots: SnapshotFrame[], years: number): NotableInfo[] {
+  const rng = mulberry32(seed + 7919);
+  const base = snapshots[Math.min(snapshots.length - 1, 3)]?.settlements.filter((s) => s.status === 'active') ?? [];
+  if (base.length === 0) return [];
+  const names = ['Aldric', 'Seraphina', 'Korvan', 'Lyra', 'Thalion', 'Maren', 'Orin', 'Elowen', 'Dorgan', 'Isolde', 'Veyra', 'Garrick'];
+  return names.map((name, i) => {
+    const [cls, subs, saves, profs] = MOCK_CLASSES[i % MOCK_CLASSES.length];
+    const st = base[i % base.length];
+    const birth = Math.floor(rng() * years * 0.7);
+    const lifespan = 45 + Math.floor(rng() * 55);
+    const dead = birth + lifespan < years;
+    const score = () => 8 + Math.floor(rng() * 11);
+    const level = 3 + Math.floor(rng() * 12);
+    return {
+      id: 9000 + i,
+      name,
+      title: i % 3 === 0 ? `Ruler of ${st.name}` : `Adventurer of House ${st.house}`,
+      house: st.house,
+      race: 'Human',
+      subrace: 'human',
+      role: i % 3 === 0 ? 'RULER' : 'ADVENTURER',
+      cls,
+      subclass: subs[i % subs.length],
+      level,
+      abilities: { STR: score(), DEX: score(), CON: score(), INT: score(), WIS: score(), CHA: score() },
+      proficiencies: profs,
+      saves,
+      profBonus: 2 + Math.floor((level - 1) / 4),
+      rulerSkills: { stewardship: 40 + Math.floor(rng() * 40), diplomacy: 40 + Math.floor(rng() * 40), martial: 40 + Math.floor(rng() * 40), intrigue: 40 + Math.floor(rng() * 40), learning: 40 + Math.floor(rng() * 40), craft: 40 + Math.floor(rng() * 40) },
+      birthYear: birth,
+      deathYear: dead ? birth + lifespan : null,
+      deathCause: dead ? 'old age' : null,
+      alive: !dead,
+      settlementId: st.id,
+      settlementName: st.name,
+      renown: Math.round((1200 - i * 80) * (0.8 + rng() * 0.4)),
+      flags: i === 1 ? ['Chosen'] : [],
+      traits: { courage: 0.6, cunning: 0.5 },
+      personality: 'Balanced',
+      eventIds: [],
+    };
+  });
 }
 
 const HOUSE_POOL = [
@@ -417,6 +472,7 @@ export function generateMockDataset(seed = 1042, years = 1000): SimulationDatase
       sourceLabel: `Built-in 1,000-Year Mock World (Seed ${seed})`,
       everBondedHouses: Array.from(everBonded),
       biomeGrid: buildMockGrid(seed, regions),
+      notables: buildMockNotables(seed, snapshots, years),
     },
     regions,
     snapshots,

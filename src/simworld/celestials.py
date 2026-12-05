@@ -8,7 +8,7 @@ from typing import Callable
 
 from simworld.artifacts import forge_legendary_artifact
 from simworld.diplomacy import get_diplomacy_group, get_or_create_relation
-from simworld.dnd_classes import get_class_spec
+from simworld.abilities import class_bonus
 from simworld.knowledge import recompute_settlement_derived_stats
 from simworld.pantheon import (
     get_cult_fiend_threat_bonus,
@@ -92,7 +92,7 @@ def update_faith_and_zealotry(world: World) -> None:
             delta = 0.25 + 0.35 * s.archive_level
             if ruler and ruler.alive:
                 delta += 1.2 * (ruler.trait("empathy") - 0.45) - 0.6 * max(0.0, ruler.trait("ambition") - 0.65)
-                delta += get_class_spec(ruler.dnd_class).faith_bonus
+                delta += class_bonus(ruler, "faith")
                 if ruler.is_chosen:
                     delta += 2.2
             if s.race == "Aasimar":

@@ -123,6 +123,10 @@ class Character:
     spouse_id: int | None = None
     children_ids: list[int] = field(default_factory=list)
     hereditary_traits: list[str] = field(default_factory=list)
+    # D&D sheet (see abilities.py): base ability scores, skill proficiencies, subclass
+    abilities: dict[str, int] = field(default_factory=dict)
+    proficiencies: list[str] = field(default_factory=list)
+    subclass: str | None = None
 
     def trait(self, key: str) -> float:
         return self.traits.get(key, 0.5)
@@ -881,6 +885,7 @@ class SettlementSnapshot:
     shadow_cells: list[str] = field(default_factory=list)
     ruler_class: str = "Fighter"
     ruler_level: int = 3
+    ruler_id: int | None = None
     artifacts: list[dict[str, object]] = field(default_factory=list)
     trade_imports: list[str] = field(default_factory=list)
     trade_exports: list[str] = field(default_factory=list)

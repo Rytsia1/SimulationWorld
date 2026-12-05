@@ -25,7 +25,11 @@ import {
   type LeyLineData,
   type LeyNexusData,
   type LivingDungeonFrame,
+  type FactionInfo,
+  type LanguageInfo,
   type NobleHouseSummary,
+  type WarInfo,
+  type NotableInfo,
   type RegionSite,
   type RiftSite,
   type SettlementFrame,
@@ -173,6 +177,7 @@ export async function loadSqliteDatabase(
           isLichRuled: Boolean(ex.isLichRuled ?? false),
           undeadRatio: typeof ex.undeadRatio === 'number' ? ex.undeadRatio : 0,
           shadowCells: Array.isArray(ex.shadowCells) ? (ex.shadowCells as string[]) : [],
+          rulerId: typeof ex.rulerId === 'number' ? ex.rulerId : null,
           rulerClass: typeof ex.rulerClass === 'string' ? ex.rulerClass : 'Fighter',
           rulerLevel: typeof ex.rulerLevel === 'number' ? ex.rulerLevel : 3,
           artifacts: Array.isArray(ex.artifacts) ? (ex.artifacts as ArtifactBadge[]) : [],
@@ -531,6 +536,76 @@ export async function loadSqliteDatabase(
       });
     }
 
+    const notables: NotableInfo[] = tables.has('notables')
+      ? queryObjects(db, 'SELECT payload_json FROM notables ORDER BY renown DESC')
+          .map((r) => parseJsonSafe<NotableInfo | null>(r.payload_json, null))
+          .filter((n): n is NotableInfo => n !== null)
+      : [];
+
+    const factions: FactionInfo[] | undefined = tables.has('factions')
+      ? queryObjects(
+          db,
+          `SELECT id, name, tier, government_type, race, subrace_id, ruling_house, capital_settlement_id,
+                  ruler_id, ideology, founded_year, collapsed_year, alive
+           FROM factions ORDER BY id`,
+        ).map((r) => ({
+          id: Number(r.id),
+          name: String(r.name),
+          tier: String(r.tier),
+          governmentType: String(r.government_type),
+          race: String(r.race),
+          subraceId: String(r.subrace_id),
+          rulingHouse: String(r.ruling_house),
+          capitalSettlementId: Number(r.capital_settlement_id),
+          rulerId: r.ruler_id !== null ? Number(r.ruler_id) : null,
+          ideology: String(r.ideology),
+          foundedYear: Number(r.founded_year),
+          collapsedYear: r.collapsed_year !== null ? Number(r.collapsed_year) : null,
+          alive: Number(r.alive) === 1,
+        }))
+      : undefined;
+
+    const wars: WarInfo[] | undefined = tables.has('wars')
+      ? queryObjects(
+          db,
+          `SELECT id, attacker_faction_id, defender_faction_id, attacker_allies_json, defender_allies_json,
+                  start_year, end_year, casualties, casus_belli, active, outcome
+           FROM wars ORDER BY start_year, id`,
+        ).map((r) => ({
+          id: Number(r.id),
+          attackerFactionId: Number(r.attacker_faction_id),
+          defenderFactionId: Number(r.defender_faction_id),
+          attackerAllies: parseJsonSafe<number[]>(r.attacker_allies_json, []),
+          defenderAllies: parseJsonSafe<number[]>(r.defender_allies_json, []),
+          startYear: Number(r.start_year),
+          endYear: r.end_year !== null ? Number(r.end_year) : null,
+          outcome: r.outcome !== null ? String(r.outcome) : null,
+          casusBelli: String(r.casus_belli),
+          casualties: Number(r.casualties),
+          active: Number(r.active) === 1,
+        }))
+      : undefined;
+
+    const languages: LanguageInfo[] | undefined = tables.has('languages')
+      ? queryObjects(
+          db,
+          `SELECT id, name, family_name, parent_language_id, secondary_parent_id, founded_year,
+                  extinct_year, evolution_stage, evolution_generation, is_creole
+           FROM languages ORDER BY id`,
+        ).map((r) => ({
+          id: String(r.id),
+          name: String(r.name),
+          familyName: String(r.family_name),
+          parentLanguageId: r.parent_language_id !== null ? String(r.parent_language_id) : null,
+          secondaryParentId: r.secondary_parent_id !== null ? String(r.secondary_parent_id) : null,
+          foundedYear: Number(r.founded_year),
+          extinctYear: r.extinct_year !== null ? Number(r.extinct_year) : null,
+          evolutionStage: String(r.evolution_stage),
+          evolutionGeneration: Number(r.evolution_generation),
+          isCreole: Number(r.is_creole) === 1,
+        }))
+      : undefined;
+
     const nobleHouses: NobleHouseSummary[] = tables.has('noble_houses')
       ? queryObjects(
           db,
@@ -539,7 +614,7 @@ export async function loadSqliteDatabase(
                   assassinations_plotted, claims_pressed
            FROM noble_houses
            ORDER BY prestige DESC, marriages_count DESC
-           LIMIT 40`,
+           LIMIT 200`,
         ).map((r) => ({
           name: String(r.name),
           race: String(r.race),
@@ -646,6 +721,10 @@ export async function loadSqliteDatabase(
         wildMagicZones,
         arcaneOrders,
         guilds,
+        notables,
+        factions,
+        wars,
+        languages,
         nobleHouses,
         ancientCivilizations,
         cultures,

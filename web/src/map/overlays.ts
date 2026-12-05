@@ -1,4 +1,5 @@
-import type { SettlementFrame, SnapshotFrame, ThemeMode, WorldMetadata } from '../data/types';
+import { aliveIn } from '../data/dnd';
+import type { NotableInfo, SettlementFrame, SnapshotFrame, ThemeMode, WorldMetadata } from '../data/types';
 import { capitalIds, pointAlong, realmOf, settlementRadius, settlementTier, sx, sy, type MapTransform, type SettlementTier } from './geometry';
 import type { LabelReq, Rect } from './labels';
 import { spaced } from './labels';
@@ -13,6 +14,7 @@ export interface MapLayers {
   lanes: boolean;
   ships: boolean;
   migrations: boolean;
+  notables: boolean;
 }
 
 export const DEFAULT_LAYERS: MapLayers = {
@@ -22,6 +24,7 @@ export const DEFAULT_LAYERS: MapLayers = {
   lanes: true,
   ships: true,
   migrations: true,
+  notables: true,
 };
 
 export interface PulseRing {
@@ -729,4 +732,89 @@ export function drawPulses(s: Scene, pulses: PulseRing[]): PulseRing[] {
   }
   ctx.restore();
   return alive;
+}
+
+// ---- Notable people --------------------------------------------------------------------------------
+
+export interface NotableBadge {
+  n: NotableInfo;
+  x: number;
+  y: number;
+  /** On the last badge of a crowded settlement: how many more notables are not drawn. */
+  more: number;
+}
+
+const BADGES_PER_SETTLEMENT = 3;
+const TOP_NOTABLES_ZOOMED_OUT = 12;
+const ZOOMED_IN_SCALE = 14;
+
+/** Badge anchors for living notables beside their settlement; drawing and hit-testing both use this. */
+export function notableBadges(t: MapTransform, frame: SnapshotFrame, notables: NotableInfo[], year: number): NotableBadge[] {
+  if (notables.length === 0) return [];
+  const caps = capitalIds(frame.settlements);
+  const bySettlement = new Map<number, NotableInfo[]>();
+  // Zoomed out, only the most renowned living people get a badge; zooming in reveals the rest.
+  const living = notables.filter((n) => n.settlementId !== null && aliveIn(n, year));
+  const shownPeople = t.scale >= ZOOMED_IN_SCALE ? living : [...living].sort((a, b) => b.renown - a.renown).slice(0, TOP_NOTABLES_ZOOMED_OUT);
+  for (const n of shownPeople) {
+    if (n.settlementId === null) continue;
+    const list = bySettlement.get(n.settlementId);
+    if (list) list.push(n);
+    else bySettlement.set(n.settlementId, [n]);
+  }
+  const out: NotableBadge[] = [];
+  for (const st of frame.settlements) {
+    const list = bySettlement.get(st.id);
+    if (!list || st.status !== 'active') continue;
+    list.sort((a, b) => b.renown - a.renown);
+    const r = settlementRadius(settlementTier(st, caps.has(st.id)), t);
+    const shown = Math.min(BADGES_PER_SETTLEMENT, list.length);
+    for (let i = 0; i < shown; i++) {
+      out.push({
+        n: list[i],
+        x: sx(t, st.x) + r + 6 + i * 12,
+        y: sy(t, st.y) - r - 5,
+        more: i === shown - 1 ? list.length - shown : 0,
+      });
+    }
+  }
+  return out;
+}
+
+export function drawNotables(s: Scene): void {
+  const notables = s.meta.notables ?? [];
+  const badges = notableBadges(s.t, s.frame, notables, s.year);
+  if (badges.length === 0) return;
+  const { ctx, pal } = s;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  for (const b of badges) {
+    const { x, y } = b;
+    ctx.beginPath();
+    ctx.moveTo(x - 5, y - 5);
+    ctx.lineTo(x + 5, y - 5);
+    ctx.lineTo(x + 5, y + 1);
+    ctx.quadraticCurveTo(x + 5, y + 6, x, y + 8);
+    ctx.quadraticCurveTo(x - 5, y + 6, x - 5, y + 1);
+    ctx.closePath();
+    ctx.fillStyle = pal.select;
+    ctx.fill();
+    ctx.strokeStyle = pal.ink;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = pal.ink;
+    ctx.font = `700 7px ${UI_FONT}`;
+    ctx.fillText(b.n.name.charAt(0).toUpperCase(), x, y - 0.5);
+    if (b.more > 0) {
+      ctx.fillStyle = pal.ink;
+      ctx.font = `700 8px ${UI_FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(`+${b.more}`, x + 7, y);
+      ctx.textAlign = 'center';
+    }
+    s.obstacles.push([x - 6, y - 6, x + 6 + (b.more > 0 ? 14 : 0), y + 9]);
+  }
+  ctx.restore();
 }

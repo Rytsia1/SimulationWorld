@@ -1,0 +1,419 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { frameAt, racePopulationAt, racePopulationSeries, realmRows, relationsFor, type RealmRow } from '../data/overview';
+import type { FactionInfo, SimulationDataset, ThemeMode, WarInfo } from '../data/types';
+
+interface OverviewDrawerProps {
+  dataset: SimulationDataset;
+  currentYear: number;
+  maxYear: number;
+  theme: ThemeMode;
+  notableIds: Set<number>;
+  selectedHouse: string | null;
+  onSelectHouse: (name: string | null) => void;
+  onOpenPerson: (id: number) => void;
+  onSelectSettlement: (id: number) => void;
+  onSeekYear: (year: number) => void;
+}
+
+const TABS = ['Peoples', 'Realms', 'Houses', 'Culture & Faith', 'Guilds & Orders', 'Wars & Diplomacy'] as const;
+type Tab = (typeof TABS)[number];
+
+const RACE_COLORS: Record<string, string> = {
+  Human: '#d4a24c', Elf: '#48b39a', Dwarf: '#c0623d', Halfling: '#8fb04a', Gnome: '#6f9fd8',
+  'Half-Elf': '#7bc4b0', 'Half-Orc': '#7d8b5a', Dragonborn: '#d9534f', Tiefling: '#b05fb0', Orc: '#6e7f4c', Goblin: '#a3a33b',
+};
+const FALLBACK = ['#9f82db', '#e0956b', '#5aa7c9', '#c9b45a', '#b57a9a', '#7f9f7f'];
+const raceColor = (race: string, i: number) => RACE_COLORS[race] ?? FALLBACK[i % FALLBACK.length];
+
+const muted = { color: 'var(--text-muted)' } as const;
+const secondary = { color: 'var(--text-secondary)' } as const;
+const card = { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' } as const;
+const fmt = (n: number) => Math.round(n).toLocaleString();
+
+function Empty({ children }: { children: string }) {
+  return (
+    <p className="p-4 text-center text-xs" style={muted}>
+      {children}
+    </p>
+  );
+}
+
+function Stat({ k, v }: { k: string; v: string | number }) {
+  return (
+    <div className="flex justify-between gap-3 text-[11px]">
+      <span style={muted}>{k}</span>
+      <span className="truncate text-right" style={secondary}>{v}</span>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-1.5">
+      <h3 className="font-atlas text-[11px] font-bold tracking-wider" style={{ color: 'var(--accent-gold)' }}>
+        {title.toUpperCase()}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function RaceChart({ dataset, currentYear, maxYear, onSeekYear, theme }: Pick<OverviewDrawerProps, 'dataset' | 'currentYear' | 'maxYear' | 'onSeekYear' | 'theme'>) {
+  const wrap = useRef<HTMLDivElement | null>(null);
+  const cv = useRef<HTMLCanvasElement | null>(null);
+  const series = useMemo(() => racePopulationSeries(dataset.snapshots), [dataset.snapshots]);
+
+  useEffect(() => {
+    const c = cv.current;
+    const w = wrap.current;
+    if (!c || !w || series.years.length < 2) return;
+    const W = Math.max(220, w.clientWidth);
+    const H = 150;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    c.width = W * dpr;
+    c.height = H * dpr;
+    c.style.width = `${W}px`;
+    c.style.height = `${H}px`;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const pad = 6;
+    const span = Math.max(1, maxYear);
+    const sx = (y: number) => pad + (y / span) * (W - pad * 2);
+    const n = series.years.length;
+    const totals = series.years.map((_, j) => series.values.reduce((t, row) => t + row[j], 0));
+    const peak = Math.max(1, ...totals);
+    const sy = (v: number) => H - pad - (v / peak) * (H - pad * 2);
+    const base = new Array<number>(n).fill(0);
+    series.races.forEach((race, i) => {
+      const top = series.values[i].map((v, j) => base[j] + v);
+      ctx.beginPath();
+      series.years.forEach((y, j) => (j ? ctx.lineTo(sx(y), sy(top[j])) : ctx.moveTo(sx(y), sy(top[j]))));
+      for (let j = n - 1; j >= 0; j--) ctx.lineTo(sx(series.years[j]), sy(base[j]));
+      ctx.closePath();
+      ctx.fillStyle = raceColor(race, i);
+      ctx.globalAlpha = 0.85;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      top.forEach((v, j) => (base[j] = v));
+    });
+    ctx.strokeStyle = theme === 'dark' ? '#edf2f7' : '#211c14';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(sx(currentYear), 2);
+    ctx.lineTo(sx(currentYear), H - 2);
+    ctx.stroke();
+  }, [series, currentYear, maxYear, theme]);
+
+  const seek = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    onSeekYear(Math.round(Math.min(1, Math.max(0, (e.clientX - r.left - 6) / (r.width - 12))) * Math.max(1, maxYear)));
+  };
+
+  if (series.years.length < 2) return <Empty>Not enough history yet for a chart.</Empty>;
+  return (
+    <div ref={wrap} className="w-full">
+      <canvas ref={cv} onClick={seek} role="img" aria-label="Population by race over time. Click to seek." className="cursor-pointer rounded border" style={card} />
+    </div>
+  );
+}
+
+function Peoples(p: OverviewDrawerProps) {
+  const frame = frameAt(p.dataset, p.currentYear);
+  const rows = useMemo(() => {
+    const m = racePopulationAt(frame?.settlements ?? []);
+    const total = [...m.values()].reduce((t, v) => t + v.population, 0) || 1;
+    return [...m.entries()].map(([race, v]) => ({ race, ...v, share: v.population / total })).sort((a, b) => b.population - a.population);
+  }, [frame]);
+  const order = useMemo(() => racePopulationSeries(p.dataset.snapshots).races, [p.dataset.snapshots]);
+  return (
+    <div className="space-y-4">
+      <Section title="Population by race">
+        <RaceChart {...p} />
+      </Section>
+      <Section title={`Year ${p.currentYear}`}>
+        {rows.length === 0 && <Empty>No living settlements at this year.</Empty>}
+        <table className="w-full text-[11px]">
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.race} className="border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                <td className="py-1.5 pr-2">
+                  <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ backgroundColor: raceColor(r.race, Math.max(0, order.indexOf(r.race))) }} />
+                  {r.race}
+                </td>
+                <td className="py-1.5 text-right tabular-nums">{fmt(r.population)}</td>
+                <td className="py-1.5 text-right tabular-nums" style={muted}>{(r.share * 100).toFixed(1)}%</td>
+                <td className="py-1.5 pl-2 text-right tabular-nums" style={muted}>{r.settlements} towns</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+    </div>
+  );
+}
+
+type RealmSort = 'population' | 'towns' | 'name';
+
+function Realms(p: OverviewDrawerProps) {
+  const frame = frameAt(p.dataset, p.currentYear);
+  const meta = p.dataset.metadata;
+  const rows = useMemo(() => realmRows(frame?.settlements ?? [], meta, p.currentYear), [frame, meta, p.currentYear]);
+  const [sort, setSort] = useState<RealmSort>('population');
+  const [open, setOpen] = useState<string | null>(null);
+  const alive = rows.filter((r) => r.alive).sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : sort === 'towns' ? b.towns.length - a.towns.length : b.population - a.population));
+  const fallen = rows.filter((r) => !r.alive);
+  const rulerName = (r: RealmRow) => r.capital?.ruler;
+
+  const detail = (r: RealmRow) => {
+    const f = r.faction;
+    const rels = relationsFor(f, frame, meta, p.currentYear);
+    const rid = f?.rulerId ?? r.capital?.rulerId ?? null;
+    return (
+      <div className="space-y-1.5 border-t px-2.5 py-2" style={{ borderColor: 'var(--border-subtle)' }}>
+        {r.capital && (
+          <Stat k="Capital" v={r.capital.name} />
+        )}
+        <div className="flex justify-between gap-3 text-[11px]">
+          <span style={muted}>Ruler</span>
+          {rid !== null && p.notableIds.has(rid) ? (
+            <button type="button" className="underline" style={{ color: 'var(--accent-gold)' }} onClick={() => p.onOpenPerson(rid)}>
+              {rulerName(r) ?? 'Open sheet'}
+            </button>
+          ) : (
+            <span style={secondary}>{rulerName(r) ?? '—'}</span>
+          )}
+        </div>
+        <Stat k="Ruling house" v={f?.rulingHouse ?? r.capital?.house ?? '—'} />
+        {f && <Stat k="Government" v={f.governmentType} />}
+        {f && <Stat k="Ideology" v={f.ideology} />}
+        {f && <Stat k="Founded" v={`Yr ${f.foundedYear}${f.collapsedYear !== null ? ` · fell Yr ${f.collapsedYear}` : ''}`} />}
+        <Stat k="Dominant race" v={r.dominantRace} />
+        <Stat k="Dominant culture" v={r.dominantCulture} />
+        {r.towns.length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-1">
+            {r.towns.slice(0, 14).map((t) => (
+              <button key={t.id} type="button" onClick={() => p.onSelectSettlement(t.id)} className="rounded border px-1.5 py-px text-[10px]" style={card}>
+                {t.name} · {fmt(t.population)}
+              </button>
+            ))}
+            {r.towns.length > 14 && <span className="text-[10px]" style={muted}>+{r.towns.length - 14} more</span>}
+          </div>
+        )}
+        {rels.length > 0 && (
+          <ul className="space-y-0.5 pt-1 text-[11px]">
+            {rels.map((x, i) => (
+              <li key={i} style={secondary}>
+                <span style={{ color: x.kind === 'war' ? 'var(--accent-crimson)' : 'var(--accent-teal)' }}>{x.kind}</span> · {x.other}
+                <span style={muted}> — {x.detail}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!f && <p className="text-[10px]" style={muted}>This export has no realm records; showing settlement-derived data only.</p>}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between text-[11px]" style={muted}>
+        <span>{alive.length} realms in Yr {p.currentYear}{fallen.length ? ` · ${fallen.length} fallen` : ''}</span>
+        <select aria-label="Sort realms" value={sort} onChange={(e) => setSort(e.target.value as RealmSort)} className="h-7 rounded border px-1.5 text-xs" style={{ ...card, color: 'var(--text-primary)' }}>
+          <option value="population">Sort: population</option>
+          <option value="towns">Sort: towns</option>
+          <option value="name">Sort: name</option>
+        </select>
+      </div>
+      {alive.length === 0 && <Empty>No realms at this year.</Empty>}
+      <ul className="space-y-1.5">
+        {alive.map((r) => (
+          <li key={r.key} className="rounded border" style={card}>
+            <button type="button" aria-expanded={open === r.key} onClick={() => setOpen(open === r.key ? null : r.key)} className="w-full p-2.5 text-left">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="truncate text-[13px] font-semibold">{r.name}</span>
+                <span className="shrink-0 text-[11px] tabular-nums" style={{ color: 'var(--accent-gold)' }}>{fmt(r.population)}</span>
+              </div>
+              <div className="text-[11px]" style={muted}>
+                {r.faction ? `${r.faction.tier} · ` : ''}{r.towns.length} towns · {r.dominantRace}
+              </div>
+            </button>
+            {open === r.key && detail(r)}
+          </li>
+        ))}
+      </ul>
+      {fallen.length > 0 && (
+        <Section title="Fallen realms">
+          <ul className="space-y-1">
+            {fallen.map((r) => (
+              <li key={r.key} className="flex justify-between gap-2 text-[11px]" style={secondary}>
+                <span className="truncate">{r.name}</span>
+                <span className="shrink-0" style={muted}>{r.faction?.foundedYear}–{r.faction?.collapsedYear}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+function Houses(p: OverviewDrawerProps) {
+  const houses = p.dataset.metadata.nobleHouses ?? [];
+  if (!houses.length) return <Empty>No noble house records in this export.</Empty>;
+  return (
+    <ul className="space-y-1.5">
+      {houses.map((h) => {
+        const on = p.selectedHouse === h.name;
+        return (
+          <li key={h.name}>
+            <button type="button" aria-pressed={on} onClick={() => p.onSelectHouse(on ? null : h.name)} className="w-full rounded border p-2.5 text-left" style={{ ...card, borderColor: on ? 'var(--accent-gold)' : 'var(--border-subtle)', backgroundColor: on ? 'var(--accent-gold-bg)' : 'var(--bg-elevated)' }}>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="truncate text-[13px] font-semibold">House {h.name}</span>
+                <span className="shrink-0 text-[11px] tabular-nums" style={{ color: 'var(--accent-gold)' }}>{Math.round(h.prestige)}</span>
+              </div>
+              <div className="text-[11px]" style={muted}>
+                {h.race} · Yr {h.foundedYear}{h.extinctYear !== null ? `–${h.extinctYear} (extinct)` : '–'} · {h.marriagesCount} marriages
+              </div>
+              {h.rivalHouses.length > 0 && <div className="truncate text-[10px]" style={muted}>Rivals: {h.rivalHouses.slice(0, 4).join(', ')}</div>}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function Culture(p: OverviewDrawerProps) {
+  const { cultures = [], languages = [], pantheon = [] } = p.dataset.metadata;
+  const sortedCultures = [...cultures].sort((a, b) => Number(a.extinctYear !== null) - Number(b.extinctYear !== null) || a.foundedYear - b.foundedYear);
+  return (
+    <div className="space-y-4">
+      <Section title={`Cultures (${cultures.length})`}>
+        {cultures.length === 0 && <Empty>No culture records in this export.</Empty>}
+        {sortedCultures.map((c) => (
+          <div key={c.id} className="rounded border p-2" style={card}>
+            <div className="flex justify-between text-[12px] font-semibold"><span>{c.name}</span><span style={muted}>{c.originRace}</span></div>
+            <div className="text-[11px]" style={muted}>{c.ethos} · {c.nativeLanguage} · Yr {c.foundedYear}{c.extinctYear !== null ? `–${c.extinctYear}` : ''}{c.isHybrid ? ' · hybrid' : ''}</div>
+          </div>
+        ))}
+      </Section>
+      <Section title={`Languages (${languages.length})`}>
+        {languages.length === 0 && <Empty>No language records in this export.</Empty>}
+        {languages.map((l) => (
+          <div key={l.id} className="flex justify-between gap-2 text-[11px]" style={secondary}>
+            <span className="truncate">{l.name} <span style={muted}>({l.familyName}{l.isCreole ? ', creole' : ''})</span></span>
+            <span className="shrink-0" style={muted}>{l.evolutionStage}{l.extinctYear !== null ? ` · † ${l.extinctYear}` : ''}</span>
+          </div>
+        ))}
+      </Section>
+      <Section title={`Pantheon (${pantheon.length})`}>
+        {pantheon.length === 0 && <Empty>No pantheon records in this export.</Empty>}
+        {[...pantheon].sort((a, b) => b.worshiperCount - a.worshiperCount).map((d) => (
+          <div key={d.id} className="rounded border p-2" style={card}>
+            <div className="flex justify-between gap-2 text-[12px] font-semibold"><span className="truncate">{d.name}</span><span className="shrink-0 tabular-nums" style={muted}>{(d.worshiperShare * 100).toFixed(0)}%</span></div>
+            <div className="text-[11px]" style={muted}>{d.epithet} · {d.domain} · {d.alignment}{d.fallenYear !== null ? ` · fell Yr ${d.fallenYear}` : ''}</div>
+          </div>
+        ))}
+      </Section>
+    </div>
+  );
+}
+
+function Guilds(p: OverviewDrawerProps) {
+  const { guilds = [], arcaneOrders = [] } = p.dataset.metadata;
+  return (
+    <div className="space-y-4">
+      <Section title={`Guilds (${guilds.length})`}>
+        {guilds.length === 0 && <Empty>No guild records in this export.</Empty>}
+        {[...guilds].sort((a, b) => b.reputation - a.reputation).map((g) => (
+          <div key={g.id} className="rounded border p-2" style={{ ...card, opacity: g.active ? 1 : 0.6 }}>
+            <div className="flex justify-between gap-2 text-[12px] font-semibold"><span className="truncate">{g.name}</span><span className="shrink-0" style={muted}>{g.guildType}</span></div>
+            <div className="text-[11px]" style={muted}>Led by {g.leaderName} · {fmt(g.membersCount)} members · {g.territoryCount} territories · rep {Math.round(g.reputation)}{g.active ? '' : ' · disbanded'}</div>
+          </div>
+        ))}
+      </Section>
+      <Section title={`Arcane orders (${arcaneOrders.length})`}>
+        {arcaneOrders.length === 0 && <Empty>No arcane orders in this export.</Empty>}
+        {arcaneOrders.map((o) => (
+          <div key={o.id} className="flex justify-between gap-2 text-[11px]" style={secondary}>
+            <span className="truncate">{o.name} <span style={muted}>({o.school})</span></span>
+            <span className="shrink-0" style={muted}>Yr {o.foundedYear}{o.active ? '' : ' · gone'}</span>
+          </div>
+        ))}
+      </Section>
+    </div>
+  );
+}
+
+function Wars(p: OverviewDrawerProps) {
+  const meta = p.dataset.metadata;
+  const frame = frameAt(p.dataset, p.currentYear);
+  const names = useMemo(() => new Map(((meta.factions ?? []) as FactionInfo[]).map((f) => [f.id, f.name])), [meta.factions]);
+  const wars = useMemo(
+    () => ((meta.wars ?? []) as WarInfo[]).filter((w) => w.startYear <= p.currentYear).sort((a, b) => Number(isActive(b, p.currentYear)) - Number(isActive(a, p.currentYear)) || b.startYear - a.startYear),
+    [meta.wars, p.currentYear],
+  );
+  const rel = (frame?.factionRelations ?? []).filter((r) => r.embargo || r.tradePact || r.embassy || r.status !== 'NEUTRAL');
+  const nm = (id: number) => names.get(id) ?? `Realm ${id}`;
+  return (
+    <div className="space-y-4">
+      <Section title={`Wars (${wars.length})`}>
+        {meta.wars === undefined && <Empty>This export has no war records.</Empty>}
+        {meta.wars !== undefined && wars.length === 0 && <Empty>No wars fought yet.</Empty>}
+        {wars.map((w) => {
+          const act = isActive(w, p.currentYear);
+          return (
+            <div key={w.id} className="rounded border p-2" style={card}>
+              <div className="flex justify-between gap-2 text-[12px] font-semibold">
+                <span className="truncate">{nm(w.attackerFactionId)} vs {nm(w.defenderFactionId)}</span>
+                <span className="shrink-0 text-[10px]" style={{ color: act ? 'var(--accent-crimson)' : 'var(--text-muted)' }}>{act ? 'ACTIVE' : w.outcome ?? 'ended'}</span>
+              </div>
+              <div className="text-[11px]" style={muted}>Yr {w.startYear}{w.endYear !== null ? `–${w.endYear}` : '–'} · {w.casusBelli} · {fmt(w.casualties)} dead</div>
+            </div>
+          );
+        })}
+      </Section>
+      <Section title="Diplomacy now">
+        {rel.length === 0 && <Empty>No notable pacts or tensions in this year.</Empty>}
+        {rel.map((r, i) => (
+          <Fragment key={i}>
+            <div className="flex justify-between gap-2 text-[11px]" style={secondary}>
+              <span className="truncate">{nm(r.a)} ↔ {nm(r.b)}</span>
+              <span className="shrink-0" style={muted}>{[r.status !== 'NEUTRAL' ? r.status : '', r.tradePact ? 'trade pact' : '', r.embassy ? 'embassy' : '', r.embargo ? 'embargo' : ''].filter(Boolean).join(' · ')}</span>
+            </div>
+          </Fragment>
+        ))}
+      </Section>
+    </div>
+  );
+}
+
+const isActive = (w: WarInfo, year: number) => w.endYear === null || w.endYear >= year;
+
+export function OverviewDrawer(props: OverviewDrawerProps) {
+  const [tab, setTab] = useState<Tab>('Peoples');
+  return (
+    <aside className="flex h-full flex-col overflow-hidden border-l" style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-strong)' }} aria-label="World overview">
+      <div className="border-b px-3 pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+        <h2 className="font-atlas text-sm font-bold tracking-wider" style={{ color: 'var(--accent-gold)' }}>OVERVIEW</h2>
+        <div role="tablist" aria-label="Overview sections" className="atlas-scroll -mx-1 mt-2 flex gap-1 overflow-x-auto pb-2">
+          {TABS.map((t) => (
+            <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} className="shrink-0 rounded border px-2 py-1 text-[11px] font-semibold" style={{ borderColor: tab === t ? 'var(--accent-gold)' : 'var(--border-subtle)', backgroundColor: tab === t ? 'var(--accent-gold-bg)' : 'transparent', color: tab === t ? 'var(--accent-gold)' : 'var(--text-secondary)' }}>
+              {t}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div role="tabpanel" className="atlas-scroll min-h-0 flex-1 overflow-y-auto p-3">
+        {tab === 'Peoples' && <Peoples {...props} />}
+        {tab === 'Realms' && <Realms {...props} />}
+        {tab === 'Houses' && <Houses {...props} />}
+        {tab === 'Culture & Faith' && <Culture {...props} />}
+        {tab === 'Guilds & Orders' && <Guilds {...props} />}
+        {tab === 'Wars & Diplomacy' && <Wars {...props} />}
+      </div>
+    </aside>
+  );
+}

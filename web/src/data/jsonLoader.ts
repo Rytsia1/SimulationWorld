@@ -25,11 +25,15 @@ import {
   type LeyNexusData,
   type LivingDungeonFrame,
   type NobleHouseSummary,
+  type NotableInfo,
   type RegionSite,
+  type FactionInfo,
+  type LanguageInfo,
   type RiftSite,
   type SettlementFrame,
   type SimulationDataset,
   type SnapshotFrame,
+  type WarInfo,
   type WildMagicZoneSite,
 } from './types';
 
@@ -53,6 +57,10 @@ interface RawJsonBundle {
     wildMagicZones?: WildMagicZoneSite[];
     arcaneOrders?: ArcaneOrderSummary[];
     guilds?: GuildProfile[];
+    notables?: NotableInfo[];
+    factions?: FactionInfo[];
+    wars?: WarInfo[];
+    languages?: LanguageInfo[];
     nobleHouses?: NobleHouseSummary[];
     ancientCivilizations?: AncientCivilizationSummary[];
     cultures?: CultureProfile[];
@@ -113,6 +121,7 @@ interface RawJsonBundle {
       isLichRuled?: boolean;
       undeadRatio?: number;
       shadowCells?: string[];
+      rulerId?: number | null;
       rulerClass?: string;
       rulerLevel?: number;
       artifacts?: ArtifactBadge[];
@@ -368,6 +377,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       isLichRuled: Boolean(s.isLichRuled ?? false),
       undeadRatio: s.undeadRatio ?? 0,
       shadowCells: Array.isArray(s.shadowCells) ? s.shadowCells : [],
+      rulerId: s.rulerId ?? null,
       rulerClass: s.rulerClass,
       rulerLevel: s.rulerLevel,
       artifacts: Array.isArray(s.artifacts) ? s.artifacts : [],
@@ -452,6 +462,10 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       wildMagicZones: meta.wildMagicZones ?? [],
       arcaneOrders: meta.arcaneOrders ?? [],
       guilds: meta.guilds ?? [],
+      notables: meta.notables ?? [],
+      factions: meta.factions,
+      wars: meta.wars,
+      languages: meta.languages,
       nobleHouses: meta.nobleHouses ?? [],
       ancientCivilizations: meta.ancientCivilizations ?? [],
       cultures: meta.cultures ?? [],

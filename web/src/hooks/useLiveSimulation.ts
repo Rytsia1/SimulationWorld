@@ -6,6 +6,7 @@ import {
   createSimulation,
   DEFAULT_API_BASE_URL,
   deleteSimulation,
+  getOverview,
   pauseSimulation,
   resumeSimulation,
   SimWorldWebSocketClient,
@@ -45,6 +46,8 @@ export interface LiveSimulationHook {
   checkpointBackend: () => Promise<void>;
   disconnectOnly: () => void;
   stopAndDeleteSession: () => Promise<void>;
+  /** Fetch notables/realms/wars/etc. from the backend; resolves to the year it covers (null on failure). */
+  refreshOverview: () => Promise<number | null>;
 }
 
 /**
@@ -274,6 +277,21 @@ export function useLiveSimulation(): LiveSimulationHook {
     }
   }, [sessionId]);
 
+  const overviewInFlightRef = useRef(false);
+  const refreshOverview = useCallback(async (): Promise<number | null> => {
+    if (!sessionId || overviewInFlightRef.current) return null;
+    overviewInFlightRef.current = true;
+    try {
+      const res = await getOverview(apiBaseUrlRef.current, sessionId);
+      setLiveDataset(stateManagerRef.current.setOverview(res.overview));
+      return res.year ?? stateManagerRef.current.getSimulationYear();
+    } catch {
+      return null; // keep last good data
+    } finally {
+      overviewInFlightRef.current = false;
+    }
+  }, [sessionId]);
+
   const disconnectOnly = useCallback(() => {
     closeCurrentSocket();
     setConnectionState('disconnected');
@@ -328,5 +346,6 @@ export function useLiveSimulation(): LiveSimulationHook {
     checkpointBackend,
     disconnectOnly,
     stopAndDeleteSession,
+    refreshOverview,
   };
 }

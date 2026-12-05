@@ -144,6 +144,24 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 pass
         return session.summary_dict()
 
+    @app.get("/simulations/{session_id}/overview")
+    async def get_overview(session_id: str) -> dict[str, Any]:
+        try:
+            session = manager.get_session(session_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+        try:
+            reply = await session.send_command("overview", timeout=30.0)
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=504, detail="Overview timed out") from exc
+        if not reply.get("ok"):
+            raise HTTPException(status_code=500, detail=reply.get("error", "Overview failed"))
+        return {
+            "session_id": session_id,
+            "year": reply.get("status", {}).get("simulation_year"),
+            "overview": reply["overview"],
+        }
+
     @app.post("/simulations/{session_id}/pause")
     async def pause_simulation(session_id: str) -> dict[str, Any]:
         try:

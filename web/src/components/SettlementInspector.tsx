@@ -28,6 +28,9 @@ interface SettlementInspectorProps {
   onTrackHouse: (house: string | null) => void;
   onJumpYear: (year: number) => void;
   onClose: () => void;
+  /** Opens the ruler's character sheet when they are a notable person. */
+  onOpenPerson?: (id: number) => void;
+  notableIds?: Set<number>;
 }
 
 export function SettlementInspector({
@@ -45,6 +48,8 @@ export function SettlementInspector({
   onTrackHouse,
   onJumpYear,
   onClose,
+  onOpenPerson,
+  notableIds,
 }: SettlementInspectorProps) {
   const continentName = useMemo(() => {
     const row = biomeGrid?.continentRows?.[Math.round(settlement.y)];
@@ -167,7 +172,20 @@ export function SettlementInspector({
                 Ruler and Bloodline
               </div>
               <div className="mt-0.5 text-xs font-semibold">
-                {settlement.ruler} of House {settlement.house}
+                {onOpenPerson && settlement.rulerId != null && notableIds?.has(settlement.rulerId) ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPerson(settlement.rulerId as number)}
+                    className="underline decoration-dotted underline-offset-2"
+                    style={{ color: 'var(--accent-gold)' }}
+                    title="Open character sheet"
+                  >
+                    {settlement.ruler}
+                  </button>
+                ) : (
+                  settlement.ruler
+                )}{' '}
+                of House {settlement.house}
               </div>
               {settlement.rulerClass && (
                 <div className="mt-0.5 text-[11px] font-medium" style={{ color: 'var(--accent-gold)' }}>

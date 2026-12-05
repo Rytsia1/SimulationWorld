@@ -313,6 +313,11 @@ def _derive_skills(char: Character, education: str) -> dict[str, int]:
             for sk, delta in spec.skill_bonuses.items():
                 base[sk] = base.get(sk, 30) + delta
 
+    from simworld.abilities import RULER_SKILL_ABILITY, ability_mod
+
+    for sk, ab in RULER_SKILL_ABILITY.items():
+        base[sk] = base.get(sk, 30) + ability_mod(char, ab)
+
     return {k: max(1, min(100, v)) for k, v in base.items()}
 
 

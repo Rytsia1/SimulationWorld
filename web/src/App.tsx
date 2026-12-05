@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChroniclePanel } from './components/ChroniclePanel';
+import { CharacterSheet } from './components/CharacterSheet';
+import { NotablesDrawer } from './components/NotablesDrawer';
+import { OverviewDrawer } from './components/OverviewDrawer';
 import {
   CinemaIcon,
   CloseIcon,
@@ -66,6 +69,8 @@ function useMediaQuery(query: string): boolean {
 
 const CHRONICLE_W = 384;
 const INSPECTOR_W = 344;
+const OVERVIEW_W = 520;
+const OVERVIEW_REFRESH_YEARS = 25;
 
 export function App() {
   const [staticDataset, setStaticDataset] = useState<SimulationDataset>(() =>
@@ -76,6 +81,9 @@ export function App() {
   const [cinemaMode, setCinemaMode] = useState<boolean>(false);
   const [chronicleOpen, setChronicleOpen] = useState<boolean>(() => window.innerWidth >= 1280);
   const [statsOpen, setStatsOpen] = useState<boolean>(false);
+  const [notablesOpen, setNotablesOpen] = useState<boolean>(false);
+  const [overviewOpen, setOverviewOpen] = useState<boolean>(false);
+  const [sheetId, setSheetId] = useState<number | null>(null);
   const wide = useMediaQuery('(min-width: 1024px)');
   const [topRef, topH] = useHeight<HTMLDivElement>();
   const [bottomRef, bottomH] = useHeight<HTMLDivElement>();
@@ -217,14 +225,19 @@ export function App() {
         setCinemaMode((c) => !c);
       } else if (e.key === 'Escape') {
         if (importOpen) setImportOpen(false);
-        else if (chronicleOpen && !wide) setChronicleOpen(false);
+        else if (sheetId !== null) setSheetId(null);
+        else if ((chronicleOpen || notablesOpen || overviewOpen) && !wide) {
+          setChronicleOpen(false);
+          setNotablesOpen(false);
+          setOverviewOpen(false);
+        }
         else if (selectedSettlementId !== null) setSelectedSettlementId(null);
         else if (cinemaMode) setCinemaMode(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [anim, jumpNextMajor, jumpPrevMajor, importOpen, chronicleOpen, wide, selectedSettlementId, cinemaMode]);
+  }, [anim, jumpNextMajor, jumpPrevMajor, importOpen, chronicleOpen, notablesOpen, overviewOpen, sheetId, wide, selectedSettlementId, cinemaMode]);
 
   const handleImportFile = async (file: File) => {
     setLoadingFile(file.name);
@@ -291,13 +304,41 @@ export function App() {
   };
 
   const inspecting = selectedSettlement !== null && !cinemaMode;
-  const showChronicle = chronicleOpen && !cinemaMode;
+  const showChronicle = chronicleOpen && !notablesOpen && !overviewOpen && !cinemaMode;
+  const showNotables = notablesOpen && !cinemaMode;
+  const showOverview = overviewOpen && !cinemaMode;
+  const showRightDrawer = showChronicle || showNotables || showOverview;
+  const drawerW = showOverview ? OVERVIEW_W : CHRONICLE_W;
+
+  // Live mode: notables/realms/wars are fetched on demand — when a drawer opens, then every ~25 simulated years.
+  const lastOverviewYear = useRef<number>(-1);
+  const { sessionId: liveSessionId, simulationYear: liveYear, refreshOverview } = live;
+  useEffect(() => {
+    lastOverviewYear.current = -1;
+  }, [liveSessionId]);
+  const wantsOverview = isLiveActive && (showNotables || showOverview);
+  useEffect(() => {
+    if (!wantsOverview) return;
+    const last = lastOverviewYear.current;
+    if (last >= 0 && liveYear - last < OVERVIEW_REFRESH_YEARS) return;
+    lastOverviewYear.current = liveYear;
+    void refreshOverview().then((y) => {
+      if (y === null) lastOverviewYear.current = -1;
+    });
+  }, [wantsOverview, liveYear, refreshOverview]);
+  const notables = dataset.metadata.notables;
+  const notableIds = useMemo(() => new Set((notables ?? []).map((n) => n.id)), [notables]);
+  // Drop the open sheet only if that person is gone (live refreshes replace the list but keep people).
+  useEffect(() => {
+    setSheetId((id) => (id !== null && !notableIds.has(id) ? null : id));
+  }, [notableIds]);
+  const sheetPerson = sheetId !== null ? (notables ?? []).find((n) => n.id === sheetId) ?? null : null;
   const insets = useMemo<Insets>(
     () =>
       cinemaMode
         ? { top: 0, right: 0, bottom: 0, left: 0 }
-        : { top: topH, bottom: bottomH, left: 0, right: showChronicle && wide ? CHRONICLE_W : 0 },
-    [cinemaMode, topH, bottomH, showChronicle, wide],
+        : { top: topH, bottom: bottomH, left: 0, right: showRightDrawer && wide ? drawerW : 0 },
+    [cinemaMode, topH, bottomH, showRightDrawer, wide, drawerW],
   );
   const hudInsets = useMemo<Insets>(() => ({ ...insets, left: inspecting ? INSPECTOR_W : 0 }), [insets, inspecting]);
   const seekPaused = (yr: number) => {
@@ -354,6 +395,7 @@ export function App() {
           insets={insets}
           hudInsets={hudInsets}
           onSelectSettlement={setSelectedSettlementId}
+          onOpenNotable={setSheetId}
         />
       </main>
 
@@ -427,16 +469,52 @@ export function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setChronicleOpen((o) => !o)}
-                aria-pressed={chronicleOpen}
+                onClick={() => {
+                  setNotablesOpen(false);
+                  setOverviewOpen(false);
+                  setChronicleOpen((o) => !o);
+                }}
+                aria-pressed={showChronicle}
                 className={barButton}
                 style={
-                  chronicleOpen
+                  showChronicle
                     ? { borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)', background: 'var(--accent-gold-bg)' }
                     : { borderColor: 'var(--border-strong)' }
                 }
               >
                 Chronicle
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOverviewOpen(false);
+                  setNotablesOpen((o) => !o);
+                }}
+                aria-pressed={showNotables}
+                className={barButton}
+                style={
+                  showNotables
+                    ? { borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)', background: 'var(--accent-gold-bg)' }
+                    : { borderColor: 'var(--border-strong)' }
+                }
+              >
+                Notables
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNotablesOpen(false);
+                  setOverviewOpen((o) => !o);
+                }}
+                aria-pressed={showOverview}
+                className={barButton}
+                style={
+                  showOverview
+                    ? { borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)', background: 'var(--accent-gold-bg)' }
+                    : { borderColor: 'var(--border-strong)' }
+                }
+              >
+                Overview
               </button>
             </nav>
           </header>
@@ -544,30 +622,49 @@ export function App() {
             onTrackHouse={setSelectedHouse}
             onJumpYear={seekPaused}
             onClose={() => setSelectedSettlementId(null)}
+            onOpenPerson={setSheetId}
+            notableIds={notableIds}
           />
         </div>
       )}
 
-      {/* Chronicle: right drawer (docked on wide screens, overlay on narrow ones) */}
-      {showChronicle && (
+      {/* Chronicle / Notables: right drawer (docked on wide screens, overlay on narrow ones) */}
+      {showRightDrawer && (
         <>
-          {!wide && <div className="absolute inset-0 z-30 bg-black/50" onClick={() => setChronicleOpen(false)} aria-hidden="true" />}
+          {!wide && <div className="absolute inset-0 z-30 bg-black/50" onClick={() => { setChronicleOpen(false); setNotablesOpen(false); setOverviewOpen(false); }} aria-hidden="true" />}
           <div
             className="absolute right-0 z-40 shadow-2xl"
-            style={{ top: wide ? insets.top : 0, bottom: wide ? insets.bottom : 0, width: `min(${CHRONICLE_W}px, 100vw)` }}
+            style={{ top: wide ? insets.top : 0, bottom: wide ? insets.bottom : 0, width: `min(${drawerW}px, 100vw)` }}
           >
             {!wide && (
               <button
                 type="button"
-                onClick={() => setChronicleOpen(false)}
-                aria-label="Close chronicle"
+                onClick={() => { setChronicleOpen(false); setNotablesOpen(false); setOverviewOpen(false); }}
+                aria-label="Close panel"
                 className="absolute top-3 right-3 z-50 rounded border p-1.5"
                 style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
               >
                 <CloseIcon className="h-4 w-4" />
               </button>
             )}
-            {chronicle}
+            {showOverview ? (
+              <OverviewDrawer
+                dataset={dataset}
+                currentYear={currentYear}
+                maxYear={maxYear}
+                theme={theme}
+                notableIds={notableIds}
+                selectedHouse={selectedHouse}
+                onSelectHouse={setSelectedHouse}
+                onOpenPerson={setSheetId}
+                onSelectSettlement={setSelectedSettlementId}
+                onSeekYear={seekPaused}
+              />
+            ) : showNotables ? (
+              <NotablesDrawer notables={notables ?? []} currentYear={currentYear} selectedId={sheetId} onOpen={setSheetId} />
+            ) : (
+              chronicle
+            )}
           </div>
         </>
       )}
@@ -700,6 +797,16 @@ export function App() {
           setImportError(null);
         }}
       />
+
+      {sheetPerson && (
+        <CharacterSheet
+          notable={sheetPerson}
+          events={dataset.events}
+          currentYear={currentYear}
+          onClose={() => setSheetId(null)}
+          onJumpYear={seekPaused}
+        />
+      )}
 
       <WorldCreatorModal
         open={worldCreatorOpen}

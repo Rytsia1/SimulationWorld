@@ -505,6 +505,12 @@ CREATE TABLE IF NOT EXISTS characters (
     hereditary_traits_json TEXT NOT NULL DEFAULT '[]'
 );
 
+CREATE TABLE IF NOT EXISTS notables (
+    id INTEGER PRIMARY KEY,
+    renown REAL NOT NULL,
+    payload_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS character_relationships (
     id INTEGER PRIMARY KEY,
     char_a_id INTEGER NOT NULL,
@@ -899,6 +905,8 @@ def _serialize_settlement_snapshot_extra(ss: Any) -> dict[str, Any]:
         extra["undeadRatio"] = ss.undead_ratio
     if ss.shadow_cells:
         extra["shadowCells"] = ss.shadow_cells
+    if ss.ruler_id is not None:
+        extra["rulerId"] = ss.ruler_id
     if ss.ruler_class and ss.ruler_class != "Fighter":
         extra["rulerClass"] = ss.ruler_class
     if ss.ruler_level and ss.ruler_level != 3:
@@ -970,6 +978,7 @@ def save_simulation(
 ) -> tuple[Path, Path | None]:
     """Persist full simulation state & logs to SQLite and auto-export EventLog to JSONL."""
     from simworld.extractor import extract_dynamic_ages_from_events
+    from simworld.notables import build_notables
 
     db_file = Path(db_path)
     db_file.parent.mkdir(parents=True, exist_ok=True)
@@ -2486,6 +2495,11 @@ def save_simulation(
                 ],
             )
 
+            conn.executemany(
+                "INSERT INTO notables (id, renown, payload_json) VALUES (?, ?, ?)",
+                [(n["id"], n["renown"], json.dumps(n)) for n in build_notables(world, result.events)],
+            )
+
             if world.social_network:
                 from simworld.characters import CharacterRelationship
 
@@ -3787,6 +3801,17 @@ def load_historical_validations(db_path: str | Path) -> list[dict[str, Any]]:
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
+    from simworld.notables import build_notables
+    from simworld.overview import (
+        serialize_arcane_orders,
+        serialize_cultures,
+        serialize_factions,
+        serialize_guilds,
+        serialize_languages,
+        serialize_noble_houses,
+        serialize_pantheon,
+        serialize_wars,
+    )
 
     out = Path(json_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -3804,6 +3829,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "population": ss.population,
                 "house": ss.house,
                 "ruler": ss.ruler_name,
+                "rulerId": ss.ruler_id,
                 "tech": ss.tech_level,
                 "biome": ss.biome,
                 "danger": ss.is_danger_zone,
@@ -3907,23 +3933,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 }
                 for a in sorted(world.artifacts.values(), key=lambda x: x.id)
             ],
-            "pantheon": [
-                {
-                    "id": d.id,
-                    "name": d.name,
-                    "epithet": d.epithet,
-                    "domain": d.domain,
-                    "alignment": d.alignment,
-                    "orthodoxSect": d.orthodox_sect,
-                    "worshiperCount": d.worshiper_count,
-                    "worshiperShare": d.worshiper_share,
-                    "divineRank": d.divine_rank,
-                    "schismSects": d.schism_sects,
-                    "fallenYear": d.fallen_year,
-                    "ascendedFrom": d.ascended_from,
-                }
-                for d in world.pantheon.values()
-            ],
+            "pantheon": serialize_pantheon(world),
             "leyLines": [
                 {
                     "id": ll.id,
@@ -3950,57 +3960,12 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 }
                 for z in sorted(world.wild_magic_zones.values(), key=lambda x: x.id)
             ],
-            "arcaneOrders": [
-                {
-                    "id": o.id,
-                    "name": o.name,
-                    "school": o.school,
-                    "foundedYear": o.founded_year,
-                    "active": o.active,
-                }
-                for o in world.arcane_orders.values()
-            ],
-            "guilds": [
-                {
-                    "id": g.id,
-                    "guildType": g.guild_type,
-                    "name": g.name,
-                    "foundingYear": g.founding_year,
-                    "leaderName": g.leader_name,
-                    "membersCount": g.members_count,
-                    "reputation": round(g.reputation, 1),
-                    "resources": round(g.resources, 1),
-                    "territoryCount": len(g.territory_settlement_ids),
-                    "alliedNames": [
-                        world.guilds[aid].name for aid in sorted(g.allied_guild_ids) if aid in world.guilds
-                    ],
-                    "rivalNames": [
-                        world.guilds[rid].name for rid in sorted(g.rival_guild_ids) if rid in world.guilds
-                    ],
-                    "historicalRecords": g.historical_records,
-                    "active": g.active,
-                }
-                for g in sorted(world.guilds.values(), key=lambda x: x.id)
-            ],
-            "nobleHouses": [
-                {
-                    "name": nh.name,
-                    "race": nh.race,
-                    "foundedYear": nh.founded_year,
-                    "extinctYear": nh.extinct_year,
-                    "prestige": round(nh.prestige, 1),
-                    "marriedHouses": sorted(nh.married_houses),
-                    "rivalHouses": sorted(nh.rival_houses),
-                    "marriagesCount": nh.marriages_count,
-                    "assassinationsPlotted": nh.assassinations_plotted,
-                    "claimsPressed": nh.claims_pressed,
-                }
-                for nh in sorted(
-                    world.noble_houses.values(),
-                    key=lambda x: (x.prestige, x.marriages_count),
-                    reverse=True,
-                )[:40]
-            ],
+            "arcaneOrders": serialize_arcane_orders(world),
+            "guilds": serialize_guilds(world),
+            "notables": build_notables(world, result.events),
+            "factions": serialize_factions(world),
+            "wars": serialize_wars(world),
+            "nobleHouses": serialize_noble_houses(world),
             "ancientCivilizations": [
                 {
                     "id": c.id,
@@ -4026,57 +3991,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 }
                 for c in world.ancient_civilizations.values()
             ],
-            "cultures": [
-                {
-                    "id": cu.id,
-                    "name": cu.name,
-                    "ethos": cu.ethos,
-                    "nativeLanguage": cu.native_language,
-                    "languageFamily": cu.language_family,
-                    "originRace": cu.origin_race,
-                    "foundedYear": cu.founded_year,
-                    "extinctYear": cu.extinct_year,
-                    "parentCultureIds": cu.parent_culture_ids,
-                    "socialValues": cu.social_values,
-                    "legalSystem": cu.legal_system,
-                    "architectureStyle": cu.architecture_style,
-                    "marriageCustom": cu.marriage_custom,
-                    "funeralTradition": cu.funeral_tradition,
-                    "culturalTraditions": cu.cultural_traditions,
-                    "languageId": cu.language_id,
-                    "familyStructure": cu.family_structure,
-                    "clothingStyle": cu.clothing_style,
-                    "cuisineStyle": cu.cuisine_style,
-                    "artStyle": cu.art_style,
-                    "musicStyle": cu.music_style,
-                    "socialHierarchy": cu.social_hierarchy,
-                    "divergenceCause": cu.divergence_cause,
-                    "isHybrid": cu.is_hybrid,
-                    "shiftsCount": cu.shifts_count,
-                }
-                for cu in world.cultures.values()
-            ],
-            "languages": [
-                {
-                    "id": lg.id,
-                    "name": lg.name,
-                    "familyName": lg.family_name,
-                    "parentLanguageId": lg.parent_language_id,
-                    "secondaryParentId": lg.secondary_parent_id,
-                    "foundedYear": lg.founded_year,
-                    "extinctYear": lg.extinct_year,
-                    "evolutionStage": lg.evolution_stage,
-                    "evolutionGeneration": lg.evolution_generation,
-                    "isCreole": lg.is_creole,
-                    "grammar": lg.grammar.to_dict(),
-                    "naming": lg.naming.to_dict(),
-                    "lexicon": lg.lexicon,
-                    "soundShifts": lg.sound_shifts,
-                    "loanwords": lg.loanwords,
-                }
-                for lg in sorted(world.languages.values(), key=lambda x: getattr(x, "id", ""))
-                if hasattr(lg, "grammar")
-            ],
+            "cultures": serialize_cultures(world),
+            "languages": serialize_languages(world),
             "socialNetwork": {
                 "totalRelationships": len(world.social_network),
                 "activeRelationships": sum(

@@ -83,6 +83,7 @@ export function getInterpolatedSnapshot(
           ((sa.undeadRatio ?? 0) + ((sb.undeadRatio ?? 0) - (sa.undeadRatio ?? 0)) * t).toFixed(3),
         ),
         shadowCells: t >= 0.5 ? sb.shadowCells : sa.shadowCells,
+        rulerId: t >= 0.5 ? sb.rulerId : sa.rulerId,
         rulerClass: t >= 0.5 ? sb.rulerClass : sa.rulerClass,
         rulerLevel: t >= 0.5 ? sb.rulerLevel : sa.rulerLevel,
         artifacts: t >= 0.5 ? sb.artifacts : sa.artifacts,
