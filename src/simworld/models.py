@@ -522,7 +522,7 @@ class CelestialHost:
 
 @dataclass(slots=True)
 class EcoZone:
-    """Spatial Biome Eco-Zone (macro-sector cluster on the 60x60 grid) tracking flora & apex fauna."""
+    """Spatial Biome Eco-Zone (macro-sector cluster on the 60x60 grid) tracking flora, fauna, food webs & ecological evolution."""
 
     id: str
     sector_id: int
@@ -535,6 +535,22 @@ class EcoZone:
     fleshwart_bloom_until: int = 0
     trade_blocked_until: int = 0
     last_rampage_year: int = -100
+    # Phase 4: Ecosystem distribution, habitat climate profile & ecological evolution state
+    species_populations: dict[str, float] = field(default_factory=dict)  # all active species -> 0..100
+    mean_temperature: float = 15.0
+    mean_rainfall: float = 0.5
+    mean_humidity: float = 0.5
+    mean_elevation: float = 0.4
+    dominant_landform: str = "PLAIN"
+    has_water: bool = False
+    has_aquifer: bool = False
+    mean_ley_flux: float = 0.0
+    resource_profile: dict[str, float] = field(default_factory=dict)
+    canopy_cover: float = 85.0  # 0..100 deforestation tracker
+    climate_temp_offset: float = 0.0  # deg C shift from Ash Winter / regional drift
+    magical_contamination: float = 0.0  # 0..100 from Wild/Dead Magic Zones & Spellplague
+    ecological_stress: float = 0.0  # 0..100 composite stress index driving migration
+    last_eco_event_year: int = -100
 
 
 @dataclass(slots=True)

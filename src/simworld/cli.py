@@ -30,10 +30,12 @@ from simworld.storage import (
     load_canon_constraints,
     load_canon_entities,
     load_dungeons,
+    load_eco_zones,
     load_geography_features,
     load_geography_summary,
     load_historical_anchors,
     load_provenance,
+    load_species_catalog,
     load_worldgen_meta,
     save_simulation,
 )
@@ -192,6 +194,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_geo = sub.add_parser("geography", help="Inspect landforms, hydrology (rivers, lakes, watersheds, deltas, aquifers), climate, resources & canon pins.")
     p_geo.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_geo.add_argument("--type", dest="feature_type", type=str, default=None, help="Filter features by type (RIVER, LAKE, WATERSHED, RIVER_DELTA, UNDERGROUND_WATER, CANON_PIN)")
+
+    # 20. ecology
+    p_eco = sub.add_parser("ecology", help="Inspect Species Database, Food Webs, EcoZone populations, canopy cover, climate shifts & contamination.")
+    p_eco.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_eco.add_argument("--biome", type=str, default=None, help="Filter EcoZones by biome (e.g. FOREST, VOLCANIC, TUNDRA)")
+    p_eco.add_argument("--category", type=str, default=None, help="Filter Species Catalog by category (FLORA, FAUNA, MAGICAL_CREATURE)")
 
     return parser
 
@@ -583,6 +591,33 @@ def main(argv: list[str] | None = None) -> int:
             print("\nGeography Features:")
             for f in features:
                 print(f"  [{f['feature_type']:<17}] {f['name']:<28} {json.dumps(f['summary'])}")
+        return 0
+
+    if args.command == "ecology":
+        species = load_species_catalog(args.db, category=args.category)
+        zones = load_eco_zones(args.db, biome=args.biome)
+        extinct = [sp["name"] for sp in species if sp["extinct"]]
+        print(
+            f"=== ECOLOGY & SPECIES DATABASE ({len(species)} species | {len(zones)} EcoZones | "
+            f"{len(extinct)} extinct) ==="
+        )
+        if extinct:
+            print(f"Extinct Species: {', '.join(extinct)}")
+        if species:
+            by_role: dict[str, int] = {}
+            for sp in species:
+                by_role[sp["trophic_role"]] = by_role.get(sp["trophic_role"], 0) + 1
+            print("Trophic Roles: " + ", ".join(f"{k}: {v}" for k, v in sorted(by_role.items())))
+        if zones:
+            print("\nEcoZones:")
+            for z in zones:
+                top_sp = sorted(z["species_populations"].items(), key=lambda kv: (-kv[1], kv[0]))[:4]
+                top_str = ", ".join(f"{k}:{v:.0f}" for k, v in top_sp)
+                print(
+                    f"  {z['id']:<18} | Flora:{z['resource_abundance']:>5.1f} | Canopy:{z['canopy_cover']:>5.1f} | "
+                    f"dTemp:{z['climate_temp_offset']:>+5.1f}C | Magic:{z['magical_contamination']:>4.1f} | "
+                    f"Stress:{z['ecological_stress']:>4.1f} | Top: {top_str}"
+                )
         return 0
 
     return 1

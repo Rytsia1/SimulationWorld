@@ -58,6 +58,8 @@ from simworld.dungeons import (
     step_dungeons_decadal,
 )
 from simworld.ecology import (
+    apply_climate_shift_to_ecosystems,
+    apply_disaster_to_ecology,
     deplete_zone_flora_from_disaster,
     get_eco_zone,
     get_fleshwart_growth_multiplier,
@@ -68,6 +70,7 @@ from simworld.ecology import (
     sync_settlement_eco_defense,
     update_ecology,
 )
+from simworld.species import SPECIES_REGISTRY
 from simworld.fiends import ensure_fiendish_factions, step_fiends_year
 from simworld.festivals import (
     FESTIVAL_EVENT_TYPES,
@@ -580,6 +583,12 @@ class SimulationEngine:
             "apex_rampages": sum(1 for e in self.events if e.event_type == "APEX_RAMPAGE"),
             "trade_blockades": sum(1 for e in self.events if e.event_type == "TRADE_ROUTE_BLOCKED"),
             "corpse_bomb_outbreaks": sum(1 for e in self.events if e.event_type == "CORPSE_BOMB_OUTBREAK"),
+            "deforestation_crises": sum(1 for e in self.events if e.event_type == "DEFORESTATION_CRISIS"),
+            "species_migrations": sum(1 for e in self.events if e.event_type == "SPECIES_MIGRATION"),
+            "magical_mutations": sum(1 for e in self.events if e.event_type == "MAGICAL_MUTATION"),
+            "ecological_cascades": sum(1 for e in self.events if e.event_type == "ECOLOGICAL_CASCADE"),
+            "climate_shift_stresses": sum(1 for e in self.events if e.event_type == "CLIMATE_SHIFT_STRESS"),
+            "species_catalog_count": len(SPECIES_REGISTRY.list_species()),
             "chosen_anointed": sum(1 for e in self.events if e.event_type == "DIVINE_CHOSEN_ANOINTED"),
             "celestial_descents": sum(1 for e in self.events if e.event_type == "CELESTIAL_HOST_DESCENDED"),
             "lands_purified": sum(1 for e in self.events if e.event_type == "LAND_PURIFIED"),
@@ -1066,6 +1075,7 @@ class SimulationEngine:
                     f"that devastated harvests across the continent."
                 ),
             )
+            apply_climate_shift_to_ecosystems(self.world, -6.0, cause="Ash Winter Blight", emit=self._emit)
 
         # Periodic Continental Plague every 135 years striking dense cities (resisted by Stout Halfling / Hill Dwarf)
         plague_active = (year >= 135) and (year % 135 == 0)
@@ -1091,6 +1101,7 @@ class SimulationEngine:
                 plague_frac = clamp((0.26 - 0.22 * p_res) * (1.0 - 0.90 * s.undead_ratio) * self.rng.uniform(0.8, 1.2), 0.01, 0.34)
                 plague_dead = max(5, int(s.population * plague_frac))
                 s.population = max(25, s.population - plague_dead)
+                apply_disaster_to_ecology(self.world, s, "plague", severity=14.0)
                 if plague_dead >= 120:
                     self._emit(
                         event_type="PLAGUE_OUTBREAK",

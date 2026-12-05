@@ -1,0 +1,1463 @@
+{
+  "version": 1,
+  "species": [
+    {
+      "id": "duskwood",
+      "name": "Duskwood",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.4,
+      "resilience": 0.72,
+      "magic_affinity": -0.15,
+      "habitat": {
+        "biomes": ["FOREST"],
+        "preferred_landforms": ["PLAIN", "HILL", "VALLEY"],
+        "temp_min": 2.0,
+        "temp_max": 26.0,
+        "rainfall_min": 0.42,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.40,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.74,
+        "required_resources": ["timber"]
+      },
+      "food_web": {
+        "depends_on_resources": ["timber", "fertile_soil"]
+      }
+    },
+    {
+      "id": "silverleaf",
+      "name": "Silverleaf",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.7,
+      "resilience": 0.60,
+      "magic_affinity": 0.20,
+      "habitat": {
+        "biomes": ["FOREST"],
+        "preferred_landforms": ["VALLEY", "PLAIN"],
+        "temp_min": 4.0,
+        "temp_max": 25.0,
+        "rainfall_min": 0.45,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.45,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.68,
+        "required_resources": ["timber"]
+      },
+      "food_web": {
+        "depends_on_resources": ["timber", "fertile_soil"]
+      }
+    },
+    {
+      "id": "zurkhwood",
+      "name": "Zurkhwood",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.3,
+      "resilience": 0.75,
+      "magic_affinity": 0.10,
+      "habitat": {
+        "biomes": ["UNDERGROUND"],
+        "preferred_landforms": ["PLAIN", "HILL", "BASIN", "VALLEY"],
+        "temp_min": -2.0,
+        "temp_max": 28.0,
+        "rainfall_min": 0.10,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.30,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.85,
+        "requires_aquifer": false,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["coal", "magical_minerals"]
+      }
+    },
+    {
+      "id": "bluecap",
+      "name": "Bluecap",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.6,
+      "resilience": 0.78,
+      "magic_affinity": 0.15,
+      "habitat": {
+        "biomes": ["UNDERGROUND"],
+        "preferred_landforms": ["BASIN", "VALLEY", "PLAIN", "HILL"],
+        "temp_min": -5.0,
+        "temp_max": 26.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.28,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.85,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["iron", "magical_minerals"]
+      }
+    },
+    {
+      "id": "iceflower",
+      "name": "Iceflower",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.0,
+      "resilience": 0.65,
+      "magic_affinity": 0.25,
+      "habitat": {
+        "biomes": ["TUNDRA"],
+        "preferred_landforms": ["PLAIN", "PLATEAU", "HILL", "VALLEY"],
+        "temp_min": -18.0,
+        "temp_max": 8.0,
+        "rainfall_min": 0.15,
+        "rainfall_max": 0.85,
+        "humidity_min": 0.15,
+        "humidity_max": 0.90,
+        "elevation_min": 0.26,
+        "elevation_max": 0.95,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["silver"]
+      }
+    },
+    {
+      "id": "tundra_moss",
+      "name": "Tundra Moss",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.2,
+      "resilience": 0.74,
+      "magic_affinity": -0.10,
+      "habitat": {
+        "biomes": ["TUNDRA"],
+        "preferred_landforms": ["PLAIN", "PLATEAU", "BASIN", "HILL"],
+        "temp_min": -18.0,
+        "temp_max": 10.0,
+        "rainfall_min": 0.12,
+        "rainfall_max": 0.90,
+        "humidity_min": 0.15,
+        "humidity_max": 0.95,
+        "elevation_min": 0.26,
+        "elevation_max": 0.90,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "firelichen",
+      "name": "Firelichen",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.1,
+      "resilience": 0.76,
+      "magic_affinity": 0.30,
+      "habitat": {
+        "biomes": ["VOLCANIC"],
+        "preferred_landforms": ["MOUNTAIN", "HILL", "PLATEAU", "PLAIN"],
+        "temp_min": 6.0,
+        "temp_max": 40.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 0.85,
+        "humidity_min": 0.05,
+        "humidity_max": 0.85,
+        "elevation_min": 0.30,
+        "elevation_max": 1.0,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["copper", "magical_minerals"]
+      }
+    },
+    {
+      "id": "ash_root",
+      "name": "Ash-Root",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.2,
+      "resilience": 0.74,
+      "magic_affinity": 0.15,
+      "habitat": {
+        "biomes": ["VOLCANIC"],
+        "preferred_landforms": ["HILL", "VALLEY", "PLAIN", "MOUNTAIN"],
+        "temp_min": 5.0,
+        "temp_max": 40.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 0.85,
+        "humidity_min": 0.05,
+        "humidity_max": 0.85,
+        "elevation_min": 0.28,
+        "elevation_max": 0.95,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["iron", "coal"]
+      }
+    },
+    {
+      "id": "kelp_forests",
+      "name": "Kelp Forests",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.9,
+      "resilience": 0.68,
+      "magic_affinity": -0.10,
+      "habitat": {
+        "biomes": ["COASTAL"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "BASIN"],
+        "temp_min": -2.0,
+        "temp_max": 32.0,
+        "rainfall_min": 0.20,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.35,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.55,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["fertile_soil"]
+      }
+    },
+    {
+      "id": "salt_reed",
+      "name": "Salt-Reed",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.8,
+      "resilience": 0.66,
+      "magic_affinity": -0.10,
+      "habitat": {
+        "biomes": ["COASTAL"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "BASIN"],
+        "temp_min": 0.0,
+        "temp_max": 32.0,
+        "rainfall_min": 0.22,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.35,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.52,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["fertile_soil"]
+      }
+    },
+    {
+      "id": "wild_grain",
+      "name": "Wild Grain",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 3.0,
+      "resilience": 0.62,
+      "magic_affinity": -0.18,
+      "habitat": {
+        "biomes": ["PLAINS", "COASTAL"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "BASIN"],
+        "temp_min": 3.0,
+        "temp_max": 30.0,
+        "rainfall_min": 0.24,
+        "rainfall_max": 0.90,
+        "humidity_min": 0.22,
+        "humidity_max": 0.90,
+        "elevation_min": 0.26,
+        "elevation_max": 0.65,
+        "required_resources": ["fertile_soil"]
+      },
+      "food_web": {
+        "depends_on_resources": ["fertile_soil"]
+      }
+    },
+    {
+      "id": "fleshwart",
+      "name": "Fleshwart",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.4,
+      "resilience": 0.72,
+      "magic_affinity": 0.10,
+      "habitat": {
+        "biomes": ["PLAINS"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "HILL"],
+        "temp_min": 2.0,
+        "temp_max": 30.0,
+        "rainfall_min": 0.20,
+        "rainfall_max": 0.88,
+        "humidity_min": 0.20,
+        "humidity_max": 0.88,
+        "elevation_min": 0.26,
+        "elevation_max": 0.70,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["fertile_soil"]
+      }
+    },
+    {
+      "id": "abyssal_bramble",
+      "name": "Abyssal Bramble",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.6,
+      "resilience": 0.85,
+      "magic_affinity": 0.80,
+      "habitat": {
+        "biomes": ["CORRUPTED_WASTELAND"],
+        "preferred_landforms": ["PLAIN", "HILL", "BASIN", "VALLEY"],
+        "temp_min": -15.0,
+        "temp_max": 40.0,
+        "rainfall_min": 0.0,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.0,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 1.0,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["magical_minerals"]
+      }
+    },
+    {
+      "id": "corpse_bomb_fungus",
+      "name": "Corpse Bomb Fungus",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "PRODUCER",
+      "canonical": true,
+      "mobile": false,
+      "base_regen": 2.8,
+      "resilience": 0.88,
+      "magic_affinity": 0.85,
+      "habitat": {
+        "biomes": ["CORRUPTED_WASTELAND"],
+        "preferred_landforms": ["PLAIN", "BASIN", "VALLEY", "HILL"],
+        "temp_min": -15.0,
+        "temp_max": 40.0,
+        "rainfall_min": 0.0,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.0,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 1.0,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["magical_minerals"]
+      }
+    },
+    {
+      "id": "leybloom_orchid",
+      "name": "Leybloom Orchid",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": false,
+      "mobile": false,
+      "base_regen": 2.0,
+      "resilience": 0.60,
+      "magic_affinity": 0.90,
+      "habitat": {
+        "biomes": ["FOREST", "PLAINS", "COASTAL"],
+        "preferred_landforms": ["VALLEY", "PLAIN", "PLATEAU"],
+        "temp_min": 3.0,
+        "temp_max": 28.0,
+        "rainfall_min": 0.35,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.35,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.72,
+        "min_ley_flux": 0.15,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["magical_minerals", "fertile_soil"]
+      }
+    },
+    {
+      "id": "starlight_moss",
+      "name": "Starlight Moss",
+      "category": "FLORA",
+      "trophic_role": "PRODUCER",
+      "canonical": false,
+      "mobile": false,
+      "base_regen": 2.1,
+      "resilience": 0.72,
+      "magic_affinity": 0.75,
+      "habitat": {
+        "biomes": ["UNDERGROUND", "TUNDRA", "FOREST"],
+        "preferred_landforms": ["VALLEY", "BASIN", "MOUNTAIN", "HILL"],
+        "temp_min": -14.0,
+        "temp_max": 20.0,
+        "rainfall_min": 0.20,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.28,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.95,
+        "required_resources": []
+      },
+      "food_web": {
+        "depends_on_resources": ["magical_minerals"]
+      }
+    },
+    {
+      "id": "giant_elk",
+      "name": "Giant Elk",
+      "category": "FAUNA",
+      "trophic_role": "HERBIVORE",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.3,
+      "resilience": 0.58,
+      "magic_affinity": -0.20,
+      "habitat": {
+        "biomes": ["FOREST", "PLAINS"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "HILL"],
+        "temp_min": -2.0,
+        "temp_max": 24.0,
+        "rainfall_min": 0.32,
+        "rainfall_max": 0.95,
+        "humidity_min": 0.30,
+        "humidity_max": 0.95,
+        "elevation_min": 0.26,
+        "elevation_max": 0.72,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Duskwood", "Silverleaf", "Wild Grain"],
+        "competes_with": ["Fey Stag", "Horses"],
+        "depends_on_resources": ["timber", "fertile_soil"]
+      }
+    },
+    {
+      "id": "deep_rothe",
+      "name": "Deep Rothé",
+      "category": "FAUNA",
+      "trophic_role": "HERBIVORE",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.2,
+      "resilience": 0.65,
+      "magic_affinity": 0.05,
+      "habitat": {
+        "biomes": ["UNDERGROUND"],
+        "preferred_landforms": ["PLAIN", "BASIN", "VALLEY", "HILL"],
+        "temp_min": -4.0,
+        "temp_max": 26.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.25,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.85,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Zurkhwood", "Bluecap", "Starlight Moss"],
+        "competes_with": ["Cavern Beetle"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "knucklehead_trout",
+      "name": "Knucklehead Trout",
+      "category": "FAUNA",
+      "trophic_role": "HERBIVORE",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.6,
+      "resilience": 0.60,
+      "magic_affinity": -0.15,
+      "habitat": {
+        "biomes": ["TUNDRA", "COASTAL"],
+        "preferred_landforms": ["VALLEY", "BASIN", "PLAIN"],
+        "temp_min": -16.0,
+        "temp_max": 11.0,
+        "rainfall_min": 0.18,
+        "rainfall_max": 0.95,
+        "humidity_min": 0.22,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.72,
+        "requires_water": false,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Tundra Moss", "Kelp Forests", "Iceflower"],
+        "competes_with": ["Tide Crab"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "surface_rothe",
+      "name": "Surface Rothé",
+      "category": "FAUNA",
+      "trophic_role": "HERBIVORE",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.5,
+      "resilience": 0.62,
+      "magic_affinity": -0.22,
+      "habitat": {
+        "biomes": ["PLAINS"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "PLATEAU"],
+        "temp_min": 1.0,
+        "temp_max": 29.0,
+        "rainfall_min": 0.22,
+        "rainfall_max": 0.88,
+        "humidity_min": 0.20,
+        "humidity_max": 0.88,
+        "elevation_min": 0.26,
+        "elevation_max": 0.72,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Wild Grain", "Fleshwart"],
+        "competes_with": ["Horses", "Highland Ibex"],
+        "depends_on_resources": ["fertile_soil"]
+      }
+    },
+    {
+      "id": "horses",
+      "name": "Horses",
+      "category": "FAUNA",
+      "trophic_role": "HERBIVORE",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.4,
+      "resilience": 0.60,
+      "magic_affinity": -0.22,
+      "habitat": {
+        "biomes": ["PLAINS", "COASTAL"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "PLATEAU"],
+        "temp_min": 0.0,
+        "temp_max": 30.0,
+        "rainfall_min": 0.20,
+        "rainfall_max": 0.88,
+        "humidity_min": 0.18,
+        "humidity_max": 0.88,
+        "elevation_min": 0.26,
+        "elevation_max": 0.68,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Wild Grain", "Salt-Reed"],
+        "competes_with": ["Surface Rothé", "Giant Elk"],
+        "depends_on_resources": ["fertile_soil"]
+      }
+    },
+    {
+      "id": "highland_ibex",
+      "name": "Highland Ibex",
+      "category": "FAUNA",
+      "trophic_role": "HERBIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.2,
+      "resilience": 0.66,
+      "magic_affinity": -0.15,
+      "habitat": {
+        "biomes": ["PLAINS", "TUNDRA", "VOLCANIC"],
+        "preferred_landforms": ["MOUNTAIN", "PLATEAU", "HILL"],
+        "temp_min": -12.0,
+        "temp_max": 22.0,
+        "rainfall_min": 0.12,
+        "rainfall_max": 0.80,
+        "humidity_min": 0.12,
+        "humidity_max": 0.80,
+        "elevation_min": 0.45,
+        "elevation_max": 0.96,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Tundra Moss", "Wild Grain", "Ash-Root"],
+        "competes_with": ["Surface Rothé"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "marsh_strider",
+      "name": "Marsh Strider",
+      "category": "FAUNA",
+      "trophic_role": "HERBIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.4,
+      "resilience": 0.56,
+      "magic_affinity": -0.10,
+      "habitat": {
+        "biomes": ["COASTAL", "PLAINS", "FOREST"],
+        "preferred_landforms": ["VALLEY", "BASIN", "PLAIN"],
+        "temp_min": 2.0,
+        "temp_max": 30.0,
+        "rainfall_min": 0.35,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.42,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.54,
+        "requires_water": true,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Salt-Reed", "Kelp Forests", "Silverleaf"],
+        "competes_with": ["Tide Crab"],
+        "depends_on_resources": ["fertile_soil"]
+      }
+    },
+    {
+      "id": "cavern_beetle",
+      "name": "Cavern Beetle",
+      "category": "FAUNA",
+      "trophic_role": "HERBIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.6,
+      "resilience": 0.74,
+      "magic_affinity": 0.10,
+      "habitat": {
+        "biomes": ["UNDERGROUND", "VOLCANIC"],
+        "preferred_landforms": ["BASIN", "VALLEY", "HILL", "PLAIN"],
+        "temp_min": -2.0,
+        "temp_max": 34.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.15,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.90,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Bluecap", "Zurkhwood", "Firelichen"],
+        "competes_with": ["Deep Rothé"],
+        "depends_on_resources": ["coal"]
+      }
+    },
+    {
+      "id": "ironback_boar",
+      "name": "Ironback Boar",
+      "category": "FAUNA",
+      "trophic_role": "OMNIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.5,
+      "resilience": 0.70,
+      "magic_affinity": -0.15,
+      "habitat": {
+        "biomes": ["FOREST", "PLAINS"],
+        "preferred_landforms": ["PLAIN", "HILL", "VALLEY"],
+        "temp_min": 0.0,
+        "temp_max": 28.0,
+        "rainfall_min": 0.28,
+        "rainfall_max": 0.95,
+        "humidity_min": 0.25,
+        "humidity_max": 0.95,
+        "elevation_min": 0.26,
+        "elevation_max": 0.72,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Duskwood", "Wild Grain", "Fleshwart"],
+        "preys_on": ["Cavern Beetle"],
+        "competes_with": ["Woodland Badger"],
+        "depends_on_resources": ["timber"]
+      }
+    },
+    {
+      "id": "woodland_badger",
+      "name": "Woodland Badger",
+      "category": "FAUNA",
+      "trophic_role": "OMNIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.3,
+      "resilience": 0.66,
+      "magic_affinity": -0.15,
+      "habitat": {
+        "biomes": ["FOREST", "PLAINS"],
+        "preferred_landforms": ["HILL", "VALLEY", "PLAIN"],
+        "temp_min": 1.0,
+        "temp_max": 26.0,
+        "rainfall_min": 0.35,
+        "rainfall_max": 0.98,
+        "humidity_min": 0.32,
+        "humidity_max": 0.98,
+        "elevation_min": 0.26,
+        "elevation_max": 0.68,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Silverleaf", "Wild Grain"],
+        "preys_on": ["Marsh Strider"],
+        "competes_with": ["Ironback Boar"],
+        "depends_on_resources": ["timber"]
+      }
+    },
+    {
+      "id": "ashland_crow",
+      "name": "Ashland Crow",
+      "category": "FAUNA",
+      "trophic_role": "OMNIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.4,
+      "resilience": 0.72,
+      "magic_affinity": 0.15,
+      "habitat": {
+        "biomes": ["VOLCANIC", "PLAINS"],
+        "preferred_landforms": ["MOUNTAIN", "HILL", "PLATEAU", "PLAIN"],
+        "temp_min": 2.0,
+        "temp_max": 38.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 0.85,
+        "humidity_min": 0.05,
+        "humidity_max": 0.85,
+        "elevation_min": 0.26,
+        "elevation_max": 0.98,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Ash-Root", "Firelichen", "Fleshwart"],
+        "preys_on": ["Cavern Beetle"],
+        "competes_with": ["Hell Hound"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "snow_fox",
+      "name": "Snow Fox",
+      "category": "FAUNA",
+      "trophic_role": "OMNIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.3,
+      "resilience": 0.68,
+      "magic_affinity": -0.10,
+      "habitat": {
+        "biomes": ["TUNDRA"],
+        "preferred_landforms": ["PLAIN", "HILL", "PLATEAU", "VALLEY"],
+        "temp_min": -18.0,
+        "temp_max": 9.0,
+        "rainfall_min": 0.12,
+        "rainfall_max": 0.85,
+        "humidity_min": 0.14,
+        "humidity_max": 0.90,
+        "elevation_min": 0.26,
+        "elevation_max": 0.88,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Iceflower", "Tundra Moss"],
+        "preys_on": ["Knucklehead Trout"],
+        "competes_with": ["Winter Wolf"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "tide_crab",
+      "name": "Tide Crab",
+      "category": "FAUNA",
+      "trophic_role": "OMNIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.7,
+      "resilience": 0.68,
+      "magic_affinity": -0.10,
+      "habitat": {
+        "biomes": ["COASTAL"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "BASIN"],
+        "temp_min": 0.0,
+        "temp_max": 32.0,
+        "rainfall_min": 0.20,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.35,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.50,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Kelp Forests", "Salt-Reed"],
+        "preys_on": ["Knucklehead Trout"],
+        "competes_with": ["Marsh Strider"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "cavern_myconid",
+      "name": "Cavern Myconid",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "OMNIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.1,
+      "resilience": 0.72,
+      "magic_affinity": 0.55,
+      "habitat": {
+        "biomes": ["UNDERGROUND"],
+        "preferred_landforms": ["BASIN", "VALLEY", "PLAIN", "HILL"],
+        "temp_min": -2.0,
+        "temp_max": 25.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.32,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.85,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Bluecap", "Zurkhwood", "Starlight Moss"],
+        "preys_on": ["Cavern Beetle"],
+        "competes_with": ["Deep Rothé"],
+        "depends_on_resources": ["magical_minerals"]
+      }
+    },
+    {
+      "id": "timber_wolf",
+      "name": "Timber Wolf",
+      "category": "FAUNA",
+      "trophic_role": "PREDATOR",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.0,
+      "resilience": 0.62,
+      "magic_affinity": -0.20,
+      "habitat": {
+        "biomes": ["FOREST", "PLAINS", "TUNDRA"],
+        "preferred_landforms": ["PLAIN", "HILL", "VALLEY"],
+        "temp_min": -8.0,
+        "temp_max": 24.0,
+        "rainfall_min": 0.25,
+        "rainfall_max": 0.95,
+        "humidity_min": 0.22,
+        "humidity_max": 0.95,
+        "elevation_min": 0.26,
+        "elevation_max": 0.78,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Giant Elk", "Ironback Boar", "Horses", "Woodland Badger"],
+        "competes_with": ["Owlbear", "Winter Wolf"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "crag_panther",
+      "name": "Crag Panther",
+      "category": "FAUNA",
+      "trophic_role": "PREDATOR",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 1.9,
+      "resilience": 0.64,
+      "magic_affinity": -0.10,
+      "habitat": {
+        "biomes": ["PLAINS", "FOREST", "VOLCANIC"],
+        "preferred_landforms": ["MOUNTAIN", "PLATEAU", "HILL"],
+        "temp_min": 0.0,
+        "temp_max": 30.0,
+        "rainfall_min": 0.15,
+        "rainfall_max": 0.85,
+        "humidity_min": 0.15,
+        "humidity_max": 0.85,
+        "elevation_min": 0.42,
+        "elevation_max": 0.95,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Highland Ibex", "Surface Rothé", "Ironback Boar"],
+        "competes_with": ["Griffon", "Displacer Beast"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "reef_shark",
+      "name": "Reef Shark",
+      "category": "FAUNA",
+      "trophic_role": "PREDATOR",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.2,
+      "resilience": 0.66,
+      "magic_affinity": -0.15,
+      "habitat": {
+        "biomes": ["COASTAL"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "BASIN"],
+        "temp_min": 2.0,
+        "temp_max": 34.0,
+        "rainfall_min": 0.20,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.35,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.50,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Knucklehead Trout", "Tide Crab", "Marsh Strider"],
+        "competes_with": ["Sea Serpent"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "hell_hound",
+      "name": "Hell Hound",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.0,
+      "resilience": 0.72,
+      "magic_affinity": 0.45,
+      "habitat": {
+        "biomes": ["VOLCANIC"],
+        "preferred_landforms": ["MOUNTAIN", "HILL", "PLATEAU", "PLAIN"],
+        "temp_min": 5.0,
+        "temp_max": 40.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 0.85,
+        "humidity_min": 0.05,
+        "humidity_max": 0.85,
+        "elevation_min": 0.28,
+        "elevation_max": 1.0,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Ashland Crow", "Highland Ibex", "Cavern Beetle"],
+        "competes_with": ["Salamander"],
+        "depends_on_resources": ["iron"]
+      }
+    },
+    {
+      "id": "winter_wolf",
+      "name": "Winter Wolf",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.0,
+      "resilience": 0.68,
+      "magic_affinity": 0.35,
+      "habitat": {
+        "biomes": ["TUNDRA"],
+        "preferred_landforms": ["PLAIN", "HILL", "PLATEAU", "VALLEY"],
+        "temp_min": -18.0,
+        "temp_max": 8.0,
+        "rainfall_min": 0.12,
+        "rainfall_max": 0.88,
+        "humidity_min": 0.15,
+        "humidity_max": 0.90,
+        "elevation_min": 0.26,
+        "elevation_max": 0.92,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Snow Fox", "Highland Ibex", "Knucklehead Trout"],
+        "competes_with": ["Remorhaz", "Timber Wolf"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "hook_horror",
+      "name": "Hook Horror",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 1.9,
+      "resilience": 0.70,
+      "magic_affinity": 0.25,
+      "habitat": {
+        "biomes": ["UNDERGROUND"],
+        "preferred_landforms": ["BASIN", "VALLEY", "HILL", "PLAIN"],
+        "temp_min": -5.0,
+        "temp_max": 26.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.25,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.88,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Deep Rothé", "Cavern Beetle", "Cavern Myconid"],
+        "competes_with": ["Umber Hulk"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "salamander",
+      "name": "Salamander",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 1.8,
+      "resilience": 0.74,
+      "magic_affinity": 0.55,
+      "habitat": {
+        "biomes": ["VOLCANIC"],
+        "preferred_landforms": ["MOUNTAIN", "HILL", "PLATEAU"],
+        "temp_min": 8.0,
+        "temp_max": 40.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 0.85,
+        "humidity_min": 0.05,
+        "humidity_max": 0.85,
+        "elevation_min": 0.35,
+        "elevation_max": 1.0,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Hell Hound", "Cavern Beetle", "Ashland Crow"],
+        "competes_with": ["True Dragons"],
+        "depends_on_resources": ["copper", "magical_minerals"]
+      }
+    },
+    {
+      "id": "owlbear",
+      "name": "Owlbear",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.2,
+      "resilience": 0.65,
+      "magic_affinity": 0.25,
+      "habitat": {
+        "biomes": ["FOREST"],
+        "preferred_landforms": ["PLAIN", "HILL", "VALLEY"],
+        "temp_min": 0.0,
+        "temp_max": 25.0,
+        "rainfall_min": 0.38,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.38,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.75,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Giant Elk", "Ironback Boar", "Woodland Badger"],
+        "competes_with": ["Displacer Beast", "Timber Wolf"],
+        "depends_on_resources": ["timber"]
+      }
+    },
+    {
+      "id": "displacer_beast",
+      "name": "Displacer Beast",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.1,
+      "resilience": 0.74,
+      "magic_affinity": 0.65,
+      "habitat": {
+        "biomes": ["FOREST"],
+        "preferred_landforms": ["VALLEY", "HILL", "PLAIN"],
+        "temp_min": 1.0,
+        "temp_max": 26.0,
+        "rainfall_min": 0.38,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.38,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.76,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Giant Elk", "Fey Stag", "Woodland Badger"],
+        "competes_with": ["Owlbear", "Crag Panther"],
+        "depends_on_resources": ["magical_minerals"]
+      }
+    },
+    {
+      "id": "umber_hulk",
+      "name": "Umber Hulk",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 1.9,
+      "resilience": 0.78,
+      "magic_affinity": 0.35,
+      "habitat": {
+        "biomes": ["UNDERGROUND"],
+        "preferred_landforms": ["HILL", "MOUNTAIN", "BASIN", "PLAIN"],
+        "temp_min": -5.0,
+        "temp_max": 28.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.20,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.92,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Deep Rothé", "Hook Horror", "Cavern Myconid"],
+        "competes_with": ["Hook Horror"],
+        "depends_on_resources": ["iron", "precious_stones"]
+      }
+    },
+    {
+      "id": "remorhaz",
+      "name": "Remorhaz",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.0,
+      "resilience": 0.78,
+      "magic_affinity": 0.45,
+      "habitat": {
+        "biomes": ["TUNDRA"],
+        "preferred_landforms": ["MOUNTAIN", "PLATEAU", "PLAIN", "HILL"],
+        "temp_min": -18.0,
+        "temp_max": 6.0,
+        "rainfall_min": 0.10,
+        "rainfall_max": 0.90,
+        "humidity_min": 0.12,
+        "humidity_max": 0.92,
+        "elevation_min": 0.26,
+        "elevation_max": 0.98,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Winter Wolf", "Snow Fox", "Highland Ibex"],
+        "competes_with": ["Winter Wolf"],
+        "depends_on_resources": ["silver"]
+      }
+    },
+    {
+      "id": "true_dragons",
+      "name": "True Dragons",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 1.8,
+      "resilience": 0.92,
+      "magic_affinity": 0.85,
+      "habitat": {
+        "biomes": ["VOLCANIC"],
+        "preferred_landforms": ["MOUNTAIN", "PLATEAU", "HILL"],
+        "temp_min": -5.0,
+        "temp_max": 40.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 0.95,
+        "humidity_min": 0.05,
+        "humidity_max": 0.95,
+        "elevation_min": 0.42,
+        "elevation_max": 1.0,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Salamander", "Hell Hound", "Highland Ibex", "Griffon"],
+        "competes_with": ["Crystal Drake"],
+        "depends_on_resources": ["gold", "precious_stones", "magical_minerals"]
+      }
+    },
+    {
+      "id": "sea_serpent",
+      "name": "Sea Serpent",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.1,
+      "resilience": 0.72,
+      "magic_affinity": 0.30,
+      "habitat": {
+        "biomes": ["COASTAL"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "BASIN"],
+        "temp_min": -2.0,
+        "temp_max": 34.0,
+        "rainfall_min": 0.20,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.35,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.55,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Reef Shark", "Knucklehead Trout", "Tide Crab"],
+        "competes_with": ["Kraken", "Dragon Turtle"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "kraken",
+      "name": "Kraken",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.0,
+      "resilience": 0.88,
+      "magic_affinity": 0.70,
+      "habitat": {
+        "biomes": ["COASTAL"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "BASIN"],
+        "temp_min": -4.0,
+        "temp_max": 34.0,
+        "rainfall_min": 0.22,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.35,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.52,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Sea Serpent", "Reef Shark", "Tide Crab"],
+        "competes_with": ["Dragon Turtle"],
+        "depends_on_resources": ["magical_minerals"]
+      }
+    },
+    {
+      "id": "dragon_turtle",
+      "name": "Dragon Turtle",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.0,
+      "resilience": 0.86,
+      "magic_affinity": 0.50,
+      "habitat": {
+        "biomes": ["COASTAL"],
+        "preferred_landforms": ["PLAIN", "VALLEY", "BASIN"],
+        "temp_min": 0.0,
+        "temp_max": 34.0,
+        "rainfall_min": 0.20,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.35,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.52,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Kelp Forests"],
+        "preys_on": ["Reef Shark", "Tide Crab"],
+        "competes_with": ["Kraken", "Sea Serpent"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "griffon",
+      "name": "Griffon",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.0,
+      "resilience": 0.68,
+      "magic_affinity": 0.35,
+      "habitat": {
+        "biomes": ["PLAINS"],
+        "preferred_landforms": ["PLATEAU", "HILL", "PLAIN", "VALLEY"],
+        "temp_min": 0.0,
+        "temp_max": 30.0,
+        "rainfall_min": 0.18,
+        "rainfall_max": 0.88,
+        "humidity_min": 0.18,
+        "humidity_max": 0.88,
+        "elevation_min": 0.26,
+        "elevation_max": 0.82,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Horses", "Surface Rothé", "Highland Ibex"],
+        "competes_with": ["Bulette", "Crag Panther"],
+        "depends_on_resources": []
+      }
+    },
+    {
+      "id": "bulette",
+      "name": "Bulette",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 2.0,
+      "resilience": 0.72,
+      "magic_affinity": 0.20,
+      "habitat": {
+        "biomes": ["PLAINS"],
+        "preferred_landforms": ["PLAIN", "HILL", "VALLEY", "BASIN"],
+        "temp_min": 0.0,
+        "temp_max": 32.0,
+        "rainfall_min": 0.15,
+        "rainfall_max": 0.88,
+        "humidity_min": 0.15,
+        "humidity_max": 0.88,
+        "elevation_min": 0.26,
+        "elevation_max": 0.72,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Surface Rothé", "Horses", "Ironback Boar"],
+        "competes_with": ["Griffon"],
+        "depends_on_resources": ["iron"]
+      }
+    },
+    {
+      "id": "blighted_beasts",
+      "name": "Blighted Beasts",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "APEX_PREDATOR",
+      "canonical": true,
+      "mobile": true,
+      "base_regen": 3.0,
+      "resilience": 0.80,
+      "magic_affinity": 0.90,
+      "habitat": {
+        "biomes": ["CORRUPTED_WASTELAND"],
+        "preferred_landforms": ["PLAIN", "HILL", "BASIN", "VALLEY"],
+        "temp_min": -15.0,
+        "temp_max": 40.0,
+        "rainfall_min": 0.0,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.0,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 1.0,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Abyssal Bramble", "Corpse Bomb Fungus"],
+        "preys_on": ["Surface Rothé", "Giant Elk"],
+        "depends_on_resources": ["magical_minerals"]
+      }
+    },
+    {
+      "id": "fey_stag",
+      "name": "Fey Stag",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "HERBIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.0,
+      "resilience": 0.65,
+      "magic_affinity": 0.80,
+      "habitat": {
+        "biomes": ["FOREST"],
+        "preferred_landforms": ["VALLEY", "PLAIN", "HILL"],
+        "temp_min": 2.0,
+        "temp_max": 25.0,
+        "rainfall_min": 0.42,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.42,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 0.70,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Silverleaf", "Leybloom Orchid", "Starlight Moss"],
+        "competes_with": ["Giant Elk"],
+        "depends_on_resources": ["timber", "magical_minerals"]
+      }
+    },
+    {
+      "id": "aether_wisp",
+      "name": "Aether Wisp",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "OMNIVORE",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 2.1,
+      "resilience": 0.78,
+      "magic_affinity": 0.95,
+      "habitat": {
+        "biomes": ["FOREST", "PLAINS", "COASTAL", "UNDERGROUND", "VOLCANIC", "TUNDRA"],
+        "preferred_landforms": ["VALLEY", "BASIN", "PLATEAU", "MOUNTAIN", "PLAIN"],
+        "temp_min": -16.0,
+        "temp_max": 38.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 1.0,
+        "humidity_min": 0.05,
+        "humidity_max": 1.0,
+        "elevation_min": 0.26,
+        "elevation_max": 1.0,
+        "min_ley_flux": 0.20,
+        "required_resources": []
+      },
+      "food_web": {
+        "grazes_on": ["Leybloom Orchid", "Starlight Moss", "Firelichen"],
+        "depends_on_resources": ["magical_minerals"]
+      }
+    },
+    {
+      "id": "crystal_drake",
+      "name": "Crystal Drake",
+      "category": "MAGICAL_CREATURE",
+      "trophic_role": "PREDATOR",
+      "canonical": false,
+      "mobile": true,
+      "base_regen": 1.8,
+      "resilience": 0.80,
+      "magic_affinity": 0.85,
+      "habitat": {
+        "biomes": ["VOLCANIC", "UNDERGROUND", "TUNDRA"],
+        "preferred_landforms": ["MOUNTAIN", "PLATEAU", "HILL"],
+        "temp_min": -15.0,
+        "temp_max": 36.0,
+        "rainfall_min": 0.05,
+        "rainfall_max": 0.90,
+        "humidity_min": 0.05,
+        "humidity_max": 0.90,
+        "elevation_min": 0.45,
+        "elevation_max": 1.0,
+        "required_resources": []
+      },
+      "food_web": {
+        "preys_on": ["Highland Ibex", "Cavern Beetle", "Salamander"],
+        "competes_with": ["True Dragons", "Umber Hulk"],
+        "depends_on_resources": ["precious_stones", "magical_minerals"]
+      }
+    }
+  ]
+}

@@ -15,12 +15,14 @@ import zlib
 
 from simworld import canon as _canon
 from simworld import models as _models
+from simworld import species as _species
 from simworld import world_map as _world_map
 from simworld.generation import provenance as _gen_provenance
 from simworld.generation import seeds as _gen_seeds
 from simworld.canon import AnchorMode, CanonEntityType, EnforcementMode
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.models import Biome, DiplomacyStatus, FactionTier
+from simworld.species import FoodWebRelation, SpeciesCategory, TrophicRole
 from simworld.world_map import Landform, WorldMap
 
 PERSISTENCE_SCHEMA_SQL = """
@@ -59,13 +61,16 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
     "DiplomacyStatus": DiplomacyStatus,
     "EnforcementMode": EnforcementMode,
     "FactionTier": FactionTier,
+    "FoodWebRelation": FoodWebRelation,
     "Landform": Landform,
+    "SpeciesCategory": SpeciesCategory,
+    "TrophicRole": TrophicRole,
 }
 
 _DATACLASS_REGISTRY: dict[str, type[Any]] = {
     "SimulationConfig": SimulationConfig,
 }
-for _mod in (_models, _world_map, _canon, _gen_seeds, _gen_provenance):
+for _mod in (_models, _world_map, _canon, _species, _gen_seeds, _gen_provenance):
     for _name in dir(_mod):
         _obj = getattr(_mod, _name)
         if isinstance(_obj, type) and is_dataclass(_obj):

@@ -25,6 +25,7 @@ class CanonEntityType(str, Enum):
     MAGICAL_LAW = "MAGICAL_LAW"
     UNIQUE_ARTIFACT = "UNIQUE_ARTIFACT"
     GEOGRAPHIC_FEATURE = "GEOGRAPHIC_FEATURE"
+    SPECIES = "SPECIES"
 
 
 class EnforcementMode(str, Enum):
@@ -854,6 +855,40 @@ class CanonValidator:
 
         return self.enforce(ValidationResult(valid=not violations, violations=violations))
 
+    def validate_species(
+        self,
+        species_id: str,
+        name: str,
+        *,
+        proposed_changes: dict[str, Any] | None = None,
+    ) -> ValidationResult:
+        """Protect established canonical species definitions from unauthorized overwrite."""
+        norm_id = species_id.removeprefix("species:")
+        canonical_key = f"species:{norm_id}"
+        existing = self.registry.get_entity(canonical_key)
+        if existing is None:
+            by_name = self.registry.find_entity_by_name(name, entity_type=CanonEntityType.SPECIES)
+            if by_name is not None:
+                existing = by_name
+                canonical_key = by_name.id
+        if existing is not None and proposed_changes:
+            return self.validate_entity_mutation(canonical_key, proposed_changes)
+        if existing is not None and existing.immutable and not self.registry.constraints.allow_modify_immutable_entities:
+            return self.enforce(
+                ValidationResult(
+                    valid=False,
+                    violations=[
+                        CanonViolation(
+                            code="CANON_SPECIES_IMMUTABLE",
+                            message=f"Canonical species '{existing.name}' ({canonical_key}) is immutable and cannot be overwritten.",
+                            entity_id=canonical_key,
+                            constraint="allow_modify_immutable_entities",
+                        )
+                    ],
+                )
+            )
+        return self.enforce(ValidationResult(valid=True))
+
     def validate_world_state(self, world: Any) -> ValidationResult:
         """Audit live World state against the registered canon (deities, races, artifacts, anchors)."""
         violations: list[CanonViolation] = []
@@ -1048,11 +1083,46 @@ def _bootstrap_race_entities(registry: CanonRegistry) -> None:
         registry.register_entity(entity, allow_override=True)
 
 
+def _bootstrap_species_entities(registry: CanonRegistry) -> None:
+    """Auto-register all established canonical species from species_catalog.json into CanonRegistry."""
+    path = Path(__file__).with_name("species_catalog.json")
+    if not path.exists():
+        return
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    for sp in raw.get("species", []):
+        if not sp.get("canonical", False):
+            continue
+        sid = str(sp["id"])
+        entity = CanonEntity(
+            id=f"species:{sid}",
+            entity_type=CanonEntityType.SPECIES,
+            name=str(sp["name"]),
+            immutable=True,
+            summary=(
+                f"Canonical {sp['category']} ({sp['trophic_role']}) inhabiting "
+                f"{', '.join(sp.get('habitat', {}).get('biomes', []))}."
+            ),
+            immutable_fields=("id", "name", "category", "trophic_role"),
+            attributes={
+                "species_id": sid,
+                "name": str(sp["name"]),
+                "category": str(sp["category"]),
+                "trophic_role": str(sp["trophic_role"]),
+                "biomes": list(sp.get("habitat", {}).get("biomes", [])),
+            },
+            tags=("ecology", "species", str(sp["category"]).lower(), str(sp["trophic_role"]).lower()),
+            era="Primordial",
+            source="species_catalog.json",
+        )
+        registry.register_entity(entity, allow_override=True)
+
+
 def load_default_canon(*, strict: bool = False) -> CanonRegistry:
-    """Build the default CanonRegistry auto-synced with pantheon.json, races.json, and canon_default.json."""
+    """Build the default CanonRegistry auto-synced with pantheon.json, races.json, species_catalog.json, and canon_default.json."""
     registry = CanonRegistry()
     _bootstrap_pantheon_entities(registry)
     _bootstrap_race_entities(registry)
+    _bootstrap_species_entities(registry)
 
     default_path = Path(__file__).with_name("canon_default.json")
     if default_path.exists():

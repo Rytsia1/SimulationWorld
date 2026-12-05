@@ -234,13 +234,16 @@ class SettlementsBootstrapGenerator(BaseGenerator):
 
 
 class EcoZonesGenerator(BaseGenerator):
-    """Partitions the biome map into macro-sector EcoZones and syncs settlement eco-defense."""
+    """Partitions the biome map into EcoZones, distributes species by habitat suitability & syncs settlement eco-defense."""
 
     name = "eco_zones"
     domain = "geography"
-    version = "1.0.0"
+    version = "2.0.0"
     dependencies = ("geography", "settlements")
-    description = "Initializes spatial EcoZones with flora abundance and apex fauna."
+    description = (
+        "Initializes spatial EcoZones with Phase 3 climate/resource profiles, species database "
+        "habitat distributions, food webs, and canopy cover."
+    )
 
     def generate(
         self,
@@ -250,24 +253,37 @@ class EcoZonesGenerator(BaseGenerator):
         derived_seed: int,
         **params: Any,
     ) -> GenerationResult:
+        from simworld.species import SPECIES_BY_NAME
+
         world = context.world
         initialize_eco_zones(world, rng)
         for s in sorted(world.settlements.values(), key=lambda st: st.id):
             sync_settlement_eco_defense(world, s)
             recompute_settlement_derived_stats(s)
 
-        records = [
-            self.record_provenance(
-                context,
-                entity_type="eco_zone",
-                entity_id=ez.id,
-                derived_seed=derived_seed,
-                canon_refs=("continent:shattered_continent",),
-                parent_entities=("world_map:primary",),
-                metadata={"biome": ez.biome.value, "tiles": ez.tile_count},
+        records: list[ProvenanceRecord] = []
+        for ez in sorted(world.eco_zones.values(), key=lambda z: z.id):
+            canon_sp_refs = tuple(
+                f"species:{SPECIES_BY_NAME[sp].id}"
+                for sp in sorted(ez.species_populations.keys())
+                if sp in SPECIES_BY_NAME and SPECIES_BY_NAME[sp].canonical
             )
-            for ez in sorted(world.eco_zones.values(), key=lambda z: z.id)
-        ]
+            records.append(
+                self.record_provenance(
+                    context,
+                    entity_type="eco_zone",
+                    entity_id=ez.id,
+                    derived_seed=derived_seed,
+                    canon_refs=("continent:shattered_continent",) + canon_sp_refs[:6],
+                    parent_entities=("world_map:primary",),
+                    metadata={
+                        "biome": ez.biome.value,
+                        "tiles": ez.tile_count,
+                        "species_count": len(ez.species_populations),
+                        "canopy_cover": ez.canopy_cover,
+                    },
+                )
+            )
         return GenerationResult(
             generator_name=self.name,
             domain=self.domain,

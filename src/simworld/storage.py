@@ -547,6 +547,37 @@ CREATE TABLE IF NOT EXISTS geography_features (
     summary_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS species_catalog (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    trophic_role TEXT NOT NULL,
+    canonical INTEGER NOT NULL,
+    mobile INTEGER NOT NULL,
+    habitat_json TEXT NOT NULL,
+    food_web_json TEXT NOT NULL,
+    extinct INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS eco_zones (
+    id TEXT PRIMARY KEY,
+    sector_id INTEGER NOT NULL,
+    biome TEXT NOT NULL,
+    center_x REAL NOT NULL,
+    center_y REAL NOT NULL,
+    tile_count INTEGER NOT NULL,
+    resource_abundance REAL NOT NULL,
+    canopy_cover REAL NOT NULL,
+    climate_temp_offset REAL NOT NULL,
+    magical_contamination REAL NOT NULL,
+    ecological_stress REAL NOT NULL,
+    mean_temperature REAL NOT NULL,
+    mean_rainfall REAL NOT NULL,
+    mean_humidity REAL NOT NULL,
+    species_populations_json TEXT NOT NULL,
+    apex_populations_json TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
 CREATE INDEX IF NOT EXISTS idx_events_year ON events(year);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
@@ -848,6 +879,70 @@ def save_simulation(
                         """,
                         geo_rows,
                     )
+
+            from simworld.species import SPECIES_REGISTRY
+
+            conn.executemany(
+                """
+                INSERT INTO species_catalog (
+                    id, name, category, trophic_role, canonical, mobile,
+                    habitat_json, food_web_json, extinct
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        sp.id,
+                        sp.name,
+                        sp.category.value,
+                        sp.trophic_role.value,
+                        int(sp.canonical),
+                        int(sp.mobile),
+                        json.dumps(sp.habitat.to_dict()),
+                        json.dumps(
+                            {
+                                "grazes_on": list(sp.grazes_on),
+                                "preys_on": list(sp.preys_on),
+                                "competes_with": list(sp.competes_with),
+                                "depends_on_resources": list(sp.depends_on_resources),
+                            }
+                        ),
+                        int(sp.name in world.extinct_species),
+                    )
+                    for sp in SPECIES_REGISTRY.list_species()
+                ],
+            )
+            if world.eco_zones:
+                conn.executemany(
+                    """
+                    INSERT INTO eco_zones (
+                        id, sector_id, biome, center_x, center_y, tile_count,
+                        resource_abundance, canopy_cover, climate_temp_offset,
+                        magical_contamination, ecological_stress, mean_temperature,
+                        mean_rainfall, mean_humidity, species_populations_json, apex_populations_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            ez.id,
+                            ez.sector_id,
+                            ez.biome.value,
+                            ez.center_x,
+                            ez.center_y,
+                            ez.tile_count,
+                            ez.resource_abundance,
+                            ez.canopy_cover,
+                            ez.climate_temp_offset,
+                            ez.magical_contamination,
+                            ez.ecological_stress,
+                            ez.mean_temperature,
+                            ez.mean_rainfall,
+                            ez.mean_humidity,
+                            json.dumps(ez.species_populations),
+                            json.dumps(ez.apex_populations),
+                        )
+                        for ez in sorted(world.eco_zones.values(), key=lambda z: z.id)
+                    ],
+                )
 
             conn.executemany(
                 """
@@ -2226,6 +2321,80 @@ def load_geography_summary(db_path: str | Path) -> dict[str, Any]:
         conn.close()
 
 
+def load_species_catalog(
+    db_path: str | Path,
+    *,
+    category: str | None = None,
+    trophic_role: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted species_catalog rows (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='species_catalog'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        clauses: list[str] = []
+        params: list[Any] = []
+        if category is not None:
+            clauses.append("category = ?")
+            params.append(category.upper())
+        if trophic_role is not None:
+            clauses.append("trophic_role = ?")
+            params.append(trophic_role.upper())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = conn.execute(
+            f"SELECT * FROM species_catalog {where} ORDER BY category ASC, trophic_role ASC, name ASC",
+            params,
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["canonical"] = bool(d["canonical"])
+            d["mobile"] = bool(d["mobile"])
+            d["extinct"] = bool(d["extinct"])
+            d["habitat"] = json.loads(d.pop("habitat_json"))
+            d["food_web"] = json.loads(d.pop("food_web_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_eco_zones(
+    db_path: str | Path,
+    *,
+    biome: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted EcoZone ecological states (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='eco_zones'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        if biome is not None:
+            rows = conn.execute(
+                "SELECT * FROM eco_zones WHERE biome = ? ORDER BY id ASC",
+                (biome.upper(),),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM eco_zones ORDER BY biome ASC, id ASC").fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["species_populations"] = json.loads(d.pop("species_populations_json"))
+            d["apex_populations"] = json.loads(d.pop("apex_populations_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -2517,6 +2686,21 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 and hasattr(world.provenance, "records")
                 else None
             ),
+            "ecology": {
+                "ecoZonesCount": len(world.eco_zones),
+                "extinctSpecies": sorted(world.extinct_species),
+                "avgCanopyCover": (
+                    round(sum(z.canopy_cover for z in world.eco_zones.values()) / len(world.eco_zones), 1)
+                    if world.eco_zones
+                    else 0.0
+                ),
+                "avgEcologicalStress": (
+                    round(sum(z.ecological_stress for z in world.eco_zones.values()) / len(world.eco_zones), 1)
+                    if world.eco_zones
+                    else 0.0
+                ),
+                "speciesCatalogCount": int(result.stats.get("species_catalog_count", 0)),
+            },
             "stats": result.stats,
         },
         "regions": [
