@@ -889,6 +889,177 @@ class CanonValidator:
             )
         return self.enforce(ValidationResult(valid=True))
 
+    def validate_religious_doctrine(
+        self,
+        *,
+        deity_id: str,
+        doctrine_name: str,
+        claimed_domain: str | None = None,
+        claimed_alignment: str | None = None,
+        denies_deity_existence: bool = False,
+    ) -> ValidationResult:
+        """Validate a regional religious doctrine variation against canonical DEITY records (Phase 9.3).
+
+        Variations in liturgy, emphasis, or social interpretation are allowed as long as they do not
+        invent a non-canonical deity, alter the deity's immutable domain/alignment, or deny canon.
+        """
+        violations: list[CanonViolation] = []
+        norm_id = deity_id.removeprefix("deity:")
+        canon_ids = self.registry.canonical_deity_ids()
+        canonical_key = f"deity:{norm_id}"
+        ent = self.registry.get_entity(canonical_key)
+
+        if norm_id not in canon_ids and not self.registry.constraints.allow_new_deities:
+            violations.append(
+                CanonViolation(
+                    code="DOCTRINE_NON_CANON_DEITY",
+                    message=(
+                        f"Doctrine '{doctrine_name}' references non-canonical deity '{norm_id}' "
+                        f"while allow_new_deities=False."
+                    ),
+                    entity_id=canonical_key,
+                    constraint="allow_new_deities",
+                )
+            )
+        if denies_deity_existence and ent is not None and not self.registry.constraints.allow_modify_immutable_entities:
+            violations.append(
+                CanonViolation(
+                    code="DOCTRINE_CANON_DENIAL",
+                    message=f"Doctrine '{doctrine_name}' denies the canonical existence of deity '{ent.name}' ({norm_id}).",
+                    entity_id=canonical_key,
+                    constraint="allow_modify_immutable_entities",
+                )
+            )
+        if ent is not None and not self.registry.constraints.allow_modify_immutable_entities:
+            canon_domain = ent.attributes.get("domain")
+            if (
+                claimed_domain is not None
+                and canon_domain is not None
+                and str(claimed_domain).strip().upper() != str(canon_domain).strip().upper()
+            ):
+                violations.append(
+                    CanonViolation(
+                        code="DOCTRINE_DOMAIN_CONTRADICTION",
+                        message=(
+                            f"Doctrine '{doctrine_name}' contradicts canonical domain of '{ent.name}' "
+                            f"(canon={canon_domain!r}, claimed={claimed_domain!r})."
+                        ),
+                        entity_id=canonical_key,
+                        constraint="allow_modify_immutable_entities",
+                        field_name="domain",
+                    )
+                )
+            canon_align = ent.attributes.get("alignment")
+            if (
+                claimed_alignment is not None
+                and canon_align is not None
+                and str(claimed_alignment).strip().upper() != str(canon_align).strip().upper()
+            ):
+                violations.append(
+                    CanonViolation(
+                        code="DOCTRINE_ALIGNMENT_CONTRADICTION",
+                        message=(
+                            f"Doctrine '{doctrine_name}' contradicts canonical alignment of '{ent.name}' "
+                            f"(canon={canon_align!r}, claimed={claimed_alignment!r})."
+                        ),
+                        entity_id=canonical_key,
+                        constraint="allow_modify_immutable_entities",
+                        field_name="alignment",
+                    )
+                )
+
+        return self.enforce(ValidationResult(valid=not violations, violations=violations))
+
+    def validate_magical_discovery(
+        self,
+        *,
+        name: str,
+        category: str,
+        school: str,
+        bypasses_weave: bool = False,
+        ignores_dead_magic: bool = False,
+        alters_ley_line_count: bool = False,
+        targets_deity_overthrow: bool = False,
+        weave_cost: float = 0.0,
+        ley_line_count_after: int = 4,
+    ) -> ValidationResult:
+        """Validate a magical research discovery against canonical MAGICAL_LAW rules (Phase 9.6).
+
+        Enforces `magic_law:the_weave` (no bypassing The Weave or Dead Magic Zones, forbidden experiments
+        must incur real Weave cost) and `magic_law:ley_conduits` (continental Ley Line count stays canonical).
+        """
+        if self.registry.constraints.allow_break_magical_laws:
+            return self.enforce(ValidationResult(valid=True))
+
+        violations: list[CanonViolation] = []
+        weave_law = self.registry.get_entity("magic_law:the_weave")
+        ley_law = self.registry.get_entity("magic_law:ley_conduits")
+        expected_ley_count = int(ley_law.attributes.get("ley_line_count", 4)) if ley_law is not None else 4
+
+        if bypasses_weave:
+            violations.append(
+                CanonViolation(
+                    code="MAGIC_LAW_WEAVE_BYPASS",
+                    message=(
+                        f"Magical discovery '{name}' ({category}/{school}) attempts to bypass The Weave, "
+                        f"violating '{weave_law.name if weave_law else 'Law of The Weave'}'."
+                    ),
+                    entity_id="magic_law:the_weave",
+                    constraint="allow_break_magical_laws",
+                )
+            )
+        if ignores_dead_magic:
+            violations.append(
+                CanonViolation(
+                    code="MAGIC_LAW_DMZ_BYPASS",
+                    message=(
+                        f"Magical discovery '{name}' ({category}/{school}) claims to function inside Dead Magic Zones "
+                        f"or Spellplague blackouts, violating '{weave_law.name if weave_law else 'Law of The Weave'}'."
+                    ),
+                    entity_id="magic_law:the_weave",
+                    constraint="allow_break_magical_laws",
+                )
+            )
+        if alters_ley_line_count or ley_line_count_after != expected_ley_count:
+            violations.append(
+                CanonViolation(
+                    code="MAGIC_LAW_LEY_COUNT_VIOLATION",
+                    message=(
+                        f"Magical discovery '{name}' would alter continental Ley Line count to {ley_line_count_after} "
+                        f"(canonical={expected_ley_count}), violating '{ley_law.name if ley_law else 'Law of Continental Ley Meridians'}'."
+                    ),
+                    entity_id="magic_law:ley_conduits",
+                    constraint="allow_break_magical_laws",
+                    field_name="ley_line_count",
+                )
+            )
+        if targets_deity_overthrow:
+            violations.append(
+                CanonViolation(
+                    code="MAGIC_LAW_DEICIDE_FORBIDDEN",
+                    message=(
+                        f"Magical discovery '{name}' attempts to usurp or destroy an active canonical deity, "
+                        f"violating canonical cosmological law."
+                    ),
+                    entity_id="magic_law:the_weave",
+                    constraint="allow_break_magical_laws",
+                )
+            )
+        if str(category).upper() == "FORBIDDEN_EXPERIMENT" and weave_cost <= 0.0:
+            violations.append(
+                CanonViolation(
+                    code="MAGIC_LAW_FREE_FORBIDDEN_COST",
+                    message=(
+                        f"Forbidden experiment '{name}' must incur a positive Weave cost (> 0.0) under "
+                        f"'{weave_law.name if weave_law else 'Law of The Weave'}'."
+                    ),
+                    entity_id="magic_law:the_weave",
+                    constraint="allow_break_magical_laws",
+                )
+            )
+
+        return self.enforce(ValidationResult(valid=not violations, violations=violations))
+
     def validate_world_state(self, world: Any) -> ValidationResult:
         """Audit live World state against the registered canon (deities, races, artifacts, anchors)."""
         violations: list[CanonViolation] = []

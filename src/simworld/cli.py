@@ -28,19 +28,24 @@ from simworld.extractor import (
 )
 from simworld.storage import (
     export_web_json,
+    load_arcane_institutions,
     load_artifacts,
     load_canon_constraints,
     load_canon_entities,
     load_civilizations_summary,
+    load_doctrine_variations,
     load_dungeons,
     load_eco_zones,
     load_geography_features,
     load_geography_summary,
     load_historical_anchors,
+    load_magical_discoveries,
     load_political_institutions,
     load_political_profiles,
     load_political_validations,
     load_provenance,
+    load_regional_practices,
+    load_religious_institutions,
     load_species_catalog,
     load_worldgen_meta,
     save_simulation,
@@ -229,6 +234,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_pol = sub.add_parser("politics", help="Inspect 6 Government Forms, 6-Domain Law Codes, 6-Pillar Militaries, 5-Factor Economies & Political Institutions.")
     p_pol.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_pol.add_argument("--gov", dest="gov_form", type=str, default=None, help="Filter by government form (MONARCHY, REPUBLIC, OLIGARCHY, THEOCRACY, TRIBAL_CONFEDERATION, MERCHANT_REPUBLIC)")
+
+    # 25. religion
+    p_rel = sub.add_parser("religion", help="Inspect Phase 9 Religious Institutions, Regional Practices & Canon-Validated Doctrine Variations.")
+    p_rel.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_rel.add_argument("--deity", type=str, default=None, help="Filter by canonical deity ID (e.g. LIGHT, NATURE, FORGE, KNOWLEDGE)")
+    p_rel.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    # 26. arcane
+    p_arc = sub.add_parser("arcane", help="Inspect Phase 9 Arcane Institutions, Magical Discoveries & MAGICAL_LAW compliance.")
+    p_arc.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_arc.add_argument("--school", type=str, default=None, help="Filter by arcane school (e.g. Evocation, Abjuration, Divination)")
+    p_arc.add_argument("--category", type=str, default=None, help="Filter discoveries by category (NEW_SPELL, NEW_ENCHANTMENT, MAGICAL_APPLICATION, FORBIDDEN_EXPERIMENT)")
+    p_arc.add_argument("--json", action="store_true", help="Emit JSON output")
 
     return parser
 
@@ -743,6 +761,81 @@ def main(argv: list[str] | None = None) -> int:
                 f"Pop:{eco['population_scale']:,}, Infra:{eco['infrastructure_score']:.2f}, Trade:{eco['trade_connections_count']}, Fiscal:{eco['fiscal_capacity']:.0f})\n"
                 f"   Insts ({len(f_insts)}): {inst_str}"
             )
+        return 0
+
+    if args.command == "religion":
+        insts = load_religious_institutions(args.db, deity_id=args.deity)
+        pracs = load_regional_practices(args.db, deity_id=args.deity)
+        docs = load_doctrine_variations(args.db, deity_id=args.deity)
+        if args.json:
+            print(json.dumps({"institutions": insts, "regional_practices": pracs, "doctrines": docs}, indent=2))
+            return 0
+        print(
+            f"=== RELIGIOUS INSTITUTIONS, PRACTICES & DOCTRINES "
+            f"({len(insts)} institutions | {len(pracs)} regional practices | {len(docs)} doctrines) ==="
+        )
+        by_type: dict[str, int] = {}
+        for i in insts:
+            by_type[str(i["institution_type"])] = by_type.get(str(i["institution_type"]), 0) + 1
+        if by_type:
+            print("Institution Types: " + ", ".join(f"{k}: {v}" for k, v in sorted(by_type.items())))
+        if insts:
+            print("\nTop Religious Institutions:")
+            for i in insts[:12]:
+                status = "ACTIVE" if i["active"] else "INACTIVE"
+                print(
+                    f"  [#{i['id']}] {i['name']} ({i['institution_type']} | {i['deity_id']} | {status}) "
+                    f"— {i['leader_title']} | Prestige {i['prestige']:.1f} | Pilgrims/y {i['pilgrims_annual']}"
+                )
+        if pracs:
+            print("\nRegional Religious Practices:")
+            for p in pracs[:10]:
+                print(
+                    f"  [{p['deity_id']} @ Region {p['region_id']} ({p['biome']})] {p['tradition_name']} "
+                    f"— Festival: {p['sacred_festival']} | Taboo: {p['taboo']}"
+                )
+        if docs:
+            print("\nDoctrine Variations:")
+            for d in docs[:10]:
+                print(
+                    f"  [#{d['id']}] {d['name']} ({d['deity_id']} | {d['stance']} | Canon: {'OK' if d['canon_validated'] else 'FAIL'}) "
+                    f"— {d['core_tenet']}"
+                )
+        return 0
+
+    if args.command == "arcane":
+        insts = load_arcane_institutions(args.db, school=args.school)
+        discs = load_magical_discoveries(args.db, school=args.school, category=args.category)
+        if args.json:
+            print(json.dumps({"institutions": insts, "discoveries": discs}, indent=2))
+            return 0
+        forb = sum(1 for d in discs if d["is_forbidden"])
+        all_valid = all(d["canon_validated"] for d in discs)
+        print(
+            f"=== ARCANE INSTITUTIONS & MAGICAL RESEARCH "
+            f"({len(insts)} institutions | {len(discs)} discoveries | {forb} forbidden | Magic Laws: {'VALID' if all_valid else 'VIOLATION'}) ==="
+        )
+        by_type: dict[str, int] = {}
+        for i in insts:
+            by_type[str(i["institution_type"])] = by_type.get(str(i["institution_type"]), 0) + 1
+        if by_type:
+            print("Institution Types: " + ", ".join(f"{k}: {v}" for k, v in sorted(by_type.items())))
+        if insts:
+            print("\nArcane Institutions:")
+            for i in insts[:12]:
+                status = "ACTIVE" if i["active"] else "INACTIVE"
+                print(
+                    f"  [#{i['id']}] {i['name']} ({i['institution_type']} | {i['school']} | {status}) "
+                    f"— {i['headmaster_title']} | Cap {i['research_capacity']:.1f} | Discoveries {i['discoveries_count']}"
+                )
+        if discs:
+            print("\nMagical Discoveries:")
+            for d in discs[:14]:
+                tag = "FORBIDDEN" if d["is_forbidden"] else d["category"]
+                print(
+                    f"  [Y{d['discovered_year']}] {d['name']} ({tag} / {d['school']} / T{d['tier']} | Weave -{d['weave_cost']:.1f}) "
+                    f"by {d['researcher_name']} — {d['effect_summary']}"
+                )
         return 0
 
     return 1

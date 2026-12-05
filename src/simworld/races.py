@@ -97,7 +97,7 @@ def apply_race_trait_biases(base_traits: dict[str, float], subrace_id: str) -> d
 def compute_annual_mortality(age: int, subrace_id: str, tech_level: float, extra_lifespan: int = 0) -> float:
     """
     Compute race-aware annual death probability using lifespan_min & lifespan_max.
-    Elves (600-750y) can reign for centuries while Humans (70-85y) & Half-Orcs (65-75y) turn over every few decades.
+    Elves (600-750y) can reign for centuries whilfe Humans (70-85y) & Hal-Orcs (65-75y) turn over every few decades.
     Divine Chosen receive +50 years via extra_lifespan.
     """
     spec = get_race_spec(subrace_id)

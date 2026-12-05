@@ -95,6 +95,14 @@ from simworld.languages import (
     generate_house_name as generate_language_house_name,
     generate_settlement_name as generate_language_settlement_name,
 )
+from simworld.arcane_research import (
+    ArcaneInstitution,
+    ArcaneInstitutionType,
+    MagicalDiscovery,
+    MagicalDiscoveryCategory,
+    propose_and_validate_discovery,
+    validate_world_magical_discoveries,
+)
 from simworld.politics import (
     EconomicProfile,
     GovernmentForm,
@@ -108,6 +116,15 @@ from simworld.politics import (
     PoliticalValidator,
 )
 from simworld.races import RACE_CATALOG, RaceSpec, get_race_spec
+from simworld.religion import (
+    DoctrineStance,
+    DoctrineVariation,
+    RegionalPractice,
+    ReligiousInstitution,
+    ReligiousInstitutionType,
+    create_doctrine_variation,
+    validate_world_religions,
+)
 from simworld.species import (
     FoodWebLink,
     FoodWebRelation,
@@ -151,17 +168,24 @@ from simworld.models import (
     YearlySnapshot,
 )
 from simworld.storage import (
+    load_arcane_institutions,
     load_character_relationships,
     load_civilization_validations,
+    load_doctrine_variations,
     load_languages,
+    load_magical_discoveries,
     load_political_institutions,
     load_political_profiles,
     load_political_validations,
+    load_regional_practices,
+    load_religious_institutions,
     load_urban_districts,
 )
 
 __all__ = [
     "AnchorMode",
+    "ArcaneInstitution",
+    "ArcaneInstitutionType",
     "BaseGenerator",
     "Biome",
     "CanonConstraints",
@@ -178,6 +202,8 @@ __all__ = [
     "CivilizationValidationReport",
     "CivilizationValidator",
     "DEFAULT_WORLDGEN_VERSION",
+    "DoctrineStance",
+    "DoctrineVariation",
     "DeterministicSeedManager",
     "DiplomacyRelation",
     "DiplomacyStatus",
@@ -279,15 +305,29 @@ __all__ = [
     "generate_language_house_name",
     "generate_language_settlement_name",
     "get_extended_family",
+    "load_arcane_institutions",
     "load_canon_with_overlay",
     "load_character_relationships",
     "load_civilization_validations",
     "load_default_canon",
+    "load_doctrine_variations",
     "load_languages",
+    "load_magical_discoveries",
     "load_political_institutions",
     "load_political_profiles",
     "load_political_validations",
+    "load_regional_practices",
+    "load_religious_institutions",
     "load_urban_districts",
+    "MagicalDiscovery",
+    "MagicalDiscoveryCategory",
+    "propose_and_validate_discovery",
+    "RegionalPractice",
+    "ReligiousInstitution",
+    "ReligiousInstitutionType",
+    "create_doctrine_variation",
+    "validate_world_magical_discoveries",
+    "validate_world_religions",
     "measure_max_tick_throughput",
     "score_settlement_tile",
     "serialize_engine_state",

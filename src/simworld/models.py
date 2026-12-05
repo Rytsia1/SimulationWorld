@@ -906,6 +906,11 @@ class World:
     cultures: dict[str, Culture] = field(default_factory=dict)
     languages: dict[str, object] = field(default_factory=dict)  # lang_id -> Language
     social_network: dict[int, object] = field(default_factory=dict)  # rel_id -> CharacterRelationship
+    religious_institutions: dict[int, object] = field(default_factory=dict)  # inst_id -> ReligiousInstitution
+    regional_practices: dict[str, object] = field(default_factory=dict)  # "region_id:deity_id" -> RegionalPractice
+    doctrine_variations: dict[int, object] = field(default_factory=dict)  # doc_id -> DoctrineVariation
+    arcane_institutions: dict[int, object] = field(default_factory=dict)  # inst_id -> ArcaneInstitution
+    magical_discoveries: dict[int, object] = field(default_factory=dict)  # disc_id -> MagicalDiscovery
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -948,6 +953,10 @@ class World:
     next_culture_id: int = 1
     next_language_id: int = 1
     next_relationship_id: int = 1
+    next_religious_institution_id: int = 1
+    next_doctrine_id: int = 1
+    next_arcane_institution_id: int = 1
+    next_discovery_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -1077,3 +1086,23 @@ class World:
         rid = self.next_relationship_id
         self.next_relationship_id += 1
         return rid
+
+    def allocate_religious_institution_id(self) -> int:
+        rid = self.next_religious_institution_id
+        self.next_religious_institution_id += 1
+        return rid
+
+    def allocate_doctrine_id(self) -> int:
+        did = self.next_doctrine_id
+        self.next_doctrine_id += 1
+        return did
+
+    def allocate_arcane_institution_id(self) -> int:
+        aid = self.next_arcane_institution_id
+        self.next_arcane_institution_id += 1
+        return aid
+
+    def allocate_discovery_id(self) -> int:
+        did = self.next_discovery_id
+        self.next_discovery_id += 1
+        return did

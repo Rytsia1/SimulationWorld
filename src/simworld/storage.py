@@ -697,6 +697,92 @@ CREATE TABLE IF NOT EXISTS political_validations (
     message TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS religious_institutions (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    institution_type TEXT NOT NULL,
+    deity_id TEXT NOT NULL,
+    settlement_id INTEGER NOT NULL,
+    region_id INTEGER NOT NULL,
+    founded_year INTEGER NOT NULL,
+    leader_id INTEGER,
+    leader_title TEXT NOT NULL,
+    sect_name TEXT,
+    prestige REAL NOT NULL,
+    pilgrims_annual INTEGER NOT NULL,
+    linked_guild_id INTEGER,
+    active INTEGER NOT NULL,
+    notes TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS regional_practices (
+    id TEXT PRIMARY KEY,
+    deity_id TEXT NOT NULL,
+    region_id INTEGER NOT NULL,
+    biome TEXT NOT NULL,
+    culture_id TEXT,
+    tradition_name TEXT NOT NULL,
+    liturgy_style TEXT NOT NULL,
+    sacred_festival TEXT NOT NULL,
+    offering_custom TEXT NOT NULL,
+    taboo TEXT NOT NULL,
+    clergy_attire TEXT NOT NULL,
+    founded_year INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS doctrine_variations (
+    id INTEGER PRIMARY KEY,
+    deity_id TEXT NOT NULL,
+    region_id INTEGER,
+    sect_name TEXT,
+    name TEXT NOT NULL,
+    stance TEXT NOT NULL,
+    core_tenet TEXT NOT NULL,
+    interpretation_summary TEXT NOT NULL,
+    canon_validated INTEGER NOT NULL,
+    founded_year INTEGER NOT NULL,
+    adherent_settlement_ids_json TEXT NOT NULL,
+    active INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS arcane_institutions (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    institution_type TEXT NOT NULL,
+    settlement_id INTEGER NOT NULL,
+    region_id INTEGER NOT NULL,
+    school TEXT NOT NULL,
+    founded_year INTEGER NOT NULL,
+    headmaster_id INTEGER,
+    headmaster_title TEXT NOT NULL,
+    prestige REAL NOT NULL,
+    research_capacity REAL NOT NULL,
+    linked_arcane_order_id TEXT,
+    linked_guild_id INTEGER,
+    discoveries_count INTEGER NOT NULL,
+    active INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS magical_discoveries (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    school TEXT NOT NULL,
+    tier INTEGER NOT NULL,
+    institution_id INTEGER NOT NULL,
+    settlement_id INTEGER NOT NULL,
+    researcher_id INTEGER,
+    researcher_name TEXT NOT NULL,
+    discovered_year INTEGER NOT NULL,
+    weave_cost REAL NOT NULL,
+    effect_summary TEXT NOT NULL,
+    effect_type TEXT NOT NULL,
+    effect_magnitude REAL NOT NULL,
+    is_forbidden INTEGER NOT NULL,
+    canon_validated INTEGER NOT NULL,
+    backlash_triggered INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
 CREATE INDEX IF NOT EXISTS idx_events_year ON events(year);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
@@ -1262,6 +1348,155 @@ def save_simulation(
                     ) VALUES (?, ?, ?, ?)
                     """,
                     [(i.severity, i.code, i.faction_id, i.message) for i in pol_report.issues],
+                )
+
+            if getattr(world, "religious_institutions", None):
+                conn.executemany(
+                    """
+                    INSERT INTO religious_institutions (
+                        id, name, institution_type, deity_id, settlement_id, region_id,
+                        founded_year, leader_id, leader_title, sect_name, prestige,
+                        pilgrims_annual, linked_guild_id, active, notes
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            ri.id,
+                            ri.name,
+                            ri.institution_type.value,
+                            ri.deity_id,
+                            ri.settlement_id,
+                            ri.region_id,
+                            ri.founded_year,
+                            ri.leader_id,
+                            ri.leader_title,
+                            ri.sect_name,
+                            ri.prestige,
+                            ri.pilgrims_annual,
+                            ri.linked_guild_id,
+                            int(ri.active),
+                            ri.notes,
+                        )
+                        for ri in sorted(world.religious_institutions.values(), key=lambda x: x.id)
+                    ],
+                )
+            if getattr(world, "regional_practices", None):
+                conn.executemany(
+                    """
+                    INSERT INTO regional_practices (
+                        id, deity_id, region_id, biome, culture_id, tradition_name,
+                        liturgy_style, sacred_festival, offering_custom, taboo,
+                        clergy_attire, founded_year
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            rp.id,
+                            rp.deity_id,
+                            rp.region_id,
+                            rp.biome,
+                            rp.culture_id,
+                            rp.tradition_name,
+                            rp.liturgy_style,
+                            rp.sacred_festival,
+                            rp.offering_custom,
+                            rp.taboo,
+                            rp.clergy_attire,
+                            rp.founded_year,
+                        )
+                        for rp in sorted(world.regional_practices.values(), key=lambda x: x.id)
+                    ],
+                )
+            if getattr(world, "doctrine_variations", None):
+                conn.executemany(
+                    """
+                    INSERT INTO doctrine_variations (
+                        id, deity_id, region_id, sect_name, name, stance, core_tenet,
+                        interpretation_summary, canon_validated, founded_year,
+                        adherent_settlement_ids_json, active
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            dv.id,
+                            dv.deity_id,
+                            dv.region_id,
+                            dv.sect_name,
+                            dv.name,
+                            dv.stance.value,
+                            dv.core_tenet,
+                            dv.interpretation_summary,
+                            int(dv.canon_validated),
+                            dv.founded_year,
+                            json.dumps(sorted(dv.adherent_settlement_ids)),
+                            int(dv.active),
+                        )
+                        for dv in sorted(world.doctrine_variations.values(), key=lambda x: x.id)
+                    ],
+                )
+            if getattr(world, "arcane_institutions", None):
+                conn.executemany(
+                    """
+                    INSERT INTO arcane_institutions (
+                        id, name, institution_type, settlement_id, region_id, school,
+                        founded_year, headmaster_id, headmaster_title, prestige,
+                        research_capacity, linked_arcane_order_id, linked_guild_id,
+                        discoveries_count, active
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            ai.id,
+                            ai.name,
+                            ai.institution_type.value,
+                            ai.settlement_id,
+                            ai.region_id,
+                            ai.school,
+                            ai.founded_year,
+                            ai.headmaster_id,
+                            ai.headmaster_title,
+                            ai.prestige,
+                            ai.research_capacity,
+                            ai.linked_arcane_order_id,
+                            ai.linked_guild_id,
+                            ai.discoveries_count,
+                            int(ai.active),
+                        )
+                        for ai in sorted(world.arcane_institutions.values(), key=lambda x: x.id)
+                    ],
+                )
+            if getattr(world, "magical_discoveries", None):
+                conn.executemany(
+                    """
+                    INSERT INTO magical_discoveries (
+                        id, name, category, school, tier, institution_id, settlement_id,
+                        researcher_id, researcher_name, discovered_year, weave_cost,
+                        effect_summary, effect_type, effect_magnitude, is_forbidden,
+                        canon_validated, backlash_triggered
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            md.id,
+                            md.name,
+                            md.category.value,
+                            md.school,
+                            md.tier,
+                            md.institution_id,
+                            md.settlement_id,
+                            md.researcher_id,
+                            md.researcher_name,
+                            md.discovered_year,
+                            md.weave_cost,
+                            md.effect_summary,
+                            md.effect_type,
+                            md.effect_magnitude,
+                            int(md.is_forbidden),
+                            int(md.canon_validated),
+                            int(md.backlash_triggered),
+                        )
+                        for md in sorted(world.magical_discoveries.values(), key=lambda x: x.id)
+                    ],
                 )
 
             conn.executemany(
@@ -3027,6 +3262,158 @@ def load_political_validations(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_religious_institutions(
+    db_path: str | Path,
+    *,
+    deity_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 9 ReligiousInstitution rows."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='religious_institutions'").fetchone():
+            return []
+        if deity_id is not None:
+            rows = conn.execute(
+                "SELECT * FROM religious_institutions WHERE UPPER(deity_id) = UPPER(?) ORDER BY active DESC, prestige DESC, id ASC",
+                (deity_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM religious_institutions ORDER BY active DESC, prestige DESC, id ASC"
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["active"] = bool(d["active"])
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_regional_practices(
+    db_path: str | Path,
+    *,
+    deity_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 9 RegionalPractice rows."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='regional_practices'").fetchone():
+            return []
+        if deity_id is not None:
+            rows = conn.execute(
+                "SELECT * FROM regional_practices WHERE UPPER(deity_id) = UPPER(?) ORDER BY region_id ASC, deity_id ASC",
+                (deity_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM regional_practices ORDER BY deity_id ASC, region_id ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def load_doctrine_variations(
+    db_path: str | Path,
+    *,
+    deity_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 9 DoctrineVariation rows."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='doctrine_variations'").fetchone():
+            return []
+        if deity_id is not None:
+            rows = conn.execute(
+                "SELECT * FROM doctrine_variations WHERE UPPER(deity_id) = UPPER(?) ORDER BY id ASC",
+                (deity_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM doctrine_variations ORDER BY deity_id ASC, id ASC").fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["adherent_settlement_ids"] = json.loads(d.pop("adherent_settlement_ids_json"))
+            d["canon_validated"] = bool(d["canon_validated"])
+            d["active"] = bool(d["active"])
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_arcane_institutions(
+    db_path: str | Path,
+    *,
+    school: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 9 ArcaneInstitution rows."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='arcane_institutions'").fetchone():
+            return []
+        if school is not None:
+            rows = conn.execute(
+                "SELECT * FROM arcane_institutions WHERE LOWER(school) = LOWER(?) ORDER BY active DESC, prestige DESC, id ASC",
+                (school,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM arcane_institutions ORDER BY active DESC, prestige DESC, id ASC"
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["active"] = bool(d["active"])
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_magical_discoveries(
+    db_path: str | Path,
+    *,
+    school: str | None = None,
+    category: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted Phase 9 MagicalDiscovery rows."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='magical_discoveries'").fetchone():
+            return []
+        clauses = []
+        params: list[Any] = []
+        if school is not None:
+            clauses.append("LOWER(school) = LOWER(?)")
+            params.append(school)
+        if category is not None:
+            clauses.append("UPPER(category) = UPPER(?)")
+            params.append(category)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = conn.execute(
+            f"SELECT * FROM magical_discoveries{where} ORDER BY discovered_year ASC, id ASC",
+            params,
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["is_forbidden"] = bool(d["is_forbidden"])
+            d["canon_validated"] = bool(d["canon_validated"])
+            d["backlash_triggered"] = bool(d["backlash_triggered"])
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -3428,6 +3815,27 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     for f in sorted(world.factions.values(), key=lambda fc: fc.id)
                     if f.alive and not f.is_planar
                 ],
+            },
+            "religion": {
+                "institutions": [
+                    ri.to_dict() for ri in sorted(world.religious_institutions.values(), key=lambda x: x.id)
+                ],
+                "regionalPractices": [
+                    rp.to_dict() for rp in sorted(world.regional_practices.values(), key=lambda x: x.id)
+                ],
+                "doctrines": [
+                    dv.to_dict() for dv in sorted(world.doctrine_variations.values(), key=lambda x: x.id)
+                ],
+                "canonValid": bool(result.stats.get("religion_canon_valid", True)),
+            },
+            "arcane": {
+                "institutions": [
+                    ai.to_dict() for ai in sorted(world.arcane_institutions.values(), key=lambda x: x.id)
+                ],
+                "discoveries": [
+                    md.to_dict() for md in sorted(world.magical_discoveries.values(), key=lambda x: x.id)
+                ],
+                "magicLawValid": bool(result.stats.get("magic_law_valid", True)),
             },
             "stats": result.stats,
         },

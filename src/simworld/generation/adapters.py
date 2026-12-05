@@ -859,8 +859,85 @@ class PoliticalEconomyGenerator(BaseGenerator):
         )
 
 
+class ReligionMagicGenerator(BaseGenerator):
+    """Generates Phase 9 Religious Institutions, Regional Practices, Doctrines, Arcane Institutions & Initial Research."""
+
+    name = "religion_magic"
+    domain = "religion_magic"
+    version = "1.0.0"
+    dependencies = ("pantheon", "magic", "guilds", "cultures", "politics")
+    description = (
+        "Initializes Phase 9 Religious Institutions (5 types), Regional Religious Practices, "
+        "Canon-validated Doctrine Variations, Arcane Institutions (5 types), and foundational Magical Research."
+    )
+
+    def generate(
+        self,
+        context: GenerationContext,
+        rng: random.Random,
+        *,
+        derived_seed: int,
+        **params: Any,
+    ) -> GenerationResult:
+        from simworld.arcane_research import initialize_arcane_institutions
+        from simworld.religion import initialize_religion_system
+
+        world = context.world
+        initialize_religion_system(world, rng)
+        initialize_arcane_institutions(world, rng)
+
+        records: list[ProvenanceRecord] = []
+        for inst in sorted(world.religious_institutions.values(), key=lambda i: i.id):  # type: ignore[attr-defined]
+            records.append(
+                self.record_provenance(
+                    context,
+                    entity_type="religious_institution",
+                    entity_id=inst.id,
+                    derived_seed=derived_seed,
+                    canon_refs=(f"deity:{inst.deity_id}",),
+                    parent_entities=(f"settlement:{inst.settlement_id}",),
+                    metadata={
+                        "name": inst.name,
+                        "type": inst.institution_type.value,
+                        "deity_id": inst.deity_id,
+                    },
+                )
+            )
+        for inst in sorted(world.arcane_institutions.values(), key=lambda i: i.id):  # type: ignore[attr-defined]
+            records.append(
+                self.record_provenance(
+                    context,
+                    entity_type="arcane_institution",
+                    entity_id=inst.id,
+                    derived_seed=derived_seed,
+                    canon_refs=("magic_law:the_weave", "magic_law:ley_conduits"),
+                    parent_entities=(f"settlement:{inst.settlement_id}",),
+                    metadata={
+                        "name": inst.name,
+                        "type": inst.institution_type.value,
+                        "school": inst.school,
+                    },
+                )
+            )
+        return GenerationResult(
+            generator_name=self.name,
+            domain=self.domain,
+            generator_version=self.version,
+            derived_seed=derived_seed,
+            outputs={
+                "religious_institutions": len(world.religious_institutions),
+                "regional_practices": len(world.regional_practices),
+                "doctrine_variations": len(world.doctrine_variations),
+                "arcane_institutions": len(world.arcane_institutions),
+                "magical_discoveries": len(world.magical_discoveries),
+            },
+            provenance_records=records,
+            canon_refs=("magic_law:the_weave", "magic_law:ley_conduits"),
+        )
+
+
 def build_default_generator_registry() -> GeneratorRegistry:
-    """Create and populate the standard GeneratorRegistry with all 13 Year-0 domain adapters."""
+    """Create and populate the standard GeneratorRegistry with all 14 Year-0 domain adapters."""
     registry = GeneratorRegistry()
     for gen in (
         GeographyMapGenerator(),
@@ -876,6 +953,7 @@ def build_default_generator_registry() -> GeneratorRegistry:
         CulturesBootstrapGenerator(),
         CivilizationIdentityGenerator(),
         PoliticalEconomyGenerator(),
+        ReligionMagicGenerator(),
     ):
         registry.register(gen)
     return registry

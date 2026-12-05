@@ -13,14 +13,17 @@ import threading
 from typing import Any, Iterator
 import zlib
 
+from simworld import arcane_research as _arcane_research
 from simworld import canon as _canon
 from simworld import characters as _characters
 from simworld import civilizations as _civilizations
 from simworld import languages as _languages
 from simworld import models as _models
 from simworld import politics as _politics
+from simworld import religion as _religion
 from simworld import species as _species
 from simworld import world_map as _world_map
+from simworld.arcane_research import ArcaneInstitutionType, MagicalDiscoveryCategory
 from simworld.generation import provenance as _gen_provenance
 from simworld.generation import seeds as _gen_seeds
 from simworld.canon import AnchorMode, CanonEntityType, EnforcementMode
@@ -29,6 +32,7 @@ from simworld.civilizations import SettlementSpecialization
 from simworld.engine import SimulationConfig, SimulationEngine
 from simworld.languages import GenderSystem, MorphologyType, NamingOrder, WordOrder
 from simworld.politics import GovernmentForm, InstitutionCategory
+from simworld.religion import DoctrineStance, ReligiousInstitutionType
 from simworld.models import Biome, DiplomacyStatus, FactionTier
 from simworld.species import FoodWebRelation, SpeciesCategory, TrophicRole
 from simworld.world_map import Landform, WorldMap
@@ -64,9 +68,11 @@ CREATE INDEX IF NOT EXISTS idx_session_checkpoints_sid_year
 # Explicit allow-lists for safe, lossless typed JSON serialization (no pickle).
 _ENUM_REGISTRY: dict[str, type[Enum]] = {
     "AnchorMode": AnchorMode,
+    "ArcaneInstitutionType": ArcaneInstitutionType,
     "Biome": Biome,
     "CanonEntityType": CanonEntityType,
     "DiplomacyStatus": DiplomacyStatus,
+    "DoctrineStance": DoctrineStance,
     "EnforcementMode": EnforcementMode,
     "FactionTier": FactionTier,
     "FoodWebRelation": FoodWebRelation,
@@ -74,9 +80,11 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
     "GovernmentForm": GovernmentForm,
     "InstitutionCategory": InstitutionCategory,
     "Landform": Landform,
+    "MagicalDiscoveryCategory": MagicalDiscoveryCategory,
     "MorphologyType": MorphologyType,
     "NamingOrder": NamingOrder,
     "RelationshipType": RelationshipType,
+    "ReligiousInstitutionType": ReligiousInstitutionType,
     "SettlementSpecialization": SettlementSpecialization,
     "SpeciesCategory": SpeciesCategory,
     "TrophicRole": TrophicRole,
@@ -86,7 +94,7 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
 _DATACLASS_REGISTRY: dict[str, type[Any]] = {
     "SimulationConfig": SimulationConfig,
 }
-for _mod in (_models, _world_map, _canon, _species, _civilizations, _languages, _characters, _politics, _gen_seeds, _gen_provenance):
+for _mod in (_models, _world_map, _canon, _species, _civilizations, _languages, _characters, _politics, _religion, _arcane_research, _gen_seeds, _gen_provenance):
     for _name in dir(_mod):
         _obj = getattr(_mod, _name)
         if isinstance(_obj, type) and is_dataclass(_obj):

@@ -144,6 +144,14 @@ from simworld.politics import (
     is_elective_succession,
     update_politics_5y,
 )
+from simworld.religion import (
+    update_religion_10y,
+    validate_world_religions,
+)
+from simworld.arcane_research import (
+    update_arcane_research_10y,
+    validate_world_magical_discoveries,
+)
 from simworld.quests import generate_world_quests, serialize_active_quests
 from simworld.models import (
     Biome,
@@ -788,6 +796,16 @@ class SimulationEngine:
                 if isinstance(f.political_profile, PoliticalProfile)
             ),
             "political_validation_valid": PoliticalValidator.validate_world_politics(self.world).valid,
+            "religious_institutions_total": len(self.world.religious_institutions),
+            "regional_practices_total": len(self.world.regional_practices),
+            "doctrine_variations_total": len(self.world.doctrine_variations),
+            "arcane_institutions_total": len(self.world.arcane_institutions),
+            "magical_discoveries_total": len(self.world.magical_discoveries),
+            "forbidden_experiments_total": sum(
+                1 for d in self.world.magical_discoveries.values() if getattr(d, "is_forbidden", False)
+            ),
+            "religion_canon_valid": validate_world_religions(self.world)["valid"],
+            "magic_law_valid": validate_world_magical_discoveries(self.world)["valid"],
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -1060,6 +1078,10 @@ class SimulationEngine:
 
         # Phase 2.10l: Political, Legal, Military & Economic Institutional Sync (5-year tick, Phase 8)
         update_politics_5y(self.world, self._emit)
+
+        # Phase 2.10m: Religious Institutions, Regional Practices, Doctrines & Arcane Research (10-year tick, Phase 9)
+        update_religion_10y(self.world, self.rng, self._emit)
+        update_arcane_research_10y(self.world, self.rng, self._emit)
 
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)

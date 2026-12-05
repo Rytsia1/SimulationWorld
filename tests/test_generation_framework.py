@@ -216,15 +216,16 @@ class TestProceduralGenerationFramework(unittest.TestCase):
         with self.assertRaises(ValueError):
             cyc_reg.resolve_execution_order()
 
-        # Default Year-0 registry resolves cleanly with all 13 adapters (including Phase 8 politics)
+        # Default Year-0 registry resolves cleanly with all 14 adapters (including Phase 9 religion_magic)
         default_reg = build_default_generator_registry()
         default_order = [g.name for g in default_reg.resolve_execution_order()]
-        self.assertEqual(len(default_order), 13)
+        self.assertEqual(len(default_order), 14)
         self.assertLess(default_order.index("geography"), default_order.index("settlements"))
         self.assertLess(default_order.index("settlements"), default_order.index("cultures"))
         self.assertLess(default_order.index("urban"), default_order.index("cultures"))
         self.assertLess(default_order.index("cultures"), default_order.index("civilizations"))
         self.assertLess(default_order.index("civilizations"), default_order.index("politics"))
+        self.assertLess(default_order.index("politics"), default_order.index("religion_magic"))
 
     def test_step_2_5_templates_weighted_rules_mutators_and_json_roundtrip(self) -> None:
         tmpl_reg = build_default_template_registry()
