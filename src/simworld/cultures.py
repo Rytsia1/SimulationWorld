@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import math
 import random
 from typing import Callable
 
-from simworld.models import Biome, Character, Culture, Settlement, World
+from simworld.languages import (
+    Language,
+    compute_mutual_intelligibility,
+    create_creole_language,
+    create_language_for_culture,
+    update_languages_5y,
+)
+from simworld.models import Biome, Character, Culture, DiplomacyStatus, Settlement, World
 from simworld.worldgen import clamp
 
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
@@ -98,6 +106,87 @@ _CULTURAL_TRADITION_POOL: dict[Biome, tuple[str, ...]] = {
     Biome.UNDERGROUND: ("Ancestral Stone-Carving", "Echo-Choir Resonance", "Guild-Ledger Oaths", "Mushroom-Wine Brewing"),
 }
 
+# Phase 6 (Step 6.1): 6 New Anthropological Culture Pillars (expanding 8 -> 11 total attributes)
+_FAMILY_STRUCTURES: tuple[str, ...] = (
+    "Nuclear Household",
+    "Extended Clan-Kin",
+    "Matrilineal Hearth-Line",
+    "Guild-Adopted House",
+    "Patrilineal Agnate",
+    "Communal Grove-Kin",
+)
+
+_SOCIAL_HIERARCHIES: tuple[str, ...] = (
+    "Meritocratic Guild-Tiers",
+    "Feudal Estate Orders",
+    "Council of Elders & Kin",
+    "Caste of Arcane Scholars",
+    "Warrior-Oath Band",
+    "Egalitarian Commons",
+)
+
+_BIOME_CLOTHING: dict[Biome, tuple[str, ...]] = {
+    Biome.COASTAL: ("Salt-Dyed Linen & Oilskin", "Indigo Silk Sash & Tunic", "Brocade Harbor Cloaks"),
+    Biome.PLAINS: ("Woven Wool & Heraldic Tabard", "Embroidered Flax & Leather", "Dyed Homespun & Belt-Chains"),
+    Biome.FOREST: ("Leaf-Woven Silk & Silver Clasps", "Moss-Dyed Hooded Mantles", "Bark-Cloth & Antler Brooches"),
+    Biome.VOLCANIC: ("Ash-Weave Tunics & Bronze Torcs", "Cinder-Scale Leather & Copper", "Obsidian-Beaded Kilts"),
+    Biome.TUNDRA: ("Layered Fur-Trimmed Parkas", "Wolf-Pelt Mantles & Bone Pins", "Felted Wool & Frost-Weave"),
+    Biome.UNDERGROUND: ("Basalt-Dyed Heavy Linen & Brass", "Runic Aprons & Silver Clasps", "Fungal-Silk Robes & Iron Torcs"),
+}
+
+_BIOME_CUISINE: dict[Biome, tuple[str, ...]] = {
+    Biome.COASTAL: ("Spiced Sea-Broths & Salted Kelp", "Charred Shellfish & Citrus-Wine", "Smoked Eel & Sea-Biscuit"),
+    Biome.PLAINS: ("Hearth-Breads & Honeyed Roots", "Spit-Roasted Venison & Grain Ale", "Herb-Crusted Pies & Cider"),
+    Biome.FOREST: ("Sylvan Berry-Reductions & Herb Tea", "Foraged Truffles & Acorn Flatbread", "Pine-Smoked Game & Mead"),
+    Biome.VOLCANIC: ("Ash-Baked Peppers & Charred Meats", "Brimstone-Spiced Stews & Firewine", "Obsidian-Stone Flatbreads"),
+    Biome.TUNDRA: ("Smoked Elk Jerky & Cloudberry Broth", "Blubber-Fried Bannock & Pine Tea", "Frost-Cured Fish & Marrow Stew"),
+    Biome.UNDERGROUND: ("Bluecap Sporebread & Cave-Aged Cheese", "Mushroom-Wine Braises & Blindfish", "Mineral-Salted Root Cakes"),
+}
+
+_BIOME_ART: dict[Biome, tuple[str, ...]] = {
+    Biome.COASTAL: ("Scrimshaw & Wave-Mosaic", "Mother-of-Pearl Inlay & Charts", "Painted Timber Figureheads"),
+    Biome.PLAINS: ("Heraldic Tapestry & Fresco", "Illuminated Chronicles & Pottery", "Gilded Relief & Stained Glass"),
+    Biome.FOREST: ("Living-Wood Filigree & Amber", "Leaf-Ink Calligraphy & Masks", "Woven Tapestry & Moon-Glass"),
+    Biome.VOLCANIC: ("Obsidian Glassblowing & Bronze", "Etched Crucible Reliefs & Ash-Ink", "Molten-Gold Filigree"),
+    Biome.TUNDRA: ("Bone-Carving & Aurora Weavings", "Runic Ice-Sculpture & Hide Painting", "Silver-Inlaid Totem Poles"),
+    Biome.UNDERGROUND: ("Geometric Runic Bas-Relief", "Faceted Gem-Mosaic & Pewter", "Bioluminescent Crystal Murals"),
+}
+
+_BIOME_MUSIC: dict[Biome, tuple[str, ...]] = {
+    Biome.COASTAL: ("Sea-Chantey Accordions & Hornpipes", "Shell-Horn Calls & Fiddle Reels", "Tide-Bell Polyphony"),
+    Biome.PLAINS: ("Lute Ballads & Chivalric Choirs", "Bagpipe Marches & Harvest Fiddles", "Harp-Song Chronicles"),
+    Biome.FOREST: ("Sylvan Harp & Wind-Flutes", "Canopy Chimes & Whisper-Choirs", "Willow-Pipe Pastoral Airs"),
+    Biome.VOLCANIC: ("Anvil Percussion & War-Horns", "Deep Throat-Chanting & Bronze Gongs", "Ember-Drum Ritual Rhythms"),
+    Biome.TUNDRA: ("Frame-Drum Sagas & Bone Flutes", "Long-Night Choral Overtones", "Horn-Calls & Bowed Lyres"),
+    Biome.UNDERGROUND: ("Cavern Echo-Drums & Brass Horns", "Hammer-Cadence Work Chants", "Resonant Stone-Chime Hymns"),
+}
+
+
+def _pick_family_structure(s: Settlement, rng: random.Random, marriage: str, values: list[str]) -> str:
+    if marriage == "Matrilineal Hearth-Vows":
+        return "Matrilineal Hearth-Line"
+    if marriage == "Dowry & Guild Compact" or "Mercantile" in values:
+        return rng.choice(("Guild-Adopted House", "Nuclear Household"))
+    if s.race in ("Elf",) or s.biome == Biome.FOREST:
+        return rng.choice(("Communal Grove-Kin", "Matrilineal Hearth-Line"))
+    if s.race in ("Dwarf", "Dragonborn", "Half-Orc") or "Martial" in values:
+        return rng.choice(("Extended Clan-Kin", "Patrilineal Agnate"))
+    return rng.choice(_FAMILY_STRUCTURES)
+
+
+def _pick_social_hierarchy(s: Settlement, rng: random.Random, legal: str, values: list[str]) -> str:
+    if legal == "Arcane Compact" or "Scholarly" in values:
+        return "Caste of Arcane Scholars"
+    if legal == "Guild Contract Law" or "Mercantile" in values:
+        return "Meritocratic Guild-Tiers"
+    if legal == "Oath-Duel Custom" or "Martial" in values:
+        return "Warrior-Oath Band"
+    if "Egalitarian" in values:
+        return rng.choice(("Egalitarian Commons", "Council of Elders & Kin"))
+    if "Hierarchical" in values:
+        return rng.choice(("Feudal Estate Orders", "Caste of Arcane Scholars"))
+    return rng.choice(_SOCIAL_HIERARCHIES)
+
 
 def _pick_legal_system(s: Settlement, rng: random.Random, ethos: str, values: list[str]) -> str:
     if "academy" in s.buildings or s.has_academy or "Scholarly" in values:
@@ -159,8 +248,10 @@ def create_culture_for_settlement(
     parent_ids: list[str] | None = None,
     custom_name: str | None = None,
     foreign_race: str | None = None,
+    parent_language: Language | None = None,
+    divergence_cause: str | None = None,
 ) -> Culture:
-    """Create a genuinely independent 8-pillar Culture shaped by biome, race, and founding ethos."""
+    """Create a genuinely independent 11-pillar Culture with a living procedural Language."""
     cid = world.allocate_culture_id()
     existing_names = {c.name for c in world.cultures.values()}
     ethos = rng.choice(_BIOME_ETHOS.get(s.biome, ("Egalitarian Frontier",)))
@@ -170,15 +261,28 @@ def create_culture_for_settlement(
     chosen_pairs = rng.sample(_SOCIAL_VALUE_PAIRS, 3)
     values = [rng.choice(pair) for pair in chosen_pairs]
 
-    lang_family = _RACE_LANGUAGE_FAMILIES.get(s.race, "Commonic")
+    lang_family = parent_language.family_name if parent_language is not None else _RACE_LANGUAGE_FAMILIES.get(s.race, "Commonic")
     dialect = rng.choice(_BIOME_LANGUAGE_DIALECTS.get(s.biome, ("Heartland Speech",)))
     native_lang = f"{s.name.split()[0][:5]}ish {dialect}" if rng.random() < 0.45 else f"{s.race} {dialect}"
+    lang_obj = create_language_for_culture(
+        world,
+        lang_family,
+        native_lang,
+        rng,
+        parent_language=parent_language,
+    )
 
     legal = _pick_legal_system(s, rng, ethos, values)
     arch = rng.choice(_BIOME_ARCHITECTURES.get(s.biome, ("Timber-Keep & Stone",)))
     marriage = _pick_marriage_custom(s, rng, legal, values)
     funeral = rng.choice(_FUNERAL_TRADITIONS.get(s.biome, ("Ancestral Barrow Crypts",)))
     trads = list(rng.sample(_CULTURAL_TRADITION_POOL.get(s.biome, ("Open-Field Assemblies", "Bards' Chronicle Cycles")), 2))
+    family_struct = _pick_family_structure(s, rng, marriage, values)
+    hierarchy = _pick_social_hierarchy(s, rng, legal, values)
+    clothing = rng.choice(_BIOME_CLOTHING.get(s.biome, ("Woven Wool & Heraldic Tabard",)))
+    cuisine = rng.choice(_BIOME_CUISINE.get(s.biome, ("Hearth-Breads & Honeyed Roots",)))
+    art = rng.choice(_BIOME_ART.get(s.biome, ("Heraldic Tapestry & Fresco",)))
+    music = rng.choice(_BIOME_MUSIC.get(s.biome, ("Lute Ballads & Chivalric Choirs",)))
 
     culture = Culture(
         id=cid,
@@ -195,9 +299,17 @@ def create_culture_for_settlement(
         marriage_custom=marriage,
         funeral_tradition=funeral,
         cultural_traditions=trads,
+        language_id=lang_obj.id,
+        family_structure=family_struct,
+        clothing_style=clothing,
+        cuisine_style=cuisine,
+        art_style=art,
+        music_style=music,
+        social_hierarchy=hierarchy,
+        divergence_cause=divergence_cause,
         is_hybrid=bool(foreign_race),
         history=[
-            f"Y{world.year}: Emerged in {s.name} ({s.biome.value}, {s.race}) speaking {native_lang} under {legal}."
+            f"Y{world.year}: Emerged in {s.name} ({s.biome.value}, {s.race}) speaking {native_lang} ({lang_obj.id}) under {legal}."
         ],
     )
     world.cultures[cid] = culture
@@ -209,8 +321,9 @@ def create_culture_for_settlement(
 
 
 def initialize_cultures(world: World, rng: random.Random) -> None:
-    """Seed each Year-0 starting settlement with its own independent 8-pillar Culture."""
+    """Seed each Year-0 starting settlement with its own independent 11-pillar Culture & living Language."""
     world.cultures.clear()
+    world.languages.clear()
     for s in sorted(world.settlements.values(), key=lambda st: st.id):
         create_culture_for_settlement(world, s, rng)
 
@@ -237,29 +350,52 @@ def _hybridize_settlement_culture(
     foreign_race: str,
     rng: random.Random,
     emit: EmitFn,
+    *,
+    partner_culture: Culture | None = None,
+    channel: str = "migration",
 ) -> Culture:
-    """After centuries of sustained multi-race migration & diaspora, synthesize a new Hybrid Culture & Creole Language!"""
-    # Find an existing culture of foreign_race if one exists in the world to cross-pollinate from
-    foreign_cul = next(
-        (c for c in world.cultures.values() if c.origin_race == foreign_race and c.id != base.id),
-        None,
-    )
+    """Step 6.5: Synthesize a new 11-pillar Hybrid Culture & phonological Creole Language from two interacting cultures."""
+    foreign_cul = partner_culture
+    if foreign_cul is None:
+        foreign_cul = next(
+            (c for c in sorted(world.cultures.values(), key=lambda x: x.id) if c.origin_race == foreign_race and c.id != base.id),
+            None,
+        )
     existing_names = {c.name for c in world.cultures.values()}
     root_stem = base.name.split()[0].split("-")[0]
-    hybrid_name = f"{root_stem}-{foreign_race} Syncretic"
+    partner_label = (
+        foreign_cul.name.split()[0].split("-")[0]
+        if (foreign_cul is not None and foreign_cul.origin_race == s.race)
+        else foreign_race
+    )
+    hybrid_name = f"{root_stem}-{partner_label} Syncretic"
     if hybrid_name in existing_names:
-        hybrid_name = f"New {s.name.split()[0]}-{foreign_race}"
+        hybrid_name = f"New {s.name.split()[0]}-{partner_label}"
     if hybrid_name in existing_names:
-        hybrid_name = f"{s.name.split()[0]} {foreign_race}-Kin"
+        hybrid_name = f"{s.name.split()[0]} {partner_label}-Kin"
     if hybrid_name in existing_names:
-        hybrid_name = f"{root_stem}-{foreign_race} ({world.year})"
+        hybrid_name = f"{root_stem}-{partner_label} ({world.year})"
 
     cid = world.allocate_culture_id()
     parent_ids = [base.id] + ([foreign_cul.id] if foreign_cul else [])
 
-    # Blend language, values, architecture, marriage, funeral & traditions!
+    # Blend language, values, architecture, marriage, funeral, clothing, cuisine, art, music, family & hierarchy!
     lang_root = base.native_language.split()[0].split("-")[0]
-    creole_lang = f"{lang_root}-{foreign_race} Creole"
+    creole_lang_name = f"{lang_root}-{partner_label} Creole"
+    base_lang = world.languages.get(base.language_id) if base.language_id else None
+    if not isinstance(base_lang, Language):
+        base_lang = create_language_for_culture(world, base.language_family, base.native_language, rng)
+        base.language_id = base_lang.id
+    sec_lang = world.languages.get(foreign_cul.language_id) if (foreign_cul and foreign_cul.language_id) else None
+    creole_obj = create_creole_language(
+        world,
+        base_lang,
+        sec_lang if isinstance(sec_lang, Language) else None,
+        creole_lang_name,
+        rng,
+        secondary_family_name=(foreign_cul.language_family if foreign_cul else _RACE_LANGUAGE_FAMILIES.get(foreign_race, "Commonic")),
+    )
+
     merged_values = list(dict.fromkeys(["Cosmopolitan"] + base.social_values[:1] + (foreign_cul.social_values[:1] if foreign_cul else ["Hospitality"])))[:3]
     legal = foreign_cul.legal_system if (foreign_cul and rng.random() < 0.45) else base.legal_system
     arch = (
@@ -269,19 +405,34 @@ def _hybridize_settlement_culture(
     )
     marriage = foreign_cul.marriage_custom if (foreign_cul and rng.random() < 0.50) else "Consensual Civic Pact"
     funeral = foreign_cul.funeral_tradition if (foreign_cul and rng.random() < 0.45) else base.funeral_tradition
+    family_struct = foreign_cul.family_structure if (foreign_cul and rng.random() < 0.50) else base.family_structure
+    hierarchy = foreign_cul.social_hierarchy if (foreign_cul and rng.random() < 0.45) else base.social_hierarchy
+    clothing = (
+        f"{base.clothing_style.split('&')[0].strip()} & {foreign_cul.clothing_style.split('&')[-1].strip()}"
+        if foreign_cul
+        else f"Syncretic {base.clothing_style}"
+    )
+    cuisine = (
+        f"{base.cuisine_style.split('&')[0].strip()} & {foreign_cul.cuisine_style.split('&')[-1].strip()}"
+        if foreign_cul
+        else f"Spiced {base.cuisine_style}"
+    )
+    art = foreign_cul.art_style if (foreign_cul and rng.random() < 0.50) else base.art_style
+    music = foreign_cul.music_style if (foreign_cul and rng.random() < 0.50) else base.music_style
     trads = list(
         dict.fromkeys(
             base.cultural_traditions[:1]
             + (foreign_cul.cultural_traditions[:1] if foreign_cul else [])
-            + [f"{s.race}-{foreign_race} Syncretic Craft"]
+            + [f"{s.race}-{partner_label} Syncretic Craft"]
         )
     )[:3]
 
+    partner_desc = foreign_cul.name if foreign_cul else f"{foreign_race} diaspora"
     hybrid = Culture(
         id=cid,
         name=hybrid_name,
         ethos="Cosmopolitan Syncretic",
-        native_language=creole_lang,
+        native_language=creole_lang_name,
         language_family="Syncretic-Creole",
         origin_race=s.race,
         founded_year=world.year,
@@ -292,10 +443,17 @@ def _hybridize_settlement_culture(
         marriage_custom=marriage,
         funeral_tradition=funeral,
         cultural_traditions=trads,
+        language_id=creole_obj.id,
+        family_structure=family_struct,
+        clothing_style=clothing,
+        cuisine_style=cuisine,
+        art_style=art,
+        music_style=music,
+        social_hierarchy=hierarchy,
         is_hybrid=True,
         history=[
-            f"Y{world.year}: Synthesized in {s.name} after centuries of {s.race} & {foreign_race} coexistence "
-            f"(blending {base.name} with {foreign_cul.name if foreign_cul else foreign_race + ' diaspora'})."
+            f"Y{world.year}: Synthesized in {s.name} via sustained {channel} coexistence "
+            f"(blending {base.name} with {partner_desc}; Creole {creole_lang_name})."
         ],
     )
     world.cultures[cid] = hybrid
@@ -307,13 +465,106 @@ def _hybridize_settlement_culture(
     emit(
         "CULTURE_HYBRIDIZED",
         8,
-        f"CULTURAL HYBRIDIZATION: After centuries of multi-race migration in {s.name}, {base.name} and "
-        f"{foreign_race} diaspora fused into the new '{hybrid.name}' culture (Language: {creole_lang}; "
-        f"Law: {legal}; Architecture: {arch})!",
+        f"CULTURAL HYBRIDIZATION: Sustained {channel} contact in {s.name} fused {base.name} and "
+        f"{partner_desc} into '{hybrid.name}' (Creole: {creole_lang_name}; Law: {legal}; "
+        f"Cuisine: {cuisine}; Music: {music})!",
         [s.ruler_id] if s.ruler_id else [],
         s.id,
     )
     return hybrid
+
+
+def compute_divergence_pressures(
+    world: World,
+    s: Settlement,
+    cul: Culture,
+    sister_cities: list[Settlement],
+) -> dict[str, float]:
+    """
+    Step 6.4: Score all 6 Cultural Divergence drivers for settlement s relative to sister cities of cul:
+      1. Geographic Isolation (distance >= 18 or distinct biome)
+      2. Political Separation (different Faction from primary faction of cul)
+      3. Migration (diaspora/cultural diversity or recent migration inflow)
+      4. Religious Differences (distinct dominant faith, schism sect, or cult)
+      5. War (active war or high diplomatic grudge between same-culture factions)
+      6. Trade (active cross-cultural trade routes exposing s to foreign customs)
+    """
+    others = [o for o in sister_cities if o.id != s.id]
+    pressures: dict[str, float] = {
+        "Geographic Isolation": 0.0,
+        "Political Separation": 0.0,
+        "Migration": 0.0,
+        "Religious Differences": 0.0,
+        "War": 0.0,
+        "Trade": 0.0,
+    }
+    if not others:
+        return pressures
+
+    # 1. Geographic Isolation
+    min_dist = min(math.hypot(s.x - o.x, s.y - o.y) for o in others)
+    same_biome = any(o.biome == s.biome for o in others)
+    if min_dist >= 18.0:
+        pressures["Geographic Isolation"] += min(1.0, (min_dist - 12.0) / 24.0)
+    if not same_biome:
+        pressures["Geographic Isolation"] = min(1.0, pressures["Geographic Isolation"] + 0.55)
+
+    # 2. Political Separation
+    fac_counts: dict[int, int] = {}
+    for o in others:
+        fac_counts[o.faction_id] = fac_counts.get(o.faction_id, 0) + 1
+    primary_fid = max(sorted(fac_counts.keys()), key=lambda fid: fac_counts[fid])
+    if s.faction_id != primary_fid:
+        pressures["Political Separation"] = 0.75
+
+    # 3. Migration
+    if s.cultural_diversity >= 0.12 or s.diaspora or (world.year - s.last_migration_year) <= 60:
+        pressures["Migration"] = min(1.0, 0.35 + s.cultural_diversity * 1.4)
+
+    # 4. Religious Differences
+    faith_counts: dict[str, int] = {}
+    for o in others:
+        if o.dominant_faith_id:
+            faith_counts[o.dominant_faith_id] = faith_counts.get(o.dominant_faith_id, 0) + 1
+    primary_faith = max(sorted(faith_counts.keys()), key=lambda k: faith_counts[k]) if faith_counts else None
+    if s.is_apocalyptic_cult:
+        pressures["Religious Differences"] = 0.95
+    elif primary_faith and s.dominant_faith_id and s.dominant_faith_id != primary_faith:
+        pressures["Religious Differences"] = 0.80
+    elif s.faith_sect is not None:
+        pressures["Religious Differences"] = 0.50
+
+    # 5. War (active war or deep grudge against a sister city's faction)
+    for o in others:
+        if o.faction_id == s.faction_id:
+            continue
+        key = (min(s.faction_id, o.faction_id), max(s.faction_id, o.faction_id))
+        rel = world.diplomacy.get(key)
+        if rel is not None:
+            if rel.status == DiplomacyStatus.AT_WAR:
+                pressures["War"] = 1.0
+                break
+            if rel.grudge >= 25.0:
+                pressures["War"] = max(pressures["War"], min(0.85, rel.grudge / 60.0))
+
+    # 6. Trade (active cross-cultural trade routes)
+    foreign_trade_cnt = 0
+    for tr in world.trade_routes.values():
+        if tr.status != "ACTIVE":
+            continue
+        partner_id = None
+        if tr.exporter_settlement_id == s.id:
+            partner_id = tr.importer_settlement_id
+        elif tr.importer_settlement_id == s.id:
+            partner_id = tr.exporter_settlement_id
+        if partner_id is not None:
+            partner = world.settlements.get(partner_id)
+            if partner and partner.alive and partner.culture_id and partner.culture_id != cul.id:
+                foreign_trade_cnt += 1
+    if foreign_trade_cnt > 0:
+        pressures["Trade"] = min(1.0, 0.35 + foreign_trade_cnt * 0.25)
+
+    return {k: round(v, 3) for k, v in pressures.items()}
 
 
 def _diverge_settlement_culture(
@@ -322,20 +573,39 @@ def _diverge_settlement_culture(
     base: Culture,
     rng: random.Random,
     emit: EmitFn,
+    *,
+    divergence_cause: str = "Geographic Isolation",
 ) -> Culture:
-    """Split a long-drifting or distinct regional city into an independent branch Culture."""
-    new_cul = create_culture_for_settlement(world, s, rng, parent_ids=[base.id])
-    # Retain linguistic kinship with parent culture while diverging laws/customs
+    """Step 6.4: Split a drifting regional city into an independent branch Culture & daughter Language."""
+    base_lang = world.languages.get(base.language_id) if base.language_id else None
+    parent_lang_obj = base_lang if isinstance(base_lang, Language) else None
+    new_cul = create_culture_for_settlement(
+        world,
+        s,
+        rng,
+        parent_ids=[base.id],
+        parent_language=parent_lang_obj,
+        divergence_cause=divergence_cause,
+    )
     new_cul.language_family = base.language_family
+    # Tailor legal/hierarchy shift to the historical divergence cause
+    if divergence_cause == "Religious Differences":
+        new_cul.legal_system = "Theocratic Canon"
+    elif divergence_cause == "Trade":
+        new_cul.legal_system = "Guild Contract Law"
+        new_cul.social_hierarchy = "Meritocratic Guild-Tiers"
+    elif divergence_cause == "War":
+        new_cul.legal_system = "Oath-Duel Custom"
+        new_cul.social_hierarchy = "Warrior-Oath Band"
     new_cul.history = [
-        f"Y{world.year}: Diverged from {base.name} in {s.name} ({s.biome.value}), forging {new_cul.native_language} "
-        f"and {new_cul.legal_system}."
+        f"Y{world.year}: Diverged from {base.name} in {s.name} ({s.biome.value}) due to {divergence_cause}, "
+        f"forging {new_cul.native_language} ({new_cul.language_id}) and {new_cul.legal_system}."
     ]
     emit(
         "CULTURE_DIVERGED",
         7,
-        f"CULTURAL DIVERGENCE: Centuries of regional evolution in {s.name} split '{new_cul.name}' from {base.name} "
-        f"(Language: {new_cul.native_language}; Values: {', '.join(new_cul.social_values)}; Law: {new_cul.legal_system}).",
+        f"CULTURAL DIVERGENCE: Driven by {divergence_cause}, {s.name} split '{new_cul.name}' from {base.name} "
+        f"(Language: {new_cul.native_language}; Hierarchy: {new_cul.social_hierarchy}; Law: {new_cul.legal_system}).",
         [s.ruler_id] if s.ruler_id else [],
         s.id,
     )
@@ -383,62 +653,105 @@ def update_cultures_5y(
     rng: random.Random,
     emit: EmitFn,
 ) -> None:
-    """Every 5 years: track multi-century diaspora hybridization, regional divergence, reforms & extinctions."""
+    """Every 5 years: track multi-channel hybridization, 6-driver divergence, language evolution, reforms & extinctions."""
     if world.year % 5 != 0:
         return
     living = sorted(world.living_settlements(), key=lambda s: s.id)
     if not living:
         return
 
-    # 1. Ensure all living settlements have a Culture and count living cities per culture
-    cities_per_cul: dict[str, int] = {}
+    # 1. Ensure all living settlements have a Culture and index cities per culture
+    cities_by_cul: dict[str, list[Settlement]] = {}
     for s in living:
         c = ensure_settlement_culture(world, s, rng)
-        cities_per_cul[c.id] = cities_per_cul.get(c.id, 0) + 1
+        cities_by_cul.setdefault(c.id, []).append(s)
 
     # 2. Mark extinct cultures cleanly
     for cid, cul in world.cultures.items():
-        if cities_per_cul.get(cid, 0) == 0 and cul.extinct_year is None:
+        if not cities_by_cul.get(cid) and cul.extinct_year is None:
             cul.extinct_year = world.year
-        elif cities_per_cul.get(cid, 0) > 0 and cul.extinct_year is not None:
+        elif cities_by_cul.get(cid) and cul.extinct_year is not None:
             cul.extinct_year = None
 
-    # 3. Accumulate multi-century Hybridization & Divergence clocks
-    hybrid_candidates: list[tuple[Settlement, Culture, str]] = []
-    diverge_candidates: list[tuple[Settlement, Culture]] = []
+    # Pre-index active cross-cultural trade partner per settlement for O(1) lookup
+    trade_partner_cul: dict[int, Culture] = {}
+    for tr in world.trade_routes.values():
+        if tr.status != "ACTIVE":
+            continue
+        sa = world.settlements.get(tr.exporter_settlement_id)
+        sb = world.settlements.get(tr.importer_settlement_id)
+        if not (sa and sb and sa.alive and sb.alive and sa.culture_id and sb.culture_id):
+            continue
+        if sa.culture_id != sb.culture_id:
+            if sa.id not in trade_partner_cul and sb.culture_id in world.cultures:
+                trade_partner_cul[sa.id] = world.cultures[sb.culture_id]
+            if sb.id not in trade_partner_cul and sa.culture_id in world.cultures:
+                trade_partner_cul[sb.id] = world.cultures[sa.culture_id]
+
+    # 3. Accumulate multi-channel Hybridization & 6-driver Divergence clocks
+    hybrid_candidates: list[tuple[Settlement, Culture, str, Culture | None, str]] = []
+    diverge_candidates: list[tuple[Settlement, Culture, str]] = []
 
     for s in living:
         cul = world.cultures[s.culture_id]  # type: ignore[index]
-        # Sustained multi-race diaspora builds toward Cultural Hybridization (~450-500y of migration!)
+        partner_cul: Culture | None = None
+        foreign_race: str | None = None
+        channel = "migration"
+
+        # Channel A: Multi-race migration / diaspora
         if s.diaspora and s.cultural_diversity >= 0.22:
-            top_foreign_race = max(s.diaspora.items(), key=lambda kv: (kv[1], kv[0]))[0]
-            # Avoid re-hybridizing the exact same race pair repeatedly into the same culture
-            already_blended = cul.is_hybrid and (top_foreign_race in cul.name or top_foreign_race in cul.native_language)
+            foreign_race = max(s.diaspora.items(), key=lambda kv: (kv[1], kv[0]))[0]
+            channel = "migration"
+        # Channel B: Multi-culture political union (different culture from faction capital)
+        else:
+            fac = world.factions.get(s.faction_id)
+            cap = world.settlements.get(fac.capital_settlement_id) if fac else None
+            if cap and cap.alive and cap.id != s.id and cap.culture_id and cap.culture_id != cul.id and cap.culture_id in world.cultures:
+                partner_cul = world.cultures[cap.culture_id]
+                foreign_race = partner_cul.origin_race
+                channel = "political union"
+            # Channel C: Sustained cross-cultural trade route
+            elif s.id in trade_partner_cul:
+                partner_cul = trade_partner_cul[s.id]
+                foreign_race = partner_cul.origin_race
+                channel = "trade"
+
+        if foreign_race is not None:
+            p_tag = partner_cul.name.split()[0].split("-")[0] if (partner_cul and partner_cul.origin_race == s.race) else foreign_race
+            already_blended = cul.is_hybrid and (p_tag in cul.name or p_tag in cul.native_language)
             if not already_blended:
-                s.hybrid_exposure_years += 5
+                s.hybrid_exposure_years += 5 if channel == "migration" else 4
                 if s.hybrid_exposure_years >= 420 and len(world.cultures) < 120:
-                    hybrid_candidates.append((s, cul, top_foreign_race))
+                    hybrid_candidates.append((s, cul, foreign_race, partner_cul, channel))
         else:
             s.hybrid_exposure_years = max(0, s.hybrid_exposure_years - 2)
 
-        # Shared-culture cities in distinct realms/biomes accumulate Cultural Drift toward Divergence
-        if cities_per_cul.get(cul.id, 0) >= 2:
-            s.cultural_drift_years += 5
+        # 6-Driver Cultural Divergence (Step 6.4)
+        sisters = cities_by_cul.get(cul.id, [])
+        if len(sisters) >= 2:
+            pressures = compute_divergence_pressures(world, s, cul, sisters)
+            top_cause = max(sorted(pressures.keys()), key=lambda k: pressures[k])
+            top_val = pressures[top_cause]
+            drift_gain = 5 + int(round(sum(pressures.values()) * 4.0))
+            s.cultural_drift_years += drift_gain
             if s.cultural_drift_years >= 300 and len(world.cultures) < 120:
-                diverge_candidates.append((s, cul))
+                diverge_candidates.append((s, cul, top_cause if top_val > 0.0 else "Geographic Isolation"))
 
     # Fire at most 1 Hybridization or Divergence per 5y tick so cultural history stays crisp & meaningful
     if hybrid_candidates and rng.random() < 0.22:
-        s, cul, f_race = rng.choice(hybrid_candidates)
-        _hybridize_settlement_culture(world, s, cul, f_race, rng, emit)
+        s, cul, f_race, p_cul, ch = rng.choice(hybrid_candidates)
+        _hybridize_settlement_culture(world, s, cul, f_race, rng, emit, partner_culture=p_cul, channel=ch)
     elif diverge_candidates and rng.random() < 0.22:
-        s, cul = rng.choice(diverge_candidates)
-        _diverge_settlement_culture(world, s, cul, rng, emit)
+        s, cul, cause = rng.choice(diverge_candidates)
+        _diverge_settlement_culture(world, s, cul, rng, emit, divergence_cause=cause)
     elif rng.random() < 0.06:
         # Rare institutional Cultural Shift / Reform
         reformer = rng.choice(living)
         cul = world.cultures[reformer.culture_id]  # type: ignore[index]
         _reform_culture_shift(world, reformer, cul, rng, emit)
+
+    # 4. Step 6.6: Diachronic Language Evolution (sound shifts & loanword borrowing)
+    update_languages_5y(world, rng, emit)
 
 
 # ------------------------------------------------------------------
@@ -466,11 +779,17 @@ def get_culture_diplomacy_offset(world: World, fid_a: int, fid_b: int) -> float:
         return 12.0
 
     offset = 0.0
-    if (
+    la = world.languages.get(ca.language_id) if ca.language_id else None
+    lb = world.languages.get(cb.language_id) if cb.language_id else None
+    same_family_or_kin = (
         ca.language_family == cb.language_family
         or ca.id in cb.parent_culture_ids
         or cb.id in ca.parent_culture_ids
-    ):
+    )
+    if isinstance(la, Language) and isinstance(lb, Language) and same_family_or_kin:
+        mi = compute_mutual_intelligibility(la, lb)
+        offset += round(mi * 8.0, 2)
+    elif same_family_or_kin:
         offset += 6.0
 
     va = set(ca.social_values)
@@ -524,6 +843,18 @@ def get_settlement_culture_modifiers(world: World, s: Settlement) -> dict[str, f
 
     if cul.marriage_custom in ("Dynastic Alliance Unions", "Dowry & Guild Compact"):
         out["marriage_prestige"] += 8.0
+
+    # Phase 6 (Step 6.1): Lightweight O(1) modifiers from social_hierarchy & family_structure
+    if cul.social_hierarchy == "Egalitarian Commons":
+        out["unrest_relief"] += 1.0
+    elif cul.social_hierarchy == "Warrior-Oath Band":
+        out["military_bonus"] += 0.05
+    elif cul.social_hierarchy == "Meritocratic Guild-Tiers":
+        out["food_bonus"] += 0.04
+    elif cul.social_hierarchy == "Caste of Arcane Scholars":
+        out["research_bonus"] += 0.05
+    if cul.family_structure in ("Extended Clan-Kin", "Guild-Adopted House"):
+        out["marriage_prestige"] += 4.0
     return out
 
 
@@ -547,8 +878,9 @@ def celebrate_royal_funeral(
     emit(
         "ROYAL_FUNERAL",
         3,
-        f"ROYAL FUNERAL: Citizens of {s.name} ({cul.name}) honored the late {deceased.name} of House "
-        f"{deceased.house} with traditional {cul.funeral_tradition} and hymns in {cul.native_language}.",
+        f"ROYAL FUNERAL: Citizens of {s.name} ({cul.name}) clad in {cul.clothing_style} honored the late "
+        f"{deceased.name} of House {deceased.house} with {cul.funeral_tradition}, accompanied by "
+        f"{cul.music_style} and hymns in {cul.native_language}.",
         [deceased.id],
         s.id,
     )

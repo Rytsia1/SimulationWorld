@@ -123,11 +123,29 @@ def spawn_character(
     parent_traits: dict[str, float] | None = None,
     existing_houses: set[str] | None = None,
 ) -> Character:
-    """Create a race-aware Character applying race trait_biases and registering its House."""
+    """Create a race-aware Character applying race trait_biases and language-driven cultural naming."""
     spec = get_race_spec(subrace_id)
+    # Phase 6 (Step 6.3): Hybrid Cultural Naming — resolve settlement's living Language when present
+    lang = None
+    if settlement_id is not None and world.languages:
+        st = world.settlements.get(settlement_id)
+        if st is not None and st.culture_id and st.culture_id in world.cultures:
+            lid = world.cultures[st.culture_id].language_id
+            if lid and lid in world.languages:
+                from simworld.languages import Language
+
+                cand_lang = world.languages[lid]
+                if isinstance(cand_lang, Language):
+                    lang = cand_lang
+
     if not house:
         known = existing_houses if existing_houses is not None else set(world.house_founding_years.keys())
-        house = generate_house_name(rng, known)
+        if lang is not None:
+            from simworld.languages import generate_house_name as _gen_lang_house
+
+            house = _gen_lang_house(lang, rng, known)
+        else:
+            house = generate_house_name(rng, known)
         known.add(house)
     world.house_founding_years.setdefault(house, max(1, world.year))
 
@@ -138,9 +156,15 @@ def spawn_character(
     )
     dnd_cls = assign_dnd_class(traits, subrace_id, rng)
     start_level = rng.randint(1, 3) if role == "ADVENTURER" else (1 if role == "HEIR" else rng.randint(3, 6))
+    if lang is not None:
+        from simworld.languages import generate_character_name as _gen_lang_char
+
+        char_name = _gen_lang_char(lang, rng, role=role)
+    else:
+        char_name = generate_person_name(rng)
     char = Character(
         id=world.allocate_character_id(),
-        name=generate_person_name(rng),
+        name=char_name,
         house=house,
         age=age,
         parent_id=parent_id,

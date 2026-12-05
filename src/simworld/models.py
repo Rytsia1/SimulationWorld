@@ -235,7 +235,7 @@ class AncientCivilization:
 
 @dataclass(slots=True)
 class Culture:
-    """First-class independent Cultural Identity with 8 anthropological pillars, lineage & multi-century evolution."""
+    """First-class independent Cultural Identity with 11 anthropological pillars, living Language & multi-century evolution."""
 
     id: str
     name: str
@@ -252,6 +252,15 @@ class Culture:
     marriage_custom: str = "Dynastic Alliance Unions"
     funeral_tradition: str = "Ancestral Barrow Crypts"
     cultural_traditions: list[str] = field(default_factory=list)
+    # Phase 6: Expanded 11-pillar cultural attributes & living Language link
+    language_id: str | None = None
+    family_structure: str = "Nuclear Household"
+    clothing_style: str = "Woven Wool & Cloak"
+    cuisine_style: str = "Hearth-Bread & Roasted Meats"
+    art_style: str = "Heraldic Tapestry & Carving"
+    music_style: str = "Lute Ballads & Choirs"
+    social_hierarchy: str = "Feudal Estate Orders"
+    divergence_cause: str | None = None
     is_hybrid: bool = False
     shifts_count: int = 0
     history: list[str] = field(default_factory=list)
@@ -874,6 +883,7 @@ class World:
     migration_waves: dict[int, MigrationWave] = field(default_factory=dict)
     ancient_civilizations: dict[str, AncientCivilization] = field(default_factory=dict)
     cultures: dict[str, Culture] = field(default_factory=dict)
+    languages: dict[str, object] = field(default_factory=dict)  # lang_id -> Language
     devil_faction_id: int | None = None
     demon_faction_id: int | None = None
     blood_war_truce_until: int = 0
@@ -914,6 +924,7 @@ class World:
     next_claim_id: int = 1
     next_migration_id: int = 1
     next_culture_id: int = 1
+    next_language_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -1033,3 +1044,8 @@ class World:
         cid = f"cul_{self.next_culture_id}"
         self.next_culture_id += 1
         return cid
+
+    def allocate_language_id(self) -> str:
+        lid = f"lang_{self.next_language_id}"
+        self.next_language_id += 1
+        return lid

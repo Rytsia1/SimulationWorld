@@ -366,9 +366,36 @@ CREATE TABLE IF NOT EXISTS cultures (
     marriage_custom TEXT NOT NULL,
     funeral_tradition TEXT NOT NULL,
     cultural_traditions_json TEXT NOT NULL,
+    language_id TEXT,
+    family_structure TEXT NOT NULL DEFAULT 'Nuclear Household',
+    clothing_style TEXT NOT NULL DEFAULT 'Woven Wool & Cloak',
+    cuisine_style TEXT NOT NULL DEFAULT 'Hearth-Bread & Roasted Meats',
+    art_style TEXT NOT NULL DEFAULT 'Heraldic Tapestry & Carving',
+    music_style TEXT NOT NULL DEFAULT 'Lute Ballads & Choirs',
+    social_hierarchy TEXT NOT NULL DEFAULT 'Feudal Estate Orders',
+    divergence_cause TEXT,
     is_hybrid INTEGER NOT NULL,
     shifts_count INTEGER NOT NULL,
     history_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS languages (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    family_name TEXT NOT NULL,
+    parent_language_id TEXT,
+    secondary_parent_id TEXT,
+    founded_year INTEGER NOT NULL,
+    extinct_year INTEGER,
+    evolution_stage TEXT NOT NULL,
+    evolution_generation INTEGER NOT NULL,
+    is_creole INTEGER NOT NULL,
+    phonology_json TEXT NOT NULL,
+    grammar_json TEXT NOT NULL,
+    naming_json TEXT NOT NULL,
+    lexicon_json TEXT NOT NULL,
+    sound_shifts_json TEXT NOT NULL,
+    loanwords_json TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS quests (
@@ -1539,8 +1566,10 @@ def save_simulation(
                     id, name, ethos, native_language, language_family, origin_race,
                     founded_year, extinct_year, parent_culture_ids_json, social_values_json,
                     legal_system, architecture_style, marriage_custom, funeral_tradition,
-                    cultural_traditions_json, is_hybrid, shifts_count, history_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    cultural_traditions_json, language_id, family_structure, clothing_style,
+                    cuisine_style, art_style, music_style, social_hierarchy, divergence_cause,
+                    is_hybrid, shifts_count, history_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1559,6 +1588,14 @@ def save_simulation(
                         cu.marriage_custom,
                         cu.funeral_tradition,
                         json.dumps(cu.cultural_traditions),
+                        cu.language_id,
+                        cu.family_structure,
+                        cu.clothing_style,
+                        cu.cuisine_style,
+                        cu.art_style,
+                        cu.music_style,
+                        cu.social_hierarchy,
+                        cu.divergence_cause,
                         int(cu.is_hybrid),
                         cu.shifts_count,
                         json.dumps(cu.history),
@@ -1566,6 +1603,42 @@ def save_simulation(
                     for cu in world.cultures.values()
                 ],
             )
+
+            if world.languages:
+                from simworld.languages import Language
+
+                conn.executemany(
+                    """
+                    INSERT INTO languages (
+                        id, name, family_name, parent_language_id, secondary_parent_id,
+                        founded_year, extinct_year, evolution_stage, evolution_generation,
+                        is_creole, phonology_json, grammar_json, naming_json,
+                        lexicon_json, sound_shifts_json, loanwords_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            lg.id,
+                            lg.name,
+                            lg.family_name,
+                            lg.parent_language_id,
+                            lg.secondary_parent_id,
+                            lg.founded_year,
+                            lg.extinct_year,
+                            lg.evolution_stage,
+                            lg.evolution_generation,
+                            int(lg.is_creole),
+                            json.dumps(lg.phonology.to_dict()),
+                            json.dumps(lg.grammar.to_dict()),
+                            json.dumps(lg.naming.to_dict()),
+                            json.dumps(lg.lexicon),
+                            json.dumps(lg.sound_shifts),
+                            json.dumps(lg.loanwords),
+                        )
+                        for lg in sorted(world.languages.values(), key=lambda x: getattr(x, "id", ""))
+                        if isinstance(lg, Language)
+                    ],
+                )
 
             if canon_reg is not None:
                 from simworld.canon import CanonRegistry
@@ -2007,6 +2080,52 @@ def load_artifacts(db_path: str | Path) -> list[dict[str, Any]]:
         conn.close()
 
 
+def load_languages(
+    db_path: str | Path,
+    *,
+    family: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted living and extinct Languages (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='languages'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        if family is not None:
+            rows = conn.execute(
+                """
+                SELECT * FROM languages
+                WHERE LOWER(family_name) = LOWER(?)
+                ORDER BY (extinct_year IS NULL) DESC, evolution_generation DESC, founded_year ASC
+                """,
+                (family,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM languages
+                ORDER BY (extinct_year IS NULL) DESC, is_creole DESC, evolution_generation DESC, founded_year ASC
+                """
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["is_creole"] = bool(d["is_creole"])
+            d["phonology"] = json.loads(d.pop("phonology_json"))
+            d["grammar"] = json.loads(d.pop("grammar_json"))
+            d["naming"] = json.loads(d.pop("naming_json"))
+            d["lexicon"] = json.loads(d.pop("lexicon_json"))
+            d["sound_shifts"] = json.loads(d.pop("sound_shifts_json"))
+            d["loanwords"] = json.loads(d.pop("loanwords_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
 def load_trade_routes(db_path: str | Path) -> list[dict[str, Any]]:
     """Load all Trade Routes with exporter/importer settlement names from a simulation DB."""
     conn = sqlite3.connect(str(db_path))
@@ -2203,6 +2322,52 @@ def load_cultures(db_path: str | Path) -> list[dict[str, Any]]:
             d["social_values"] = json.loads(d.pop("social_values_json"))
             d["cultural_traditions"] = json.loads(d.pop("cultural_traditions_json"))
             d["history"] = json.loads(d.pop("history_json"))
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_languages(
+    db_path: str | Path,
+    *,
+    family: str | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted living and extinct Languages (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='languages'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        if family is not None:
+            rows = conn.execute(
+                """
+                SELECT * FROM languages
+                WHERE LOWER(family_name) = LOWER(?)
+                ORDER BY (extinct_year IS NULL) DESC, evolution_generation DESC, founded_year ASC
+                """,
+                (family,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM languages
+                ORDER BY (extinct_year IS NULL) DESC, is_creole DESC, evolution_generation DESC, founded_year ASC
+                """
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["is_creole"] = bool(d["is_creole"])
+            d["phonology"] = json.loads(d.pop("phonology_json"))
+            d["grammar"] = json.loads(d.pop("grammar_json"))
+            d["naming"] = json.loads(d.pop("naming_json"))
+            d["lexicon"] = json.loads(d.pop("lexicon_json"))
+            d["sound_shifts"] = json.loads(d.pop("sound_shifts_json"))
+            d["loanwords"] = json.loads(d.pop("loanwords_json"))
             out.append(d)
         return out
     finally:
@@ -2829,10 +2994,39 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     "marriageCustom": cu.marriage_custom,
                     "funeralTradition": cu.funeral_tradition,
                     "culturalTraditions": cu.cultural_traditions,
+                    "languageId": cu.language_id,
+                    "familyStructure": cu.family_structure,
+                    "clothingStyle": cu.clothing_style,
+                    "cuisineStyle": cu.cuisine_style,
+                    "artStyle": cu.art_style,
+                    "musicStyle": cu.music_style,
+                    "socialHierarchy": cu.social_hierarchy,
+                    "divergenceCause": cu.divergence_cause,
                     "isHybrid": cu.is_hybrid,
                     "shiftsCount": cu.shifts_count,
                 }
                 for cu in world.cultures.values()
+            ],
+            "languages": [
+                {
+                    "id": lg.id,
+                    "name": lg.name,
+                    "familyName": lg.family_name,
+                    "parentLanguageId": lg.parent_language_id,
+                    "secondaryParentId": lg.secondary_parent_id,
+                    "foundedYear": lg.founded_year,
+                    "extinctYear": lg.extinct_year,
+                    "evolutionStage": lg.evolution_stage,
+                    "evolutionGeneration": lg.evolution_generation,
+                    "isCreole": lg.is_creole,
+                    "grammar": lg.grammar.to_dict(),
+                    "naming": lg.naming.to_dict(),
+                    "lexicon": lg.lexicon,
+                    "soundShifts": lg.sound_shifts,
+                    "loanwords": lg.loanwords,
+                }
+                for lg in sorted(world.languages.values(), key=lambda x: getattr(x, "id", ""))
+                if hasattr(lg, "grammar")
             ],
             "ages": dynamic_ages,
             "canon": (

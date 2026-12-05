@@ -17,6 +17,7 @@ from simworld.extractor import (
     format_festivals_report,
     format_guilds_report,
     format_houses_report,
+    format_languages_report,
     format_magic_report,
     format_migrations_report,
     format_pantheon_chronicle,
@@ -207,6 +208,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_civ.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_civ.add_argument("--tier", type=str, default=None, help="Filter polities by tier (City-State, Tribal Confederation, Merchant Republic, Kingdom, Empire)")
     p_civ.add_argument("--specialization", type=str, default=None, help="Filter settlements by specialization (e.g. TIMBER, METALLURGY, MARITIME_TRADE, AGRICULTURE, MAGICAL_RESEARCH)")
+
+    # 22. languages
+    p_lang = sub.add_parser("languages", help="Inspect Language Families, Phonology, Grammar, Naming Conventions, Core Lexicons, Sound Shifts & Loanwords.")
+    p_lang.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_lang.add_argument("--family", type=str, default=None, help="Filter languages by family (e.g. Commonic, Elvish, Dwarvic, Draconic, Syncretic-Creole)")
+    p_lang.add_argument("--limit", type=int, default=20, help="Max languages to print (default: 20; 0=all)")
 
     return parser
 
@@ -676,6 +683,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\nValidation Diagnostics ({len(validations)}):")
             for v in validations[:15]:
                 print(f"  [{v['severity']}] {v['code']} ({v['entity_type']}:{v['entity_id']}): {v['message']}")
+        return 0
+
+    if args.command == "languages":
+        print(format_languages_report(args.db, family=args.family, limit=args.limit))
         return 0
 
     return 1

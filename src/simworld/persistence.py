@@ -15,6 +15,7 @@ import zlib
 
 from simworld import canon as _canon
 from simworld import civilizations as _civilizations
+from simworld import languages as _languages
 from simworld import models as _models
 from simworld import species as _species
 from simworld import world_map as _world_map
@@ -23,6 +24,7 @@ from simworld.generation import seeds as _gen_seeds
 from simworld.canon import AnchorMode, CanonEntityType, EnforcementMode
 from simworld.civilizations import SettlementSpecialization
 from simworld.engine import SimulationConfig, SimulationEngine
+from simworld.languages import GenderSystem, MorphologyType, NamingOrder, WordOrder
 from simworld.models import Biome, DiplomacyStatus, FactionTier
 from simworld.species import FoodWebRelation, SpeciesCategory, TrophicRole
 from simworld.world_map import Landform, WorldMap
@@ -64,16 +66,20 @@ _ENUM_REGISTRY: dict[str, type[Enum]] = {
     "EnforcementMode": EnforcementMode,
     "FactionTier": FactionTier,
     "FoodWebRelation": FoodWebRelation,
+    "GenderSystem": GenderSystem,
     "Landform": Landform,
+    "MorphologyType": MorphologyType,
+    "NamingOrder": NamingOrder,
     "SettlementSpecialization": SettlementSpecialization,
     "SpeciesCategory": SpeciesCategory,
     "TrophicRole": TrophicRole,
+    "WordOrder": WordOrder,
 }
 
 _DATACLASS_REGISTRY: dict[str, type[Any]] = {
     "SimulationConfig": SimulationConfig,
 }
-for _mod in (_models, _world_map, _canon, _species, _civilizations, _gen_seeds, _gen_provenance):
+for _mod in (_models, _world_map, _canon, _species, _civilizations, _languages, _gen_seeds, _gen_provenance):
     for _name in dir(_mod):
         _obj = getattr(_mod, _name)
         if isinstance(_obj, type) and is_dataclass(_obj):

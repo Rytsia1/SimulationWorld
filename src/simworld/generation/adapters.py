@@ -627,13 +627,16 @@ class AncientCivilizationsGenerator(BaseGenerator):
 
 
 class CulturesBootstrapGenerator(BaseGenerator):
-    """Seeds independent 8-pillar Cultures for all Year-0 settlements."""
+    """Seeds independent 11-pillar Cultures and living procedural Languages for all Year-0 settlements."""
 
     name = "cultures"
     domain = "cultures"
-    version = "1.0.0"
+    version = "2.0.0"
     dependencies = ("geography", "settlements", "urban")
-    description = "Generates Year-0 8-pillar cultural identities shaped by biome, race, and settlement context."
+    description = (
+        "Generates Year-0 11-pillar cultural identities and living procedural Languages "
+        "(phonology, grammar, naming conventions, lexicon) shaped by biome, race, and settlement context."
+    )
 
     def generate(
         self,
@@ -643,6 +646,8 @@ class CulturesBootstrapGenerator(BaseGenerator):
         derived_seed: int,
         **params: Any,
     ) -> GenerationResult:
+        from simworld.languages import Language
+
         world = context.world
         initialize_cultures(world, rng)
         records: list[ProvenanceRecord] = []
@@ -658,9 +663,36 @@ class CulturesBootstrapGenerator(BaseGenerator):
                         template_id="culture:founding_ethos",
                         canon_refs=(f"race:{s.subrace_id}", "continent:shattered_continent"),
                         parent_entities=(f"settlement:{s.id}", f"region:{s.region_id}"),
-                        metadata={"name": cul.name, "language": cul.native_language, "ethos": cul.ethos},
+                        metadata={
+                            "name": cul.name,
+                            "language": cul.native_language,
+                            "language_id": cul.language_id,
+                            "ethos": cul.ethos,
+                            "family_structure": cul.family_structure,
+                            "social_hierarchy": cul.social_hierarchy,
+                        },
                     )
                 )
+                if cul.language_id and cul.language_id in world.languages:
+                    lang = world.languages[cul.language_id]
+                    if isinstance(lang, Language):
+                        records.append(
+                            self.record_provenance(
+                                context,
+                                entity_type="language",
+                                entity_id=lang.id,
+                                derived_seed=derived_seed,
+                                canon_refs=(f"race:{s.subrace_id}",),
+                                parent_entities=(f"culture:{cul.id}",),
+                                metadata={
+                                    "name": lang.name,
+                                    "family": lang.family_name,
+                                    "word_order": lang.grammar.word_order.value,
+                                    "morphology": lang.grammar.morphology.value,
+                                    "script": lang.grammar.script_name,
+                                },
+                            )
+                        )
 
         return GenerationResult(
             generator_name=self.name,

@@ -714,6 +714,17 @@ class SimulationEngine:
             "cultures_diverged": sum(1 for e in self.events if e.event_type == "CULTURE_DIVERGED"),
             "cultural_shifts": sum(1 for e in self.events if e.event_type == "CULTURE_SHIFTED"),
             "royal_funerals": sum(1 for e in self.events if e.event_type == "ROYAL_FUNERAL"),
+            "languages_total": len(self.world.languages),
+            "languages_living": sum(
+                1 for lg in self.world.languages.values() if getattr(lg, "extinct_year", None) is None
+            ),
+            "languages_creole": sum(
+                1 for lg in self.world.languages.values() if getattr(lg, "is_creole", False)
+            ),
+            "language_evolutions": sum(1 for e in self.events if e.event_type == "LANGUAGE_EVOLVED"),
+            "language_families_count": len(
+                {getattr(lg, "family_name", "") for lg in self.world.languages.values() if getattr(lg, "family_name", "")}
+            ),
             "causal_links_total": self._causality.linked_count,
             "causal_chains_count": len(self._causality.root_ids_with_children),
             "longest_causal_chain": self._causality.max_chain_depth,
@@ -1857,7 +1868,23 @@ class SimulationEngine:
             )
             if target.canon_feature_id is None and not target.buried_techs:
                 used_col_names = {r.name for r in self.world.regions.values()} | {st.name for st in self.world.settlements.values()}
-                themed = generate_specialized_settlement_name(colony.specialization, colony.biome, self.rng, used_col_names)
+                src_lang = None
+                if s.culture_id and s.culture_id in self.world.cultures:
+                    lid = self.world.cultures[s.culture_id].language_id
+                    if lid and lid in self.world.languages:
+                        from simworld.languages import Language
+
+                        cand_lg = self.world.languages[lid]
+                        if isinstance(cand_lg, Language):
+                            src_lang = cand_lg
+                if src_lang is not None and self.rng.random() < 0.55:
+                    from simworld.languages import generate_settlement_name as _gen_lang_settlement
+
+                    themed = _gen_lang_settlement(
+                        src_lang, self.rng, specialization=colony.specialization, existing=used_col_names
+                    )
+                else:
+                    themed = generate_specialized_settlement_name(colony.specialization, colony.biome, self.rng, used_col_names)
                 colony.name = themed
                 target.name = themed
                 if colony.faction_id != s.faction_id and colony.faction_id in self.world.factions:

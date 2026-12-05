@@ -68,6 +68,22 @@ from simworld.updates import (
     apply_update_to_frame,
 )
 from simworld.knowledge import TECH_CATALOG
+from simworld.languages import (
+    GenderSystem,
+    LANGUAGE_FAMILIES,
+    Language,
+    LanguageFamilySpec,
+    MorphologyType,
+    NamingConvention,
+    NamingOrder,
+    PhonologyProfile,
+    GrammarProfile,
+    WordOrder,
+    compute_mutual_intelligibility,
+    generate_character_name,
+    generate_house_name as generate_language_house_name,
+    generate_settlement_name as generate_language_settlement_name,
+)
 from simworld.races import RACE_CATALOG, RaceSpec, get_race_spec
 from simworld.species import (
     FoodWebLink,
@@ -111,7 +127,7 @@ from simworld.models import (
     World,
     YearlySnapshot,
 )
-from simworld.storage import load_civilization_validations, load_urban_districts
+from simworld.storage import load_civilization_validations, load_languages, load_urban_districts
 
 __all__ = [
     "AnchorMode",
@@ -143,12 +159,21 @@ __all__ = [
     "GenerationResult",
     "GenerationTemplate",
     "GeneratorRegistry",
+    "GenderSystem",
     "GlobalThreat",
+    "GrammarProfile",
     "HabitatRequirement",
     "HistoricalAnchor",
+    "LANGUAGE_FAMILIES",
     "Lake",
     "Landform",
+    "Language",
+    "LanguageFamilySpec",
+    "MorphologyType",
+    "NamingConvention",
+    "NamingOrder",
     "NumericRangeRule",
+    "PhonologyProfile",
     "PlacementScore",
     "ProvenanceRecord",
     "ProvenanceStore",
@@ -190,6 +215,7 @@ __all__ = [
     "WeightModifier",
     "WeightedOption",
     "WeightedSlot",
+    "WordOrder",
     "World",
     "WorldDelta",
     "WorldUpdate",
@@ -198,11 +224,16 @@ __all__ = [
     "apply_update_to_frame",
     "build_default_generator_registry",
     "build_default_template_registry",
+    "compute_mutual_intelligibility",
     "deserialize_engine_state",
     "extract_geography_pins",
+    "generate_character_name",
+    "generate_language_house_name",
+    "generate_language_settlement_name",
     "load_canon_with_overlay",
     "load_civilization_validations",
     "load_default_canon",
+    "load_languages",
     "load_urban_districts",
     "measure_max_tick_throughput",
     "score_settlement_tile",

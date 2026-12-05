@@ -995,13 +995,60 @@ def format_cultures_report(db_path: str | Path, limit: int = 15) -> str:
         status = "LIVING" if c["extinct_year"] is None else f"EXTINCT Y{c['extinct_year']:,}"
         hyb = " [HYBRID]" if c["is_hybrid"] else ""
         parents = ", ".join(c["parent_culture_ids"]) if c["parent_culture_ids"] else "Independent Origin"
+        div_txt = f" | Diverged via: {c['divergence_cause']}" if c.get("divergence_cause") else ""
+        lang_id_txt = f" [{c['language_id']}]" if c.get("language_id") else ""
         lines.append(
             f"\n[{c['id']}] {c['name']}{hyb} ({c['origin_race']} · {status} · Est. Y{c['founded_year']:,})\n"
-            f"   Ethos & Language : {c['ethos']} | Native Tongue: {c['native_language']} ({c['language_family']})\n"
-            f"   Values & Law     : {', '.join(c['social_values'])} | Law: {c['legal_system']}\n"
-            f"   Architecture     : {c['architecture_style']}\n"
-            f"   Marriage/Funeral : {c['marriage_custom']} | {c['funeral_tradition']}\n"
-            f"   Traditions       : {', '.join(c['cultural_traditions'])} | Lineage: {parents}"
+            f"   Ethos & Language : {c['ethos']} | Native Tongue: {c['native_language']} ({c['language_family']}){lang_id_txt}\n"
+            f"   Values & Law     : {', '.join(c['social_values'])} | Law: {c['legal_system']} | Hierarchy: {c.get('social_hierarchy', 'N/A')}\n"
+            f"   Family & Customs : {c.get('family_structure', 'N/A')} | Marriage: {c['marriage_custom']} | Funeral: {c['funeral_tradition']}\n"
+            f"   Material Culture : Arch: {c['architecture_style']} | Dress: {c.get('clothing_style', 'N/A')} | Cuisine: {c.get('cuisine_style', 'N/A')}\n"
+            f"   Arts & Music     : Art: {c.get('art_style', 'N/A')} | Music: {c.get('music_style', 'N/A')}\n"
+            f"   Traditions       : {', '.join(c['cultural_traditions'])} | Lineage: {parents}{div_txt}"
+        )
+    return "\n".join(lines)
+
+
+def format_languages_report(
+    db_path: str | Path,
+    *,
+    family: str | None = None,
+    limit: int = 20,
+) -> str:
+    """Format a readable CLI dossier of procedural Language Families, Phonology, Grammar, Lexicons & Evolution."""
+    from simworld.storage import load_languages
+
+    meta = load_run_meta(db_path)
+    langs = load_languages(db_path, family=family)
+    if not langs:
+        return "No procedural Languages recorded in this simulation."
+    shown = langs if limit == 0 else langs[:limit]
+    living_cnt = sum(1 for lg in langs if lg["extinct_year"] is None)
+    creole_cnt = sum(1 for lg in langs if lg["is_creole"])
+    families = sorted({str(lg["family_name"]) for lg in langs})
+    lines: list[str] = [
+        f"=== PROCEDURAL LANGUAGES & EVOLUTION ({len(shown)}/{len(langs)} · Seed {meta.get('seed')}) ===",
+        (
+            f"Living/Total: {living_cnt}/{len(langs)} | Creoles: {creole_cnt} | "
+            f"Families ({len(families)}): {', '.join(families)} | "
+            f"Evolution Shifts Logged: {meta.get('language_evolutions', 0)}"
+        ),
+    ]
+    for lg in shown:
+        status = "LIVING" if lg["extinct_year"] is None else f"EXTINCT Y{lg['extinct_year']:,}"
+        tag = " [CREOLE]" if lg["is_creole"] else ""
+        gram = lg["grammar"]
+        naming = lg["naming"]
+        lex_sample = ", ".join(f"{k}={v}" for k, v in list(lg["lexicon"].items())[:6])
+        shifts = "; ".join(lg["sound_shifts"][-3:]) if lg["sound_shifts"] else "None yet"
+        loans = ", ".join(f"{k}:{v}" for k, v in list(lg["loanwords"].items())[:3]) if lg["loanwords"] else "None"
+        lines.append(
+            f"\n[{lg['id']}] {lg['name']}{tag} ({lg['family_name']} · {lg['evolution_stage']} Gen {lg['evolution_generation']} · {status})\n"
+            f"   Grammar & Script : {gram.get('word_order')} | {gram.get('morphology')} | {gram.get('case_count')} cases | Gender: {gram.get('gender_system')} | Script: {gram.get('script_name')}\n"
+            f"   Naming Convention: {naming.get('naming_order')} (Marker: '{naming.get('house_marker')}', Patronym: '-{naming.get('patronym_suffix')}')\n"
+            f"   Core Lexicon     : {lex_sample}\n"
+            f"   Sound Shifts     : {shifts}\n"
+            f"   Loanwords        : {loans}"
         )
     return "\n".join(lines)
 
