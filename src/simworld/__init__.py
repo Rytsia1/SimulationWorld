@@ -16,6 +16,16 @@ from simworld.canon import (
     load_canon_with_overlay,
     load_default_canon,
 )
+from simworld.civilizations import (
+    CivilizationValidationReport,
+    CivilizationValidator,
+    PlacementScore,
+    SPECIALIZATION_CATALOG,
+    SettlementSpecialization,
+    SpecializationSpec,
+    ValidationIssue,
+    score_settlement_tile,
+)
 from simworld.engine import SimulationConfig, SimulationEngine, SimulationResult, TickResult
 from simworld.generation import (
     BaseGenerator,
@@ -96,10 +106,12 @@ from simworld.models import (
     Region,
     Settlement,
     SettlementSnapshot,
+    UrbanDistrict,
     War,
     World,
     YearlySnapshot,
 )
+from simworld.storage import load_civilization_validations, load_urban_districts
 
 __all__ = [
     "AnchorMode",
@@ -115,6 +127,8 @@ __all__ = [
     "CanonViolationError",
     "Character",
     "CheckpointInfo",
+    "CivilizationValidationReport",
+    "CivilizationValidator",
     "DEFAULT_WORLDGEN_VERSION",
     "DeterministicSeedManager",
     "DiplomacyRelation",
@@ -135,6 +149,7 @@ __all__ = [
     "Lake",
     "Landform",
     "NumericRangeRule",
+    "PlacementScore",
     "ProvenanceRecord",
     "ProvenanceStore",
     "RESOURCE_TYPES",
@@ -146,15 +161,18 @@ __all__ = [
     "RuntimeStatus",
     "SPECIES_BY_NAME",
     "SPECIES_REGISTRY",
+    "SPECIALIZATION_CATALOG",
     "SeedRecord",
     "SessionMetadata",
     "SessionStore",
     "Settlement",
     "SettlementSnapshot",
+    "SettlementSpecialization",
     "SimulationConfig",
     "SimulationEngine",
     "SimulationResult",
     "SimulationRunner",
+    "SpecializationSpec",
     "SpeciesCategory",
     "SpeciesRegistry",
     "SpeciesSpec",
@@ -164,6 +182,8 @@ __all__ = [
     "TrophicRole",
     "UndergroundWaterSystem",
     "UpdateBuffer",
+    "UrbanDistrict",
+    "ValidationIssue",
     "ValidationResult",
     "War",
     "Watershed",
@@ -181,7 +201,10 @@ __all__ = [
     "deserialize_engine_state",
     "extract_geography_pins",
     "load_canon_with_overlay",
+    "load_civilization_validations",
     "load_default_canon",
+    "load_urban_districts",
     "measure_max_tick_throughput",
+    "score_settlement_tile",
     "serialize_engine_state",
 ]

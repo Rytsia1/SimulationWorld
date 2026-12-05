@@ -292,6 +292,9 @@ def populate_initial_enclaves(world: World, rng: random.Random) -> None:
         if spec.has_trait("forest_defense") and tile.biome == Biome.FOREST:
             base_def += 2.5
 
+        from simworld.civilizations import score_settlement_tile
+
+        ps = score_settlement_tile(world_map, tile, spec.id, existing_coords=occupied_coords)
         settlement = Settlement(
             id=sid,
             name=region.name,
@@ -312,6 +315,7 @@ def populate_initial_enclaves(world: World, rng: random.Random) -> None:
             defense_level=round(min(10.0, base_def), 2),
             has_archive=start_archive,
             archive_level=1 if start_archive else 0,
+            placement_scores=ps.to_dict(),
         )
         world.settlements[sid] = settlement
         region.settled_by = sid

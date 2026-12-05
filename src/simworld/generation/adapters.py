@@ -146,9 +146,9 @@ class SettlementsBootstrapGenerator(BaseGenerator):
 
     name = "settlements"
     domain = "settlements"
-    version = "1.0.0"
+    version = "2.0.0"
     dependencies = ("geography",)
-    description = "Places Year-0 human and native race enclaves using habitat fitness."
+    description = "Places Year-0 human and native race enclaves using 6-factor placement fitness."
 
     def generate(
         self,
@@ -188,7 +188,13 @@ class SettlementsBootstrapGenerator(BaseGenerator):
                     template_id="settlement:enclave_profile",
                     canon_refs=canon_refs,
                     parent_entities=("world_map:primary", f"region:{s.region_id}"),
-                    metadata={"name": s.name, "race": s.race, "subrace_id": s.subrace_id, "biome": s.biome.value},
+                    metadata={
+                        "name": s.name,
+                        "race": s.race,
+                        "subrace_id": s.subrace_id,
+                        "biome": s.biome.value,
+                        "placement_total": s.placement_scores.get("total", 0.0),
+                    },
                 )
             )
 
@@ -472,9 +478,9 @@ class UrbanBootstrapGenerator(BaseGenerator):
 
     name = "urban"
     domain = "settlements"
-    version = "1.0.0"
+    version = "2.0.0"
     dependencies = ("settlements",)
-    description = "Computes Year-0 Hamlet-to-City tiers and initial urban defense."
+    description = "Computes Year-0 Hamlet-to-City tiers, urban layout patterns, districts & urban defense."
 
     def generate(
         self,
@@ -493,7 +499,11 @@ class UrbanBootstrapGenerator(BaseGenerator):
                 entity_id=s.id,
                 derived_seed=derived_seed,
                 parent_entities=(f"settlement:{s.id}",),
-                metadata={"urban_tier": s.urban_tier},
+                metadata={
+                    "urban_tier": s.urban_tier,
+                    "layout_pattern": s.urban_layout_pattern,
+                    "districts_count": len(s.urban_districts),
+                },
             )
             for s in sorted(world.settlements.values(), key=lambda st: st.id)
         ]
@@ -663,8 +673,85 @@ class CulturesBootstrapGenerator(BaseGenerator):
         )
 
 
+class CivilizationIdentityGenerator(BaseGenerator):
+    """Assigns Phase 5 9-pillar settlement identity, specializations, validated polities & dynamic urban layouts."""
+
+    name = "civilizations"
+    domain = "settlements"
+    version = "1.0.0"
+    dependencies = ("geography", "settlements", "eco_zones", "pantheon", "magic", "urban", "cultures")
+    description = (
+        "Computes 6-factor placement scores, 9-pillar settlement identities, resource-matched specializations, "
+        "validated 5-polity civilization forms, and culture/economy-aligned urban layouts."
+    )
+
+    def generate(
+        self,
+        context: GenerationContext,
+        rng: random.Random,
+        *,
+        derived_seed: int,
+        **params: Any,
+    ) -> GenerationResult:
+        from simworld.civilizations import initialize_civilization_identities
+
+        world = context.world
+        report = initialize_civilization_identities(world)
+        records: list[ProvenanceRecord] = []
+        for s in sorted(world.settlements.values(), key=lambda st: st.id):
+            parents = [f"settlement:{s.id}", f"region:{s.region_id}"]
+            if s.culture_id:
+                parents.append(f"culture:{s.culture_id}")
+            records.append(
+                self.record_provenance(
+                    context,
+                    entity_type="settlement_identity",
+                    entity_id=s.id,
+                    derived_seed=derived_seed,
+                    canon_refs=(f"race:{s.subrace_id}", "continent:shattered_continent"),
+                    parent_entities=tuple(parents),
+                    metadata={
+                        "name": s.name,
+                        "specialization": s.specialization,
+                        "economy_type": s.economy_type,
+                        "government_type": s.government_type,
+                        "architecture_style": s.architecture_style,
+                        "layout_pattern": s.urban_layout_pattern,
+                        "districts": len(s.urban_districts),
+                    },
+                )
+            )
+        for fac in sorted(world.factions.values(), key=lambda f: f.id):
+            if fac.is_planar:
+                continue
+            records.append(
+                self.record_provenance(
+                    context,
+                    entity_type="civilization_polity",
+                    entity_id=fac.id,
+                    derived_seed=derived_seed,
+                    canon_refs=(f"race:{fac.subrace_id}",),
+                    parent_entities=(f"faction:{fac.id}", f"settlement:{fac.capital_settlement_id}"),
+                    metadata={
+                        "name": fac.name,
+                        "tier": fac.tier.value,
+                        "government_type": fac.government_type,
+                        "valid": fac.civilization_valid,
+                    },
+                )
+            )
+        return GenerationResult(
+            generator_name=self.name,
+            domain=self.domain,
+            generator_version=self.version,
+            derived_seed=derived_seed,
+            outputs=report,
+            provenance_records=records,
+        )
+
+
 def build_default_generator_registry() -> GeneratorRegistry:
-    """Create and populate the standard GeneratorRegistry with all 11 Year-0 domain adapters."""
+    """Create and populate the standard GeneratorRegistry with all 12 Year-0 domain adapters."""
     registry = GeneratorRegistry()
     for gen in (
         GeographyMapGenerator(),
@@ -678,6 +765,7 @@ def build_default_generator_registry() -> GeneratorRegistry:
         NobilityBootstrapGenerator(),
         AncientCivilizationsGenerator(),
         CulturesBootstrapGenerator(),
+        CivilizationIdentityGenerator(),
     ):
         registry.register(gen)
     return registry

@@ -29,6 +29,7 @@ from simworld.storage import (
     load_artifacts,
     load_canon_constraints,
     load_canon_entities,
+    load_civilizations_summary,
     load_dungeons,
     load_eco_zones,
     load_geography_features,
@@ -200,6 +201,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_eco.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_eco.add_argument("--biome", type=str, default=None, help="Filter EcoZones by biome (e.g. FOREST, VOLCANIC, TUNDRA)")
     p_eco.add_argument("--category", type=str, default=None, help="Filter Species Catalog by category (FLORA, FAUNA, MAGICAL_CREATURE)")
+
+    # 21. civilizations
+    p_civ = sub.add_parser("civilizations", help="Inspect 5-polity Civilizations, 9-pillar Settlement Identities, Specializations, Urban Districts & Validation.")
+    p_civ.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_civ.add_argument("--tier", type=str, default=None, help="Filter polities by tier (City-State, Tribal Confederation, Merchant Republic, Kingdom, Empire)")
+    p_civ.add_argument("--specialization", type=str, default=None, help="Filter settlements by specialization (e.g. TIMBER, METALLURGY, MARITIME_TRADE, AGRICULTURE, MAGICAL_RESEARCH)")
 
     return parser
 
@@ -618,6 +625,57 @@ def main(argv: list[str] | None = None) -> int:
                     f"dTemp:{z['climate_temp_offset']:>+5.1f}C | Magic:{z['magical_contamination']:>4.1f} | "
                     f"Stress:{z['ecological_stress']:>4.1f} | Top: {top_str}"
                 )
+        return 0
+
+    if args.command == "civilizations":
+        data = load_civilizations_summary(
+            args.db,
+            tier=args.tier,
+            specialization=args.specialization,
+        )
+        factions = data["factions"]
+        settlements = data["settlements"]
+        districts = data["urban_districts"]
+        validations = data["validations"]
+        by_sid: dict[int, list[dict[str, object]]] = {}
+        for d in districts:
+            by_sid.setdefault(int(d["settlement_id"]), []).append(d)
+
+        living_facs = [f for f in factions if f["alive"]]
+        living_sts = [s for s in settlements if s["alive"]]
+        err_cnt = sum(1 for v in validations if v["severity"] == "ERROR")
+        val_status = "VALID" if err_cnt == 0 else f"INVALID ({err_cnt} errors)"
+        print(
+            f"=== CIVILIZATIONS & SETTLEMENTS ({len(living_facs)}/{len(factions)} polities | "
+            f"{len(living_sts)}/{len(settlements)} settlements | {len(districts)} districts | Validation: {val_status}) ==="
+        )
+        if living_facs:
+            by_tier: dict[str, int] = {}
+            for f in living_facs:
+                by_tier[str(f["tier"])] = by_tier.get(str(f["tier"]), 0) + 1
+            print("Polity Tiers: " + ", ".join(f"{k}: {v}" for k, v in sorted(by_tier.items())))
+            print("\nActive Polities:")
+            for f in living_facs:
+                print(
+                    f"  [{f['tier']:<20}] {f['name']:<34} | Gov: {f.get('government_type', 'N/A'):<26} | "
+                    f"Race: {f['race']:<10} | Valid: {'yes' if f['civilization_valid'] else 'NO'}"
+                )
+        if living_sts:
+            print("\nLiving Settlements:")
+            for s in living_sts:
+                ps = s.get("placement_scores") or {}
+                d_list = by_sid.get(int(s["id"]), [])
+                d_names = ", ".join(str(d["name"]) for d in d_list[:4])
+                print(
+                    f"  {s['name']:<16} ({s['urban_tier']:<7}, pop {s['population']:>5,}) | "
+                    f"Spec: {s.get('specialization', 'N/A'):<16} | Gov: {s.get('government_type', 'N/A'):<20} | "
+                    f"Arch: {s.get('architecture_style', 'N/A'):<24} | Place:{ps.get('total', 0.0):.2f} | "
+                    f"Pattern: {s.get('urban_layout_pattern', 'N/A')} ({len(d_list)} districts: {d_names})"
+                )
+        if validations:
+            print(f"\nValidation Diagnostics ({len(validations)}):")
+            for v in validations[:15]:
+                print(f"  [{v['severity']}] {v['code']} ({v['entity_type']}:{v['entity_id']}): {v['message']}")
         return 0
 
     return 1

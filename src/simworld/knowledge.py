@@ -100,6 +100,7 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
         + s.mythal_defense_bonus
         + s.urban_defense_bonus
         + s.ancient_defense_bonus
+        + s.specialization_defense_bonus
     )
     s.defense_level = round(max(0.5, min(10.0, raw_def)), 2)
 
@@ -204,6 +205,9 @@ def research_settlement_knowledge(
             race_research_mult += get_settlement_domain_modifier(world, s, "metallurgy_speed")
     if "academy" in s.buildings:
         race_research_mult += 0.18
+    from simworld.civilizations import get_settlement_specialization_research_bonus
+
+    race_research_mult += get_settlement_specialization_research_bonus(s)
     if s.cultural_diversity > 0.0 or s.refugee_strain_years > 0:
         from simworld.migrations import get_settlement_cultural_research_bonus
 

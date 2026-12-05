@@ -202,6 +202,10 @@ def format_faction_name(capital_name: str, ruling_house: str, tier: FactionTier)
         return f"{ruling_house} Empire"
     if tier == FactionTier.KINGDOM:
         return f"Kingdom of {capital_name}"
+    if tier == FactionTier.MERCHANT_REPUBLIC:
+        return f"Merchant Republic of {capital_name}"
+    if tier == FactionTier.TRIBAL_CONFEDERATION:
+        return f"{ruling_house} Tribal Confederation"
     return f"Free City of {capital_name}"
 
 
@@ -267,21 +271,26 @@ def sync_factions_and_tiers(world: World, emit: EmitFn) -> None:
                 faction.ruler_id = cap_ruler.id
                 faction.ruling_house = cap_ruler.house
 
-        # Promote/demote political tier based on territory size
-        new_tier = (
-            FactionTier.EMPIRE
-            if len(towns) >= 5
-            else (FactionTier.KINGDOM if len(towns) >= 2 else FactionTier.CITY_STATE)
-        )
+        # Promote/demote political tier across all 5 polities gated by CivilizationValidator (Steps 5.4 & 5.6)
+        from simworld.civilizations import evaluate_faction_polity
+
+        new_tier, new_gov, _issues = evaluate_faction_polity(world, faction, towns)
+        faction.government_type = new_gov
+        faction.civilization_valid = True
         if new_tier != faction.tier:
             old_name = faction.name
             faction.tier = new_tier
             faction.name = format_faction_name(cap.name, faction.ruling_house, new_tier)
-            if new_tier in (FactionTier.KINGDOM, FactionTier.EMPIRE):
+            if new_tier in (
+                FactionTier.TRIBAL_CONFEDERATION,
+                FactionTier.MERCHANT_REPUBLIC,
+                FactionTier.KINGDOM,
+                FactionTier.EMPIRE,
+            ):
                 emit(
                     "REALM_ELEVATED",
                     7 if new_tier == FactionTier.EMPIRE else 6,
-                    f"{old_name} unified {len(towns)} settlements and proclaimed the {faction.name}!",
+                    f"{old_name} organized {len(towns)} settlements as the {faction.name} ({new_gov})!",
                     [faction.ruler_id] if faction.ruler_id else [],
                     cap.id,
                 )

@@ -29,6 +29,13 @@ from simworld.canon import (
     load_canon_with_overlay,
 )
 from simworld.causality import CausalityTracker
+from simworld.civilizations import (
+    CivilizationValidator,
+    assign_settlement_identity_and_specialization,
+    generate_specialized_settlement_name,
+    get_settlement_specialization_food_bonus,
+    realign_degraded_specializations_5y,
+)
 from simworld.config import SimulationConfig
 from simworld.generation import (
     DeterministicSeedManager,
@@ -126,6 +133,7 @@ from simworld.models import (
     Character,
     DiplomacyStatus,
     EventLog,
+    FactionTier,
     Region,
     Settlement,
     SettlementSnapshot,
@@ -716,6 +724,16 @@ class SimulationEngine:
             "worldgen_version": self.seed_manager.worldgen_version,
             "worldgen_fingerprint": self.worldgen_fingerprint,
             "provenance_records": len(self.provenance.records),
+            "civilization_polity_counts": {
+                t.value: sum(1 for f in self.world.factions.values() if f.alive and not f.is_planar and f.tier == t)
+                for t in FactionTier
+            },
+            "civilization_specializations": {
+                sp: sum(1 for s in living if s.specialization == sp)
+                for sp in sorted({s.specialization for s in living})
+            },
+            "total_urban_districts": sum(len(s.urban_districts) for s in living),
+            "civilization_validation_valid": CivilizationValidator.validate_world_civilizations(self.world).valid,
             "total_events": len(self.events),
             "major_events": sum(1 for e in self.events if e.impact_score >= 7),
             "elapsed_seconds": round(elapsed, 4),
@@ -980,6 +998,9 @@ class SimulationEngine:
         # Phase 2.10i: True Cultural Identity (Independent Cultures, Divergence, Hybridization & Reforms, 5-year tick)
         update_cultures_5y(self.world, self.rng, self._emit)
 
+        # Phase 2.10j: Civilization Specialization Realignment (5-year tick, Step 5.6)
+        realign_degraded_specializations_5y(self.world, self.rng, self._emit)
+
         # Phase 2.11: World-Driven Quest Board Generation & Micro-Scale Cross-Race Adventuring Parties
         generate_world_quests(self.world, self.rng, self._emit)
         update_adventuring_parties(
@@ -1161,6 +1182,7 @@ class SimulationEngine:
                 get_settlement_trade_food_modifier(self.world, s)
                 + get_settlement_guild_food_bonus(self.world, s.id)
                 + get_settlement_urban_food_bonus(s)
+                + get_settlement_specialization_food_bonus(s)
             )
 
             # Food production & consumption driven by tile base_food_yield, Habitat Fitness & Ecology flora/livestock
@@ -1692,6 +1714,9 @@ class SimulationEngine:
                 prefer_ruins=spec.has_trait("rapid_reconstruction") or bool(self.world.lost_techs),
             )
             if tile is not None:
+                if CivilizationValidator.validate_settlement_placement(self.world.world_map, tile, s.subrace_id):
+                    tile = None
+            if tile is not None:
                 # Reuse an existing unsettled region on that exact tile if one exists (e.g. ruins!), else create one
                 existing_reg = next(
                     (
@@ -1821,6 +1846,26 @@ class SimulationEngine:
             target.settled_by = colony.id
             assign_initial_faith_for_settlement(self.world, colony, self.rng)
             sync_settlement_ley_and_mythal(self.world, colony)
+            # Phase 5: Assign 6-factor placement scores, 9-pillar identity, specialization, thematic name & urban layout
+            col_tile = self.world.world_map.tile_at(colony.x, colony.y) if self.world.world_map is not None else None
+            assign_settlement_identity_and_specialization(
+                self.world,
+                colony,
+                col_tile,
+                existing_coords=[(st.x, st.y) for st in self.world.living_settlements() if st.id != colony.id],
+                sync_defense=True,
+            )
+            if target.canon_feature_id is None and not target.buried_techs:
+                used_col_names = {r.name for r in self.world.regions.values()} | {st.name for st in self.world.settlements.values()}
+                themed = generate_specialized_settlement_name(colony.specialization, colony.biome, self.rng, used_col_names)
+                colony.name = themed
+                target.name = themed
+                if colony.faction_id != s.faction_id and colony.faction_id in self.world.factions:
+                    cfac = self.world.factions[colony.faction_id]
+                    cfac.name = f"Free City of {themed}"
+            from simworld.urban import generate_or_sync_urban_layout
+
+            generate_or_sync_urban_layout(self.world, colony)
 
             impact = 8 if target.biome == Biome.VOLCANIC else (7 if target.is_danger_zone else 6)
             self._emit(

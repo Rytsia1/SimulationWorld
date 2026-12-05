@@ -393,12 +393,15 @@ def update_magic_ecosystem_5y(
 
         # 2. Separate Arcane Mastery growth driven by Ley Flux, Academies, Orders & Weave Stability
         if world.weave_stability >= 40.0:
+            from simworld.civilizations import get_settlement_specialization_arcane_bonus
+
             gain = (
                 s.ley_flux * 0.22
                 + (0.18 if s.has_academy else 0.0)
                 + (0.10 if s.arcane_order_id else 0.0)
                 + (0.08 if is_caster else 0.0)
                 + (0.06 if s.subrace_id in ("elf_high", "aasimar") else 0.0)
+                + get_settlement_specialization_arcane_bonus(s)
             ) * (0.75 + 0.5 * curiosity)
             if gain > 0.01:
                 s.arcane_level = round(min(10.0, s.arcane_level + gain), 2)

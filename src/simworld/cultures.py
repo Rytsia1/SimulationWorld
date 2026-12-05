@@ -202,6 +202,7 @@ def create_culture_for_settlement(
     )
     world.cultures[cid] = culture
     s.culture_id = cid
+    s.architecture_style = culture.architecture_style
     s.cultural_drift_years = 0
     s.hybrid_exposure_years = 0
     return culture
@@ -224,6 +225,7 @@ def ensure_settlement_culture(world: World, s: Settlement, rng: random.Random) -
         cap = world.settlements.get(fac.capital_settlement_id)
         if cap and cap.id != s.id and cap.culture_id and cap.race == s.race and cap.culture_id in world.cultures:
             s.culture_id = cap.culture_id
+            s.architecture_style = world.cultures[cap.culture_id].architecture_style
             return world.cultures[cap.culture_id]
     return create_culture_for_settlement(world, s, rng)
 
@@ -298,6 +300,7 @@ def _hybridize_settlement_culture(
     )
     world.cultures[cid] = hybrid
     s.culture_id = cid
+    s.architecture_style = hybrid.architecture_style
     s.hybrid_exposure_years = 0
     s.cultural_drift_years = 0
 

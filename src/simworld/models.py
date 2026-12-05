@@ -27,6 +27,8 @@ class DiplomacyStatus(str, Enum):
 
 class FactionTier(str, Enum):
     CITY_STATE = "City-State"
+    TRIBAL_CONFEDERATION = "Tribal Confederation"
+    MERCHANT_REPUBLIC = "Merchant Republic"
     KINGDOM = "Kingdom"
     EMPIRE = "Empire"
 
@@ -554,8 +556,22 @@ class EcoZone:
 
 
 @dataclass(slots=True)
+class UrbanDistrict:
+    """Generated urban quarter/district within a settlement synced with core buildings & tier growth."""
+
+    id: str
+    name: str
+    district_type: str  # CORE, TRADE, HARBOR, MILITARY, RELIGIOUS, ARCANE, SPECIALIZATION, CITADEL, RESIDENTIAL
+    buildings: list[str] = field(default_factory=list)
+    linked_core_building: str | None = None
+    population_share: float = 0.25
+    architecture_style: str = "Timber-Keep & Stone"
+    damaged: bool = False
+
+
+@dataclass(slots=True)
 class Faction:
-    """External political state (City-State, Kingdom, Empire, or Planar Fiend) ruled by a House."""
+    """External political state (City-State, Tribal Confederation, Merchant Republic, Kingdom, Empire, or Planar Fiend)."""
 
     id: int
     name: str
@@ -567,6 +583,8 @@ class Faction:
     race: str = "Human"
     subrace_id: str = "human"
     tier: FactionTier = FactionTier.CITY_STATE
+    government_type: str = "Free Civic Council"
+    civilization_valid: bool = True
     is_planar: bool = False
     has_infernal_pact: bool = False
     pact_years: int = 0
@@ -671,6 +689,16 @@ class Settlement:
     urban_tier: str = "Hamlet"  # Hamlet, Village, Town, City
     buildings: set[str] = field(default_factory=set)  # market, harbor, barracks, temple, academy
     urban_defense_bonus: float = 0.0
+    # Phase 5: Settlement Identity, Placement, Specialization & Dynamic Urban Layout
+    specialization: str = "AGRICULTURE"
+    economy_type: str = "Agrarian Breadbasket"
+    government_type: str = "Free Civic Assembly"
+    architecture_style: str = "Timber-Keep & Stone"
+    placement_scores: dict[str, float] = field(default_factory=dict)
+    urban_layout_pattern: str = "Crossroads Hearth"
+    urban_districts: list[UrbanDistrict] = field(default_factory=list)
+    specialization_defense_bonus: float = 0.0
+    last_specialization_shift_year: int = -200
     regent_name: str | None = None
     regent_house: str | None = None
     regent_ambition: float = 0.0

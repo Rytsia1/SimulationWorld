@@ -135,6 +135,11 @@ def _side_military_strength(
     urban_mil = get_faction_urban_military_bonus(world, leader_id)
     if urban_mil > 0.0:
         total_strength *= 1.0 + urban_mil
+    from simworld.civilizations import get_faction_specialization_military_bonus
+
+    spec_mil = get_faction_specialization_military_bonus(world, leader_id)
+    if spec_mil > 0.0:
+        total_strength *= 1.0 + spec_mil
     if world.ancient_civilizations:
         from simworld.ancients import get_faction_ancient_military_bonus
 

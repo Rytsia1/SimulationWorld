@@ -75,13 +75,21 @@ CREATE TABLE IF NOT EXISTS settlements (
     diaspora_json TEXT NOT NULL DEFAULT '{}',
     cultural_diversity REAL NOT NULL DEFAULT 0.0,
     civic_traditions_json TEXT NOT NULL DEFAULT '[]',
-    culture_id TEXT
+    culture_id TEXT,
+    specialization TEXT NOT NULL DEFAULT 'AGRICULTURE',
+    economy_type TEXT NOT NULL DEFAULT 'Agrarian Breadbasket',
+    government_type TEXT NOT NULL DEFAULT 'Free Civic Assembly',
+    architecture_style TEXT NOT NULL DEFAULT 'Timber-Keep & Stone',
+    placement_scores_json TEXT NOT NULL DEFAULT '{}',
+    urban_layout_pattern TEXT NOT NULL DEFAULT 'Crossroads Hearth'
 );
 
 CREATE TABLE IF NOT EXISTS factions (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     tier TEXT NOT NULL,
+    government_type TEXT NOT NULL DEFAULT 'Free Civic Council',
+    civilization_valid INTEGER NOT NULL DEFAULT 1,
     ruling_house TEXT NOT NULL,
     capital_settlement_id INTEGER NOT NULL,
     ruler_id INTEGER,
@@ -578,6 +586,28 @@ CREATE TABLE IF NOT EXISTS eco_zones (
     apex_populations_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS urban_districts (
+    settlement_id INTEGER NOT NULL,
+    district_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    district_type TEXT NOT NULL,
+    buildings_json TEXT NOT NULL,
+    linked_core_building TEXT,
+    population_share REAL NOT NULL,
+    architecture_style TEXT NOT NULL,
+    damaged INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (settlement_id, district_id)
+);
+
+CREATE TABLE IF NOT EXISTS civilization_validations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    severity TEXT NOT NULL,
+    code TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    message TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_impact ON events(impact_score, year);
 CREATE INDEX IF NOT EXISTS idx_events_year ON events(year);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
@@ -953,8 +983,10 @@ def save_simulation(
                     has_archive, archive_level, known_techs_json, relics,
                     dominant_faith_id, faith_sect, is_apocalyptic_cult, apocalyptic_cult_name,
                     arcane_level, ley_flux, academy_name, has_mythal, urban_tier, buildings_json,
-                    diaspora_json, cultural_diversity, civic_traditions_json, culture_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    diaspora_json, cultural_diversity, civic_traditions_json, culture_id,
+                    specialization, economy_type, government_type, architecture_style,
+                    placement_scores_json, urban_layout_pattern
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -995,23 +1027,73 @@ def save_simulation(
                         round(s.cultural_diversity, 3),
                         json.dumps(s.civic_traditions),
                         s.culture_id,
+                        s.specialization,
+                        s.economy_type,
+                        s.government_type,
+                        s.architecture_style,
+                        json.dumps(s.placement_scores),
+                        s.urban_layout_pattern,
                     )
                     for s in world.settlements.values()
                 ],
             )
 
+            district_rows = [
+                (
+                    s.id,
+                    d.id,
+                    d.name,
+                    d.district_type,
+                    json.dumps(d.buildings),
+                    d.linked_core_building,
+                    d.population_share,
+                    d.architecture_style,
+                    int(d.damaged),
+                )
+                for s in sorted(world.settlements.values(), key=lambda st: st.id)
+                for d in s.urban_districts
+            ]
+            if district_rows:
+                conn.executemany(
+                    """
+                    INSERT INTO urban_districts (
+                        settlement_id, district_id, name, district_type, buildings_json,
+                        linked_core_building, population_share, architecture_style, damaged
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    district_rows,
+                )
+
+            from simworld.civilizations import CivilizationValidator
+
+            civ_val_report = CivilizationValidator.validate_world_civilizations(world)
+            if civ_val_report.issues:
+                conn.executemany(
+                    """
+                    INSERT INTO civilization_validations (
+                        severity, code, entity_type, entity_id, message
+                    ) VALUES (?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (iss.severity, iss.code, iss.entity_type, iss.entity_id, iss.message)
+                        for iss in civ_val_report.issues
+                    ],
+                )
+
             conn.executemany(
                 """
                 INSERT INTO factions (
-                    id, name, tier, ruling_house, capital_settlement_id, ruler_id,
+                    id, name, tier, government_type, civilization_valid, ruling_house, capital_settlement_id, ruler_id,
                     ideology, race, subrace_id, founded_year, collapsed_year, alive
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
                         f.id,
                         f.name,
                         f.tier.value,
+                        f.government_type,
+                        int(f.civilization_valid),
                         f.ruling_house,
                         f.capital_settlement_id,
                         f.ruler_id,
@@ -2395,6 +2477,99 @@ def load_eco_zones(
         conn.close()
 
 
+def load_urban_districts(
+    db_path: str | Path,
+    *,
+    settlement_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Load persisted UrbanDistrict rows from a simulation DB (returns [] for older DBs)."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='urban_districts'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        if settlement_id is not None:
+            rows = conn.execute(
+                "SELECT * FROM urban_districts WHERE settlement_id = ? ORDER BY population_share DESC, district_id ASC",
+                (settlement_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM urban_districts ORDER BY settlement_id ASC, population_share DESC, district_id ASC"
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["buildings"] = json.loads(d.pop("buildings_json"))
+            d["damaged"] = bool(d["damaged"])
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def load_civilization_validations(db_path: str | Path) -> list[dict[str, Any]]:
+    """Load persisted CivilizationValidator issues from a simulation DB."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        has_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='civilization_validations'"
+        ).fetchone()
+        if not has_tbl:
+            return []
+        rows = conn.execute("SELECT * FROM civilization_validations ORDER BY id ASC").fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def load_civilizations_summary(
+    db_path: str | Path,
+    *,
+    tier: str | None = None,
+    specialization: str | None = None,
+) -> dict[str, Any]:
+    """Load living & historical polities, settlement identities, urban districts, and validation issues."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        fac_rows = conn.execute("SELECT * FROM factions ORDER BY alive DESC, id ASC").fetchall()
+        factions: list[dict[str, Any]] = []
+        for r in fac_rows:
+            d = dict(r)
+            d["alive"] = bool(d["alive"])
+            d["civilization_valid"] = bool(d.get("civilization_valid", 1))
+            if tier is not None and d["tier"].lower() != tier.lower():
+                continue
+            factions.append(d)
+
+        st_rows = conn.execute("SELECT * FROM settlements ORDER BY alive DESC, population DESC, id ASC").fetchall()
+        settlements: list[dict[str, Any]] = []
+        for r in st_rows:
+            d = dict(r)
+            d["alive"] = bool(d["alive"])
+            d["buildings"] = json.loads(d.pop("buildings_json"))
+            d["placement_scores"] = json.loads(d.pop("placement_scores_json", "{}") or "{}")
+            if specialization is not None and str(d.get("specialization", "")).upper() != specialization.upper():
+                continue
+            settlements.append(d)
+
+        districts = load_urban_districts(db_path)
+        validations = load_civilization_validations(db_path)
+        return {
+            "factions": factions,
+            "settlements": settlements,
+            "urban_districts": districts,
+            "validations": validations,
+        }
+    finally:
+        conn.close()
+
+
 def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     """Export a unified JSON bundle directly consumable by the web History Visualizer."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -2700,6 +2875,50 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     else 0.0
                 ),
                 "speciesCatalogCount": int(result.stats.get("species_catalog_count", 0)),
+            },
+            "civilizations": {
+                "polityCounts": result.stats.get("civilization_polity_counts", {}),
+                "specializations": result.stats.get("civilization_specializations", {}),
+                "totalUrbanDistricts": int(result.stats.get("total_urban_districts", 0)),
+                "validationValid": bool(result.stats.get("civilization_validation_valid", True)),
+                "livingSettlementIdentities": [
+                    {
+                        "id": s.id,
+                        "name": s.name,
+                        "population": s.population,
+                        "urbanTier": s.urban_tier,
+                        "specialization": s.specialization,
+                        "economyType": s.economy_type,
+                        "governmentType": s.government_type,
+                        "architectureStyle": s.architecture_style,
+                        "layoutPattern": s.urban_layout_pattern,
+                        "placementScores": s.placement_scores,
+                        "districts": [
+                            {
+                                "id": d.id,
+                                "name": d.name,
+                                "type": d.district_type,
+                                "buildings": d.buildings,
+                                "share": d.population_share,
+                                "damaged": d.damaged,
+                            }
+                            for d in s.urban_districts
+                        ],
+                    }
+                    for s in sorted(world.living_settlements(), key=lambda st: st.id)
+                ],
+                "livingPolities": [
+                    {
+                        "id": f.id,
+                        "name": f.name,
+                        "tier": f.tier.value,
+                        "governmentType": f.government_type,
+                        "race": f.race,
+                        "valid": f.civilization_valid,
+                    }
+                    for f in sorted(world.factions.values(), key=lambda fc: fc.id)
+                    if f.alive and not f.is_planar
+                ],
             },
             "stats": result.stats,
         },

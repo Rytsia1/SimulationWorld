@@ -189,7 +189,23 @@ def trigger_spellplague(
     for s in list(world.living_settlements()):
         mdep = compute_magic_dependency(s)
         s.arcane_golden_age_until = 0
+
+        # Apex arcane technologies always collapse continent-wide when The Weave shatters
+        apex_drop = [t for t in APEX_ARCANE_TECH_IDS if t in s.known_techs]
+        if apex_drop:
+            reg = world.regions.get(s.region_id)
+            for t in apex_drop:
+                s.known_techs.discard(t)
+                stripped_any.add(t)
+                if reg is not None:
+                    reg.buried_techs.add(t)
+            if world.world_map is not None:
+                tile = world.world_map.tile_at(s.x, s.y)
+                tile.buried_techs.update(apex_drop)
+
         if mdep < 0.38:
+            if apex_drop:
+                recompute_settlement_derived_stats(s)
             continue
 
         # Immediate supply & population shock proportional to magic dependency
@@ -198,8 +214,8 @@ def trigger_spellplague(
         s.population = max(25, s.population - shock_dead)
         s.food = round(s.food * max(0.30, 1.0 - 0.55 * mdep), 1)
 
-        # Apex arcane technologies collapse into myth & ruins
-        to_drop = [t for t in APEX_ARCANE_TECH_IDS if t in s.known_techs]
+        # Secondary high-magic technologies may also be lost in heavily magic-dependent hubs
+        to_drop: list[str] = []
         for t in ("wyrm_lore", "runic_metallurgy"):
             if t in s.known_techs and rng.random() < (0.55 * mdep):
                 to_drop.append(t)

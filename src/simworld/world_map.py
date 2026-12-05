@@ -468,17 +468,23 @@ class WorldMap:
 
         scored: list[tuple[float, MapTile]] = []
         for t in candidates:
+            if t.biome == Biome.OCEAN or t.carrying_capacity <= 0:
+                continue
             if prefer_safe and (t.is_danger_zone or t.biome == Biome.VOLCANIC):
                 continue
             tx = t.x
             ty = t.y
             too_close = False
+            nearest_sq = 1e9
             for ox, oy in occupied_coords:
                 dx = tx - ox
                 dy = ty - oy
-                if dx * dx + dy * dy < min_dist_sq:
+                d2 = dx * dx + dy * dy
+                if d2 < min_dist_sq:
                     too_close = True
                     break
+                if d2 < nearest_sq:
+                    nearest_sq = d2
             if too_close:
                 continue
 
@@ -489,19 +495,41 @@ class WorldMap:
             else:
                 dist_factor = 1.0 / (1.0 + dist / 18.0)
 
+            lf = t.landform.value if hasattr(t.landform, "value") else str(t.landform)
             pref_bonus = 0.70 if t.biome.value in pref_set else 0.0
             ruin_bonus = 0.55 if (prefer_ruins and t.buried_techs) else 0.0
-            mineral_bonus = 0.14 * t.mineral_richness
-            water_bonus = 0.18 if (t.river_id is not None or t.is_delta or t.is_lake) else 0.0
-            fertile_bonus = 0.14 * t.resources.get("fertile_soil", 0.0)
+
+            # Phase 5 (Step 5.1): 6-factor placement weighting (water, fertile land, resources, trade, terrain, defense)
+            water_bonus = 0.22 if (t.river_id is not None or t.is_delta or t.is_lake) else (0.14 if t.has_underground_water else 0.0)
+            fertile_bonus = 0.18 * t.resources.get("fertile_soil", 0.0)
+            resource_bonus = 0.16 * t.mineral_richness + 0.08 * max(
+                t.resources.get("iron", 0.0),
+                t.resources.get("timber", 0.0),
+                t.resources.get("gold", 0.0),
+                t.resources.get("magical_minerals", 0.0),
+            )
+            trade_bonus = (
+                (0.16 if t.biome == Biome.COASTAL else 0.0)
+                + (0.14 if t.is_delta else (0.09 if t.river_id is not None else 0.0))
+                + (0.08 if (49.0 <= nearest_sq <= 484.0) else 0.0)
+            )
+            terrain_bonus = (
+                0.10 if lf in ("VALLEY", "PLAIN", "BASIN")
+                else (0.12 if (lf in ("HILL", "PLATEAU", "MOUNTAIN") and spec.race in ("Dwarf", "Dragonborn")) else 0.02)
+            )
+            defense_bonus = 0.06 * min(4.0, t.base_defense) + (0.08 if lf in ("HILL", "PLATEAU", "MOUNTAIN") else 0.0)
+
             score = (
                 fitness * 1.4
                 + pref_bonus
                 + dist_factor * 0.9
                 + ruin_bonus
-                + mineral_bonus
                 + water_bonus
                 + fertile_bonus
+                + resource_bonus
+                + trade_bonus
+                + terrain_bonus
+                + defense_bonus
                 + rng.uniform(0.0, 0.25)
             )
             scored.append((score, t))
