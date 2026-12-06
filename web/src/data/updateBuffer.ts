@@ -72,7 +72,8 @@ interface BufferedFrameEntry {
 
 const DEFAULT_RETENTION: BufferRetentionConfig = {
   maxFrames: 500,
-  maxEvents: 2000,
+  /** 0 (or Infinity) = unlimited, lossless retention of 100% of events from Year 1. */
+  maxEvents: 0,
   importantEventMinImpact: 7,
 };
 
@@ -136,9 +137,10 @@ export class WorldUpdateBuffer {
   private extinct = false;
 
   constructor(retention?: Partial<BufferRetentionConfig>) {
+    const rawMaxEvents = retention?.maxEvents ?? DEFAULT_RETENTION.maxEvents;
     this.retention = {
       maxFrames: Math.max(2, retention?.maxFrames ?? DEFAULT_RETENTION.maxFrames),
-      maxEvents: Math.max(10, retention?.maxEvents ?? DEFAULT_RETENTION.maxEvents),
+      maxEvents: rawMaxEvents <= 0 || !Number.isFinite(rawMaxEvents) ? 0 : Math.max(10, rawMaxEvents),
       importantEventMinImpact:
         retention?.importantEventMinImpact ?? DEFAULT_RETENTION.importantEventMinImpact,
     };
@@ -311,42 +313,83 @@ export class WorldUpdateBuffer {
   }
 
   /**
-   * Anchor-safe retention pruning:
-   * - Evicts oldest frames beyond ``maxFrames`` while always keeping the nearest keyframe
-   *   at or before ``displayYear`` so active playback never loses its interpolation anchor.
-   * - Evicts oldest low-impact events first when exceeding ``maxEvents``, preserving
-   *   high-impact milestones (``impactScore >= importantEventMinImpact``).
+   * Merge authoritative historical keyframes & complete event log from the backend
+   * (used on attach, restore, or resync recovery so ZERO chronicles or early eras are ever lost).
+   */
+  hydrateHistory(snapshots: readonly SnapshotFrame[], events: readonly WireEventPayload[]): void {
+    const byYear = new Map<number, BufferedFrameEntry>();
+    for (const entry of this.entries) {
+      byYear.set(entry.frame.year, entry);
+    }
+    for (const snap of snapshots) {
+      const existing = byYear.get(snap.year);
+      if (existing) {
+        existing.isKeyframe = true;
+      } else {
+        byYear.set(snap.year, {
+          seq: 0,
+          isKeyframe: true,
+          frame: cloneSnapshotFrame(snap),
+        });
+      }
+      if (snap.year > this.simulationYear) {
+        this.simulationYear = snap.year;
+      }
+    }
+    this.entries = Array.from(byYear.values()).sort((a, b) => a.frame.year - b.frame.year);
+
+    const coordsById = new Map<number, { x: number; y: number }>();
+    for (const entry of this.entries) {
+      for (const s of entry.frame.settlements) {
+        coordsById.set(s.id, { x: s.x, y: s.y });
+      }
+    }
+
+    let added = false;
+    for (const rawEv of events) {
+      if (!this.seenEventIds.has(rawEv.id)) {
+        this.seenEventIds.add(rawEv.id);
+        this.events.push(normalizeWireEvent(rawEv, coordsById));
+        if (rawEv.year > this.simulationYear) {
+          this.simulationYear = rawEv.year;
+        }
+        added = true;
+      }
+    }
+    if (added) {
+      this.events.sort((a, b) => a.year - b.year || a.id - b.id);
+    }
+  }
+
+  /**
+   * Keyframe-preserving retention pruning:
+   * - ALWAYS retains every keyframe (Year 1, every 10-year snapshot, migrations, extinction)
+   *   so scrubbing back to Year 1 never loses terrain or settlement history.
+   * - Retains full 1-year delta frames for the most recent ``maxFrames`` years (and near ``displayYear``),
+   *   thinning only older intermediate non-keyframe frames.
+   * - When ``maxEvents === 0``, NEVER evicts any event (100% lossless Chronicle from Year 1).
    */
   prune(displayYear: number): void {
     const maxFrames = this.retention.maxFrames;
     if (this.entries.length > maxFrames) {
-      const excess = this.entries.length - maxFrames;
-
-      // Find nearest keyframe at or before displayYear to protect as playback anchor
-      let anchorIdx = -1;
-      for (let i = this.entries.length - 1; i >= 0; i--) {
-        if (this.entries[i].isKeyframe && this.entries[i].frame.year <= displayYear) {
-          anchorIdx = i;
-          break;
+      const latestYear = this.entries[this.entries.length - 1].frame.year;
+      const recentCutoff = latestYear - maxFrames;
+      const kept: BufferedFrameEntry[] = [];
+      for (const entry of this.entries) {
+        const y = entry.frame.year;
+        if (
+          entry.isKeyframe ||
+          y >= recentCutoff ||
+          Math.abs(y - displayYear) <= 25
+        ) {
+          kept.push(entry);
         }
       }
-
-      if (anchorIdx >= 0 && anchorIdx < excess) {
-        // Preserve the anchor keyframe at index 0 and drop oldest frames around/after it up to budget
-        const anchor = this.entries[anchorIdx];
-        const keptTail = this.entries.slice(this.entries.length - (maxFrames - 1));
-        if (keptTail.length > 0 && keptTail[0].seq === anchor.seq) {
-          this.entries = keptTail;
-        } else {
-          this.entries = [anchor, ...keptTail];
-        }
-      } else {
-        this.entries = this.entries.slice(excess);
-      }
+      this.entries = kept;
     }
 
     const maxEvents = this.retention.maxEvents;
-    if (this.events.length > maxEvents) {
+    if (maxEvents > 0 && this.events.length > maxEvents) {
       let toDrop = this.events.length - maxEvents;
       const minImpact = this.retention.importantEventMinImpact;
 

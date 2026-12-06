@@ -1,17 +1,32 @@
 import type {
+  AncientCivilizationSummary,
+  AncientSettlementSite,
   ArcaneOrderSummary,
+  ArtifactBiography,
   BiomeGridData,
   CultureProfile,
+  DeadMagicZoneSite,
   DeitySummary,
   FactionInfo,
   GuildProfile,
+  HistoricalAge,
+  HistoricalConsequenceInfo,
+  HistoricalMemoryInfo,
+  InstitutionInfo,
   LanguageInfo,
+  LeyLineData,
+  LeyNexusData,
+  MagicalDiscoveryInfo,
   NobleHouseSummary,
   NotableInfo,
   RegionSite,
+  RiftSite,
+  UrbanDistrictInfo,
   WarInfo,
+  WildMagicZoneSite,
 } from '../data/types';
-import type { WorldUpdateMessage } from '../data/updateBuffer';
+import type { SnapshotFrame } from '../data/types';
+import type { WireEventPayload, WorldUpdateMessage } from '../data/updateBuffer';
 
 export const DEFAULT_API_BASE_URL =
   (import.meta as unknown as { env?: Record<string, string | undefined> }).env
@@ -170,6 +185,7 @@ export async function getSimulation(
 }
 
 export interface LiveOverviewPayload {
+  ages?: HistoricalAge[];
   notables: NotableInfo[];
   factions: FactionInfo[];
   wars: WarInfo[];
@@ -179,6 +195,83 @@ export interface LiveOverviewPayload {
   arcaneOrders: ArcaneOrderSummary[];
   cultures: CultureProfile[];
   pantheon: DeitySummary[];
+  artifacts?: ArtifactBiography[];
+  ancientCivilizations?: AncientCivilizationSummary[];
+  ancientSettlements?: AncientSettlementSite[];
+  institutions?: InstitutionInfo[];
+  discoveries?: MagicalDiscoveryInfo[];
+  memories?: HistoricalMemoryInfo[];
+  consequences?: HistoricalConsequenceInfo[];
+  urbanDistricts?: UrbanDistrictInfo[];
+  rifts?: RiftSite[];
+  deadMagicZones?: DeadMagicZoneSite[];
+  leyLines?: LeyLineData[];
+  leyNexuses?: LeyNexusData[];
+  wildMagicZones?: WildMagicZoneSite[];
+}
+
+export interface PersistedSessionStat {
+  session_id: string;
+  seed: number;
+  current_year: number;
+  status: string;
+  active: boolean;
+  updated_at: string;
+  checkpoint_count: number;
+  checkpoint_bytes: number;
+  map_bytes: number;
+  history_bytes: number;
+  total_bytes: number;
+}
+
+export interface StorageStatsResponse {
+  db_path: string;
+  db_bytes: number;
+  wal_bytes: number;
+  total_disk_bytes: number;
+  session_count: number;
+  total_checkpoints: number;
+  generated_worlds_count: number;
+  generated_worlds_bytes: number;
+  sessions: PersistedSessionStat[];
+}
+
+export interface VacuumStorageResponse {
+  before_bytes: number;
+  after_bytes: number;
+  reclaimed_bytes: number;
+  pruned_sessions: string[];
+}
+
+export function getExportSimulationUrl(
+  apiBaseUrl: string,
+  sessionId: string,
+  format: 'json' | 'db',
+): string {
+  return `${normalizeBaseUrl(apiBaseUrl)}/simulations/${encodeURIComponent(sessionId)}/export?format=${format}`;
+}
+
+export async function getStorageStats(apiBaseUrl: string): Promise<StorageStatsResponse> {
+  return fetchJson<StorageStatsResponse>(`${normalizeBaseUrl(apiBaseUrl)}/storage/stats`);
+}
+
+export async function vacuumStorage(
+  apiBaseUrl: string,
+  pruneInactive = false,
+): Promise<VacuumStorageResponse> {
+  return fetchJson<VacuumStorageResponse>(`${normalizeBaseUrl(apiBaseUrl)}/storage/vacuum`, {
+    method: 'POST',
+    body: JSON.stringify({ prune_inactive: pruneInactive }),
+  });
+}
+
+export async function deletePersistedSession(
+  apiBaseUrl: string,
+  sessionId: string,
+): Promise<{ session_id: string; deleted: boolean }> {
+  return fetchJson(`${normalizeBaseUrl(apiBaseUrl)}/storage/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
 }
 
 export async function getOverview(
@@ -186,6 +279,41 @@ export async function getOverview(
   sessionId: string,
 ): Promise<{ session_id: string; year: number | null; overview: LiveOverviewPayload }> {
   return fetchJson(`${normalizeBaseUrl(apiBaseUrl)}/simulations/${encodeURIComponent(sessionId)}/overview`);
+}
+
+export interface LiveHistoryPayload {
+  session_id: string;
+  simulation_year: number;
+  latest_seq: number;
+  total_events: number;
+  events: WireEventPayload[];
+  snapshots: SnapshotFrame[];
+}
+
+export async function getSimulationHistory(
+  apiBaseUrl: string,
+  sessionId: string,
+  sinceEventId = 0,
+  includeSnapshots = true,
+): Promise<LiveHistoryPayload> {
+  const qs = `?since_event_id=${encodeURIComponent(String(sinceEventId))}&include_snapshots=${includeSnapshots ? 'true' : 'false'}`;
+  return fetchJson<LiveHistoryPayload>(
+    `${normalizeBaseUrl(apiBaseUrl)}/simulations/${encodeURIComponent(sessionId)}/history${qs}`,
+  );
+}
+
+export async function setSimulationCadence(
+  apiBaseUrl: string,
+  sessionId: string,
+  targetTicksPerSec: number,
+): Promise<{ session_id: string; target_ticks_per_sec: number; status: LiveRuntimeStatus }> {
+  return fetchJson(
+    `${normalizeBaseUrl(apiBaseUrl)}/simulations/${encodeURIComponent(sessionId)}/cadence`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ target_ticks_per_sec: targetTicksPerSec }),
+    },
+  );
 }
 
 export async function pauseSimulation(

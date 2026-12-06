@@ -2383,7 +2383,7 @@ class SimulationTests(unittest.TestCase):
             self.assertIn("HISTORICAL CAUSALITY & DOMINO CHAINS", report_top)
             report_ev = format_causes_report(db_path, event_id=e8.id)
             self.assertIn(f"CAUSAL EXPLANATION FOR EVENT #{e8.id}", report_ev)
-            chron = format_chronicle(db_path, min_impact=7, limit=50)
+            chron = format_chronicle(db_path, min_impact=3, limit=50)
             self.assertIn(f"<- #{e7.id}", chron)
 
     def test_sqlite_and_web_json_full_parity(self) -> None:

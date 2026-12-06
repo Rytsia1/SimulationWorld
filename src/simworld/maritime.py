@@ -66,20 +66,32 @@ def near_coast(wm: WorldMap, x: float, y: float, r: int = COAST_WINDOW) -> bool:
 def travel(world: World, ax: float, ay: float, bx: float, by: float) -> Route | None:
     """Same continent -> straight LAND route. Across the sea -> SEA route via the continents' sea lane
     (both ends must be near a coast). No lane / inland endpoint -> None (unreachable)."""
-    straight = math.hypot(ax - bx, ay - by)
     wm = world.world_map
     if wm is None or not wm.continents:
-        return Route(straight, "LAND", False, None, 0, 0)
+        return Route(math.hypot(ax - bx, ay - by), "LAND", False, None, 0, 0)
+    cache: dict[tuple[float, float, float, float], Route | None] | None = wm.__dict__.get("_travel_cache")
+    if cache is None:
+        cache = {}
+        wm.__dict__["_travel_cache"] = cache
+    key = (ax, ay, bx, by)
+    if key in cache:
+        return cache[key]
+    straight = math.hypot(ax - bx, ay - by)
     ca, cb = wm.continent_of(ax, ay), wm.continent_of(bx, by)
     if ca == cb or ca == 0 or cb == 0:
-        return Route(straight, "LAND", False, None, ca, cb)
-    lane = wm.lane_between(ca, cb)
-    if lane is None or not near_coast(wm, ax, ay) or not near_coast(wm, bx, by):
-        return None
-    pa, pb = (lane.port_a, lane.port_b) if lane.a == ca else (lane.port_b, lane.port_a)
-    legs = math.hypot(ax - pa[0], ay - pa[1]) + math.hypot(bx - pb[0], by - pb[1])
-    # ponytail: direct pairwise lanes only (no island-hopping), coastal legs at half cost; add multi-hop if needed
-    return Route(lane.distance * SEA_LANE_COST_MULT + 0.5 * legs, "SEA", True, lane, ca, cb)
+        res: Route | None = Route(straight, "LAND", False, None, ca, cb)
+    else:
+        lane = wm.lane_between(ca, cb)
+        if lane is None or not near_coast(wm, ax, ay) or not near_coast(wm, bx, by):
+            res = None
+        else:
+            pa, pb = (lane.port_a, lane.port_b) if lane.a == ca else (lane.port_b, lane.port_a)
+            legs = math.hypot(ax - pa[0], ay - pa[1]) + math.hypot(bx - pb[0], by - pb[1])
+            # ponytail: direct pairwise lanes only (no island-hopping), coastal legs at half cost; add multi-hop if needed
+            res = Route(lane.distance * SEA_LANE_COST_MULT + 0.5 * legs, "SEA", True, lane, ca, cb)
+    if len(cache) < 8192:
+        cache[key] = res
+    return res
 
 
 def route_waypoints(route: Route, ax: float, ay: float, bx: float, by: float) -> list[tuple[float, float]]:

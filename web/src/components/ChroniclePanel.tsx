@@ -4,6 +4,7 @@ import {
   ALL_EVENT_CATEGORIES,
   getCategoryColor,
   type EventCategory,
+  type HistoricalAge,
   type HistoryEvent,
   type HouseInfo,
   type ThemeMode,
@@ -12,6 +13,7 @@ import {
 interface ChroniclePanelProps {
   events: HistoryEvent[];
   houses: HouseInfo[];
+  ages?: HistoricalAge[];
   currentYear: number;
   theme: ThemeMode;
   activeCategories: Set<EventCategory>;
@@ -21,6 +23,7 @@ interface ChroniclePanelProps {
   onChangeMinImpact: (impact: number) => void;
   onSelectHouse: (house: string | null) => void;
   onSelectEvent: (event: HistoryEvent) => void;
+  onJumpYear?: (year: number) => void;
   onResetFilters: () => void;
 }
 
@@ -35,6 +38,7 @@ const CATEGORY_LABELS: Record<EventCategory, string> = {
 export const ChroniclePanel = memo(function ChroniclePanel({
   events,
   houses,
+  ages = [],
   currentYear,
   theme,
   activeCategories,
@@ -44,9 +48,19 @@ export const ChroniclePanel = memo(function ChroniclePanel({
   onChangeMinImpact,
   onSelectHouse,
   onSelectEvent,
+  onJumpYear,
   onResetFilters,
 }: ChroniclePanelProps) {
   const [inspectedEventId, setInspectedEventId] = useState<number | null>(null);
+  const [epochExpanded, setEpochExpanded] = useState<boolean>(true);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [displayLimit, setDisplayLimit] = useState<number>(150);
+
+  const activeAge = useMemo(() => {
+    if (!ages.length) return null;
+    const yr = Math.round(currentYear);
+    return ages.find((a) => yr >= a.startYear && yr <= a.endYear) ?? ages[ages.length - 1];
+  }, [ages, currentYear]);
 
   const { eventById, childrenById } = useMemo(() => {
     const byId = new Map<number, HistoryEvent>();
@@ -86,6 +100,7 @@ export const ChroniclePanel = memo(function ChroniclePanel({
     const endIdx = findLastEventIndexAtYear(events, currentYear);
     if (endIdx < 0) return { visibleEvents: [] as HistoryEvent[], totalMatching: 0 };
 
+    const q = searchQuery.trim().toLowerCase();
     const collected: HistoryEvent[] = [];
     let count = 0;
     for (let i = endIdx; i >= 0; i--) {
@@ -93,13 +108,22 @@ export const ChroniclePanel = memo(function ChroniclePanel({
       if (ev.impactScore < minImpact) continue;
       if (!activeCategories.has(ev.category)) continue;
       if (selectedHouse && ev.houseHint !== selectedHouse) continue;
+      if (
+        q &&
+        !ev.summary.toLowerCase().includes(q) &&
+        !ev.eventType.toLowerCase().includes(q) &&
+        !(ev.houseHint && ev.houseHint.toLowerCase().includes(q)) &&
+        !String(ev.year).includes(q)
+      ) {
+        continue;
+      }
       count++;
-      if (collected.length < 140) {
+      if (collected.length < displayLimit) {
         collected.push(ev);
       }
     }
     return { visibleEvents: collected, totalMatching: count };
-  }, [events, currentYear, minImpact, activeCategories, selectedHouse]);
+  }, [events, currentYear, minImpact, activeCategories, selectedHouse, searchQuery, displayLimit]);
 
   return (
     <aside
@@ -115,9 +139,26 @@ export const ChroniclePanel = memo(function ChroniclePanel({
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="font-atlas text-sm font-bold tracking-wide">CHRONICLE FEED</h2>
           <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-            {totalMatching.toLocaleString()} events to Yr {Math.round(currentYear).toLocaleString()}
+            {totalMatching.toLocaleString()} / {events.length.toLocaleString()} saved
           </span>
         </div>
+
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setDisplayLimit(150);
+          }}
+          placeholder="Search all chronicles (city, house, event, year)..."
+          aria-label="Search chronicle events"
+          className="h-8 w-full rounded border px-2.5 text-xs outline-none"
+          style={{
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: searchQuery.trim() ? 'var(--accent-gold)' : 'var(--border-subtle)',
+            color: 'var(--text-primary)',
+          }}
+        />
 
         {/* Category filter toggles */}
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by event category">
@@ -168,6 +209,28 @@ export const ChroniclePanel = memo(function ChroniclePanel({
               onChange={(e) => onChangeMinImpact(Number(e.target.value))}
               className="w-full accent-[var(--accent-gold)]"
             />
+            <div className="mt-1 flex flex-wrap gap-1">
+              {[
+                { label: 'All (4+)', val: 4 },
+                { label: 'Notable (6+)', val: 6 },
+                { label: 'Turning Points (7+)', val: 7 },
+                { label: 'Historic (9+)', val: 9 },
+              ].map((preset) => (
+                <button
+                  key={preset.val}
+                  type="button"
+                  onClick={() => onChangeMinImpact(preset.val)}
+                  className="rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors"
+                  style={{
+                    borderColor: minImpact === preset.val ? 'var(--accent-gold)' : 'var(--border-subtle)',
+                    backgroundColor: minImpact === preset.val ? 'var(--accent-gold-bg)' : 'transparent',
+                    color: minImpact === preset.val ? 'var(--accent-gold)' : 'var(--text-muted)',
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>
@@ -208,6 +271,88 @@ export const ChroniclePanel = memo(function ChroniclePanel({
           </div>
         </div>
       </div>
+
+      {/* Active Epoch Summary Banner */}
+      {activeAge && (
+        <div
+          className="border-b px-4 py-2.5 text-xs"
+          style={{
+            backgroundColor: `${activeAge.color}${theme === 'dark' ? '14' : '10'}`,
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setEpochExpanded((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-left"
+          >
+            <div className="min-w-0">
+              <span
+                className="font-atlas text-[10px] font-bold uppercase tracking-wider"
+                style={{ color: activeAge.color }}
+              >
+                ERA {activeAge.roman} · YR {activeAge.startYear.toLocaleString()}–{activeAge.endYear.toLocaleString()}
+              </span>
+              <div className="truncate font-atlas text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                {activeAge.name}
+              </div>
+            </div>
+            <span className="shrink-0 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              {epochExpanded ? 'Hide' : 'Summary'}
+            </span>
+          </button>
+          {epochExpanded && (
+            <div className="mt-2 space-y-2">
+              <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                {activeAge.narrative || activeAge.summary}
+              </p>
+              {activeAge.stats && (
+                <div className="flex flex-wrap gap-1.5 text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                  <span className="rounded border px-1.5 py-0.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                    Wars {activeAge.stats.wars}
+                  </span>
+                  <span className="rounded border px-1.5 py-0.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                    Battles {activeAge.stats.battles}
+                  </span>
+                  <span className="rounded border px-1.5 py-0.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                    Discoveries {activeAge.stats.discoveries}
+                  </span>
+                  <span className="rounded border px-1.5 py-0.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                    Disasters {activeAge.stats.disasters}
+                  </span>
+                </div>
+              )}
+              {activeAge.highlights && activeAge.highlights.length > 0 && (
+                <div className="space-y-1">
+                  {activeAge.highlights.slice(0, 3).map((hl) => (
+                    <button
+                      key={hl.id}
+                      type="button"
+                      onClick={() => {
+                        const matched = eventById.get(hl.id);
+                        if (matched) {
+                          onSelectEvent(matched);
+                          setInspectedEventId(matched.id);
+                        } else if (onJumpYear) {
+                          onJumpYear(hl.year);
+                        }
+                      }}
+                      className="block w-full truncate rounded border px-2 py-1 text-left text-[10px] transition-colors hover:bg-black/10"
+                      style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                      title={hl.summary}
+                    >
+                      <span className="font-semibold tabular-nums" style={{ color: 'var(--accent-gold)' }}>
+                        Y{hl.year}
+                      </span>{' '}
+                      <span className="opacity-75">[{hl.impactScore}]</span> {hl.summary}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Interactive Causal Chain Explorer */}
       {activeChain && (
@@ -413,6 +558,28 @@ export const ChroniclePanel = memo(function ChroniclePanel({
                 </li>
               );
             })}
+            {totalMatching > visibleEvents.length && (
+              <li className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDisplayLimit((n) => n + 150)}
+                  className="rounded border px-3 py-1.5 text-xs font-semibold hover:bg-black/10"
+                  style={{ borderColor: 'var(--border-strong)', color: 'var(--accent-gold)' }}
+                >
+                  Load 150 Older ({(totalMatching - visibleEvents.length).toLocaleString()} remaining)
+                </button>
+                {totalMatching - visibleEvents.length <= 1000 && (
+                  <button
+                    type="button"
+                    onClick={() => setDisplayLimit(totalMatching)}
+                    className="rounded border px-2.5 py-1.5 text-xs font-medium hover:bg-black/10"
+                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                  >
+                    Show All
+                  </button>
+                )}
+              </li>
+            )}
           </ul>
         )}
       </div>

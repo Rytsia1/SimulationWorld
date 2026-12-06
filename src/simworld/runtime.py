@@ -10,7 +10,13 @@ import time
 from typing import TYPE_CHECKING, Callable
 
 from simworld.engine import SimulationConfig, SimulationEngine, SimulationResult, TickResult
-from simworld.updates import UpdateBuffer, WorldUpdate, WorldUpdateBuilder
+from simworld.updates import (
+    UpdateBuffer,
+    WorldUpdate,
+    WorldUpdateBuilder,
+    serialize_event,
+    serialize_yearly_snapshot,
+)
 
 if TYPE_CHECKING:
     from simworld.persistence import CheckpointInfo, SessionStore
@@ -36,8 +42,8 @@ class RunnerConfig:
     buffer_size: int = 512
     max_years: int | None = None
     throughput_window_sec: float = 2.0
-    checkpoint_interval: int = 50
-    max_checkpoints: int = 10
+    checkpoint_interval: int = 100
+    max_checkpoints: int = 3
 
     def __post_init__(self) -> None:
         if self.target_ticks_per_sec <= 0:
@@ -180,6 +186,7 @@ class SimulationRunner:
         self._active_run_sec = 0.0
         self._run_segment_start: float | None = None
         self._last_checkpoint_year: int = self._ticks_completed if initial_state is not None else -1
+        self._cadence_version: int = 0
 
         if self._session_store is not None and self._session_id is not None:
             self._session_store.upsert_session(
@@ -245,6 +252,18 @@ class SimulationRunner:
             self._state = RunnerState.RUNNING
             self._run_segment_start = time.perf_counter()
             self._cond.notify_all()
+
+    def set_target_ticks_per_sec(self, target_ticks_per_sec: float) -> float:
+        """Dynamically adjust simulation tick cadence (years/sec) and wake the loop immediately."""
+        tps = float(target_ticks_per_sec)
+        if tps <= 0.0 or tps > 1000.0:
+            raise ValueError("target_ticks_per_sec must be in (0, 1000]")
+        with self._cond:
+            self._runner_config = replace(self._runner_config, target_ticks_per_sec=tps)
+            self._cadence_version += 1
+            self._tick_timestamps.clear()
+            self._cond.notify_all()
+            return tps
 
     def stop(self, timeout: float = 2.0) -> None:
         """Stop the background worker thread cleanly."""
@@ -461,6 +480,59 @@ class SimulationRunner:
         with self._lock:
             return build_overview(self._engine.world, self._engine.events)
 
+    def get_history(
+        self,
+        *,
+        since_event_id: int = 0,
+        include_snapshots: bool = True,
+    ) -> dict[str, object]:
+        """Return authoritative historical events (100% lossless) and keyframe snapshots from Year 1."""
+        with self._lock:
+            events_out = [
+                serialize_event(ev)
+                for ev in self._engine.events
+                if ev.id > since_event_id
+            ]
+            snapshots_out: list[dict[str, object]] = []
+            if include_snapshots:
+                ss_by_year: dict[int, list[object]] = {}
+                for ss in self._engine.settlement_snapshots:
+                    ss_by_year.setdefault(ss.year, []).append(ss)
+                seen_years: set[int] = set()
+                for sn in self._engine.snapshots:
+                    snapshots_out.append(
+                        serialize_yearly_snapshot(sn, ss_by_year.get(sn.year, []))  # type: ignore[arg-type]
+                    )
+                    seen_years.add(sn.year)
+                latest_upd = self._update_buffer.latest_snapshot_update()
+                if latest_upd is not None and latest_upd.snapshot is not None:
+                    ly = int(latest_upd.snapshot.get("year", 0))
+                    if ly > 0 and ly not in seen_years:
+                        snapshots_out.append(dict(latest_upd.snapshot))
+            sim_year = self._engine.world.year if self._ticks_completed > 0 else 0
+            return {
+                "simulation_year": sim_year,
+                "latest_seq": self._update_builder.latest_seq,
+                "total_events": len(self._engine.events),
+                "events": events_out,
+                "snapshots": snapshots_out,
+            }
+
+    def export_dataset(self, fmt: str, out_path: str) -> str:
+        """Export the live simulation's current state to a portable SQLite .db or _web.json file."""
+        from pathlib import Path
+        from simworld.storage import export_web_json, save_simulation
+
+        result = self.finalize()
+        dest = Path(out_path)
+        if fmt == "db":
+            save_simulation(result, dest, export_jsonl=False)
+            return str(dest)
+        if fmt == "json":
+            export_web_json(result, dest)
+            return str(dest)
+        raise ValueError(f"Unsupported export format: {fmt!r}")
+
     def save_checkpoint(self, reason: str = "manual") -> CheckpointInfo | None:
         """Persist a full lossless checkpoint of the current engine state to SessionStore."""
         with self._lock:
@@ -553,8 +625,8 @@ class SimulationRunner:
             cb(update)
 
     def _run_loop(self) -> None:
-        interval = self._runner_config.tick_interval_sec
         next_deadline = time.perf_counter()
+        seen_cadence_version = self._cadence_version
 
         while True:
             with self._cond:
@@ -562,10 +634,16 @@ class SimulationRunner:
                     self._cond.wait()
                     # Reset deadline on resume so pausing never triggers burst catch-up
                     next_deadline = time.perf_counter()
+                    seen_cadence_version = self._cadence_version
 
                 if self._stop_requested or self._state != RunnerState.RUNNING:
                     break
 
+                if self._cadence_version != seen_cadence_version:
+                    seen_cadence_version = self._cadence_version
+                    next_deadline = time.perf_counter()
+
+                interval = self._runner_config.tick_interval_sec
                 tick, update, _ = self._execute_single_tick_locked()
                 listeners = list(self._listeners)
                 update_listeners = list(self._update_listeners)
@@ -583,6 +661,10 @@ class SimulationRunner:
             with self._cond:
                 if self._stop_requested or self._state != RunnerState.RUNNING:
                     continue
+                if self._cadence_version != seen_cadence_version:
+                    seen_cadence_version = self._cadence_version
+                    next_deadline = time.perf_counter()
+                    continue
 
                 if now >= next_deadline:
                     # Anti-spiral-of-death: record overrun and re-anchor deadline without bursting
@@ -594,6 +676,9 @@ class SimulationRunner:
                     remaining = next_deadline - now
                     if remaining > 0:
                         self._cond.wait(timeout=remaining)
+                        if self._cadence_version != seen_cadence_version:
+                            seen_cadence_version = self._cadence_version
+                            next_deadline = time.perf_counter()
 
 
 def measure_max_tick_throughput(

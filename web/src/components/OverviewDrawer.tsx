@@ -15,7 +15,16 @@ interface OverviewDrawerProps {
   onSeekYear: (year: number) => void;
 }
 
-const TABS = ['Peoples', 'Realms', 'Houses', 'Culture & Faith', 'Guilds & Orders', 'Wars & Diplomacy'] as const;
+const TABS = [
+  'Peoples',
+  'Realms',
+  'Houses',
+  'Culture & Faith',
+  'Guilds & Orders',
+  'Arcane & Lore',
+  'History & Memory',
+  'Wars & Diplomacy',
+] as const;
 type Tab = (typeof TABS)[number];
 
 const RACE_COLORS: Record<string, string> = {
@@ -211,6 +220,21 @@ function Realms(p: OverviewDrawerProps) {
             ))}
           </ul>
         )}
+        {f && (p.dataset.metadata.institutions ?? []).filter((i) => i.kind === 'political' && i.factionId === f.id).length > 0 && (
+          <div className="pt-1">
+            <div className="text-[10px] uppercase" style={muted}>Political Institutions</div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {(p.dataset.metadata.institutions ?? [])
+                .filter((i) => i.kind === 'political' && i.factionId === f.id)
+                .slice(0, 8)
+                .map((inst) => (
+                  <span key={inst.id} className="rounded border px-1.5 py-0.5 text-[10px]" style={card} title={inst.summary}>
+                    {inst.name} <span style={muted}>({inst.influence ?? 0}%)</span>
+                  </span>
+                ))}
+            </div>
+          </div>
+        )}
         {!f && <p className="text-[10px]" style={muted}>This export has no realm records; showing settlement-derived data only.</p>}
       </div>
     );
@@ -286,7 +310,8 @@ function Houses(p: OverviewDrawerProps) {
 }
 
 function Culture(p: OverviewDrawerProps) {
-  const { cultures = [], languages = [], pantheon = [] } = p.dataset.metadata;
+  const { cultures = [], languages = [], pantheon = [], institutions = [] } = p.dataset.metadata;
+  const relInstitutions = institutions.filter((i) => i.kind === 'religious');
   const sortedCultures = [...cultures].sort((a, b) => Number(a.extinctYear !== null) - Number(b.extinctYear !== null) || a.foundedYear - b.foundedYear);
   return (
     <div className="space-y-4">
@@ -314,6 +339,196 @@ function Culture(p: OverviewDrawerProps) {
           <div key={d.id} className="rounded border p-2" style={card}>
             <div className="flex justify-between gap-2 text-[12px] font-semibold"><span className="truncate">{d.name}</span><span className="shrink-0 tabular-nums" style={muted}>{(d.worshiperShare * 100).toFixed(0)}%</span></div>
             <div className="text-[11px]" style={muted}>{d.epithet} · {d.domain} · {d.alignment}{d.fallenYear !== null ? ` · fell Yr ${d.fallenYear}` : ''}</div>
+          </div>
+        ))}
+      </Section>
+      {relInstitutions.length > 0 && (
+        <Section title={`Religious Institutions (${relInstitutions.length})`}>
+          {relInstitutions.slice(0, 24).map((inst) => (
+            <div key={inst.id} className="rounded border p-2" style={{ ...card, opacity: inst.active ? 1 : 0.6 }}>
+              <div className="flex justify-between gap-2 text-[12px] font-semibold">
+                <span className="truncate">{inst.name}</span>
+                <span className="shrink-0 text-[10px]" style={muted}>{inst.institutionType.replace(/_/g, ' ')}</span>
+              </div>
+              <div className="text-[11px]" style={muted}>
+                {inst.deityName ? `${inst.deityName} · ` : ''}
+                {inst.settlementName ?? 'Unknown seat'} · Yr {inst.foundedYear} · prestige {inst.prestige ?? 0}
+              </div>
+            </div>
+          ))}
+        </Section>
+      )}
+    </div>
+  );
+}
+
+function ArcaneLore(p: OverviewDrawerProps) {
+  const {
+    institutions = [],
+    discoveries = [],
+    artifacts = [],
+    ancientCivilizations = [],
+  } = p.dataset.metadata;
+  const arcaneInsts = institutions.filter((i) => i.kind === 'arcane');
+  return (
+    <div className="space-y-4">
+      <Section title={`Arcane Institutions (${arcaneInsts.length})`}>
+        {arcaneInsts.length === 0 && <Empty>No arcane institutions recorded yet.</Empty>}
+        {arcaneInsts.slice(0, 20).map((inst) => (
+          <div key={inst.id} className="rounded border p-2" style={{ ...card, opacity: inst.active ? 1 : 0.6 }}>
+            <div className="flex justify-between gap-2 text-[12px] font-semibold">
+              <span className="truncate">{inst.name}</span>
+              <span className="shrink-0 text-[10px]" style={{ color: '#a78bfa' }}>{inst.school ?? inst.institutionType}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[11px]" style={muted}>
+              <span>
+                {inst.settlementId ? (
+                  <button type="button" className="underline" style={secondary} onClick={() => p.onSelectSettlement(inst.settlementId!)}>
+                    {inst.settlementName ?? `City #${inst.settlementId}`}
+                  </button>
+                ) : (
+                  inst.settlementName ?? 'Independent'
+                )}{' '}
+                · Yr {inst.foundedYear}
+              </span>
+              <span className="tabular-nums">{inst.discoveriesCount ?? 0} discoveries</span>
+            </div>
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Magical Discoveries (${discoveries.length})`}>
+        {discoveries.length === 0 && <Empty>No magical discoveries recorded yet.</Empty>}
+        {discoveries.slice(0, 24).map((d) => (
+          <div key={d.id} className="rounded border p-2" style={card}>
+            <div className="flex items-center justify-between gap-2 text-[12px] font-semibold">
+              <span className="truncate">{d.name}</span>
+              <span
+                className="shrink-0 rounded border px-1.5 py-0.5 text-[10px]"
+                style={{
+                  borderColor: d.isForbidden ? 'var(--accent-crimson)' : 'var(--border-subtle)',
+                  color: d.isForbidden ? 'var(--accent-crimson)' : 'var(--accent-gold)',
+                }}
+              >
+                Tier {d.tier}{d.isForbidden ? ' · FORBIDDEN' : ''}
+              </span>
+            </div>
+            <div className="text-[11px]" style={muted}>
+              Yr {d.discoveredYear} · {d.school} · {d.settlementName ?? 'Unknown'}{d.researcherName ? ` · by ${d.researcherName}` : ''}
+            </div>
+            {d.effectSummary && <p className="mt-1 text-[11px]" style={secondary}>{d.effectSummary}</p>}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Legendary Artifacts (${artifacts.length})`}>
+        {artifacts.length === 0 && <Empty>No legendary artifacts forged yet.</Empty>}
+        {artifacts.map((a) => (
+          <div key={a.id} className="rounded border p-2" style={card}>
+            <div className="flex justify-between gap-2 text-[12px] font-semibold">
+              <span className="truncate">{a.name}</span>
+              <span className="shrink-0 text-[10px] uppercase" style={{ color: a.isCursed ? 'var(--accent-crimson)' : 'var(--accent-gold)' }}>
+                {a.status}{a.isCursed ? ' · CURSED' : ''}
+              </span>
+            </div>
+            <div className="text-[11px]" style={muted}>
+              Yr {a.originYear} · {a.creatorName} ({a.creatorRace}) · {a.archetype}
+            </div>
+            {a.bonusSummary && <div className="mt-0.5 text-[10px]" style={secondary}>{a.bonusSummary}</div>}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Ancient Civilizations (${ancientCivilizations.length})`}>
+        {ancientCivilizations.length === 0 && <Empty>No ancient civilizations cataloged.</Empty>}
+        {ancientCivilizations.map((c) => (
+          <div key={c.id} className="rounded border p-2" style={card}>
+            <div className="flex justify-between gap-2 text-[12px] font-semibold">
+              <span className="truncate">{c.name}</span>
+              <span className="shrink-0 text-[10px] tabular-nums" style={{ color: c.secretUnlocked ? '#22c55e' : 'var(--accent-gold)' }}>
+                {c.secretUnlocked ? 'Secret Unlocked' : `${Math.round(c.decipherProgress)}% deciphered`}
+              </span>
+            </div>
+            <div className="text-[11px]" style={muted}>
+              {c.raceLabel} · {c.riseYear} to {c.fallYear} · Ruin: {c.ruinName} · Lang: {c.languageName}
+            </div>
+            <div className="mt-0.5 text-[10px]" style={secondary}>
+              Secret: {c.secretName} — {c.secretEffect}
+            </div>
+          </div>
+        ))}
+      </Section>
+    </div>
+  );
+}
+
+function HistoryMemory(p: OverviewDrawerProps) {
+  const ages = p.dataset.ages.length > 0 ? p.dataset.ages : (p.dataset.metadata.ages ?? []);
+  const memories = p.dataset.metadata.memories ?? [];
+  const consequences = p.dataset.metadata.consequences ?? [];
+  return (
+    <div className="space-y-4">
+      <Section title={`Dynamic Ages & Epochs (${ages.length})`}>
+        {ages.length === 0 && <Empty>Run the simulation longer to segment historical ages.</Empty>}
+        {ages.map((a) => (
+          <div key={a.index} className="rounded border p-2.5" style={{ ...card, borderLeftWidth: '3px', borderLeftColor: a.color }}>
+            <div className="flex items-baseline justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => p.onSeekYear(a.startYear)}
+                className="truncate text-left font-atlas text-[12px] font-bold hover:underline"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                Era {a.roman}: {a.name}
+              </button>
+              <span className="shrink-0 text-[10px] tabular-nums" style={muted}>
+                Yr {a.startYear}–{a.endYear}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed" style={secondary}>
+              {a.narrative || a.summary}
+            </p>
+            {a.stats && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] tabular-nums" style={muted}>
+                <span>Wars: {a.stats.wars}</span>
+                <span>· Battles: {a.stats.battles}</span>
+                <span>· Discoveries: {a.stats.discoveries}</span>
+                <span>· Crises: {a.stats.disasters}</span>
+              </div>
+            )}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Historical Consequences (${consequences.length})`}>
+        {consequences.length === 0 && <Empty>No structural consequences recorded yet.</Empty>}
+        {consequences.slice(0, 25).map((c) => (
+          <div key={c.id} className="rounded border p-2" style={card}>
+            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+              <button type="button" onClick={() => p.onSeekYear(c.year)} className="hover:underline" style={{ color: 'var(--accent-gold)' }}>
+                Yr {c.year} · {c.category.replace(/_/g, ' ')}
+              </button>
+              <span className="truncate text-[10px]" style={muted}>{c.settlementName ?? c.factionName ?? c.triggerEventType}</span>
+            </div>
+            <p className="mt-0.5 text-[11px]" style={secondary}>{c.summary}</p>
+            {c.longTermEffect && <div className="mt-0.5 text-[10px]" style={muted}>Legacy: {c.longTermEffect}</div>}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Historical Memories & Myths (${memories.length})`}>
+        {memories.length === 0 && <Empty>No historical memories recorded yet.</Empty>}
+        {memories.slice(0, 25).map((m) => (
+          <div key={m.id} className="rounded border p-2" style={card}>
+            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+              <span className="truncate">{m.subjectName}</span>
+              <span className="shrink-0 text-[10px] tabular-nums" style={{ color: m.distorted ? '#f59e0b' : 'var(--text-muted)' }}>
+                Yr {m.originYear} · {Math.round(m.accuracy * 100)}%{m.distorted ? ' distorted' : ''}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px]" style={secondary}>
+              {m.distorted && m.misinterpretedVersion ? m.misinterpretedVersion : m.narrative}
+            </p>
           </div>
         ))}
       </Section>
@@ -412,6 +627,8 @@ export function OverviewDrawer(props: OverviewDrawerProps) {
         {tab === 'Houses' && <Houses {...props} />}
         {tab === 'Culture & Faith' && <Culture {...props} />}
         {tab === 'Guilds & Orders' && <Guilds {...props} />}
+        {tab === 'Arcane & Lore' && <ArcaneLore {...props} />}
+        {tab === 'History & Memory' && <HistoryMemory {...props} />}
         {tab === 'Wars & Diplomacy' && <Wars {...props} />}
       </div>
     </aside>

@@ -10,6 +10,17 @@ export interface RealmSwatch {
   color: string;
 }
 
+export interface MapSearchResult {
+  id: string;
+  label: string;
+  sublabel: string;
+  kind: 'settlement' | 'ruin' | 'notable';
+  x: number;
+  y: number;
+  settlementId?: number;
+  notableId?: number;
+}
+
 interface MapHudProps {
   mode: MapMode;
   layers: MapLayers;
@@ -17,10 +28,12 @@ interface MapHudProps {
   insets: Insets;
   zoomPct: number;
   realms: RealmSwatch[];
+  searchItems?: MapSearchResult[];
   onMode: (mode: MapMode) => void;
   onLayers: (layers: MapLayers) => void;
   onZoom: (factor: number) => void;
   onFit: () => void;
+  onSelectSearchResult?: (item: MapSearchResult) => void;
 }
 
 const MODES: Array<[MapMode, string]> = [
@@ -37,7 +50,8 @@ const MODE_LAYERS: Partial<Record<MapMode, Array<[keyof MapLayers, string]>>> = 
   diplomacy: [NOTABLES_TOGGLE],
   terrain: [
     ['arcane', 'Arcane (rifts, ley lines, zones)'],
-    ['dungeons', 'Dungeons & ruins'],
+    ['dungeons', 'Dungeons & lairs'],
+    ['institutions', 'Ancient ruins & institutions'],
     ['adventurers', 'Adventurers & quests'],
     NOTABLES_TOGGLE,
   ],
@@ -128,11 +142,33 @@ function Legend({ mode, theme, realms }: { mode: MapMode; theme: ThemeMode; real
   );
 }
 
-export function MapHud({ mode, layers, theme, insets, zoomPct, realms, onMode, onLayers, onZoom, onFit }: MapHudProps) {
+export function MapHud({
+  mode,
+  layers,
+  theme,
+  insets,
+  zoomPct,
+  realms,
+  searchItems = [],
+  onMode,
+  onLayers,
+  onZoom,
+  onFit,
+  onSelectSearchResult,
+}: MapHudProps) {
   const [layersOpen, setLayersOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   // Short screens start with the legend folded so it does not cover the map.
   const [legendOpen, setLegendOpen] = useState(() => window.innerHeight >= 900);
   const toggles = MODE_LAYERS[mode];
+
+  const q = searchQuery.trim().toLowerCase();
+  const matches = q
+    ? searchItems
+        .filter((it) => it.label.toLowerCase().includes(q) || it.sublabel.toLowerCase().includes(q))
+        .slice(0, 8)
+    : [];
 
   return (
     <>
@@ -156,33 +192,85 @@ export function MapHud({ mode, layers, theme, insets, zoomPct, realms, onMode, o
             </button>
           ))}
         </div>
-        {toggles && (
-          <div className="relative">
-            <button
-              type="button"
-              aria-expanded={layersOpen}
-              onClick={() => setLayersOpen((v) => !v)}
-              className="hud-glass rounded-md px-3 py-1.5 text-xs font-medium"
-            >
-              Layers {layersOpen ? '▴' : '▾'}
-            </button>
-            {layersOpen && (
-              <div className="hud-glass absolute left-0 top-full mt-1 w-64 space-y-1.5 rounded-lg p-3 text-xs">
-                {toggles.map(([key, label]) => (
-                  <label key={key} className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={layers[key]}
-                      onChange={() => onLayers({ ...layers, [key]: !layers[key] })}
-                      className="accent-[var(--accent-gold)]"
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {toggles && (
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={layersOpen}
+                onClick={() => setLayersOpen((v) => !v)}
+                className="hud-glass rounded-md px-3 py-1.5 text-xs font-medium"
+              >
+                Layers {layersOpen ? '▴' : '▾'}
+              </button>
+              {layersOpen && (
+                <div className="hud-glass absolute left-0 top-full mt-1 w-64 space-y-1.5 rounded-lg p-3 text-xs">
+                  {toggles.map(([key, label]) => (
+                    <label key={key} className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={layers[key]}
+                        onChange={() => onLayers({ ...layers, [key]: !layers[key] })}
+                        className="accent-[var(--accent-gold)]"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {searchItems.length > 0 && onSelectSearchResult && (
+            <div className="relative">
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setTimeout(() => setSearchFocused(false), 160)}
+                placeholder="Jump to city, realm, ruin..."
+                aria-label="Search map locations"
+                className="hud-glass h-8 w-52 rounded-md px-2.5 text-xs outline-none"
+                style={{ color: 'var(--text-primary)' }}
+              />
+              {searchFocused && q.length > 0 && (
+                <div
+                  className="hud-glass absolute left-0 top-full mt-1 w-64 overflow-hidden rounded-lg border text-xs shadow-lg"
+                  style={{ borderColor: 'var(--border-strong)' }}
+                >
+                  {matches.length === 0 ? (
+                    <div className="px-3 py-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      No matching locations
+                    </div>
+                  ) : (
+                    matches.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          onSelectSearchResult(m);
+                          setSearchQuery('');
+                          setSearchFocused(false);
+                        }}
+                        className="flex w-full items-baseline justify-between gap-2 border-b px-3 py-1.5 text-left last:border-b-0 hover:bg-black/15"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        <span className="truncate font-semibold" style={{ color: 'var(--text-primary)' }}>
+                          {m.label}
+                        </span>
+                        <span className="shrink-0 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                          {m.sublabel}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="absolute z-10 flex flex-col items-end gap-2" style={{ right: insets.right + 12, bottom: insets.bottom + 12 }}>

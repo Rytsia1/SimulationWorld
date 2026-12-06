@@ -253,8 +253,8 @@ class SessionManager:
         target_ticks_per_sec: float = 20.0,
         full_snapshot_interval: int = 10,
         buffer_size: int = 512,
-        checkpoint_interval: int = 50,
-        max_checkpoints: int = 10,
+        checkpoint_interval: int = 100,
+        max_checkpoints: int = 3,
         auto_start: bool = True,
     ) -> SimulationSession:
         session_id = uuid.uuid4().hex[:12]
@@ -332,8 +332,8 @@ class SessionManager:
             capture_snapshot=True,
             full_snapshot_interval=int(cfg.get("full_snapshot_interval", 10)),
             buffer_size=int(cfg.get("buffer_size", 512)),
-            checkpoint_interval=int(cfg.get("checkpoint_interval", 50)),
-            max_checkpoints=int(cfg.get("max_checkpoints", 10)),
+            checkpoint_interval=int(cfg.get("checkpoint_interval", 100)),
+            max_checkpoints=int(cfg.get("max_checkpoints", 3)),
         )
 
         session = SimulationSession(
@@ -369,8 +369,8 @@ class SessionManager:
         target_ticks_per_sec: float = 20.0,
         full_snapshot_interval: int = 10,
         buffer_size: int = 512,
-        checkpoint_interval: int = 50,
-        max_checkpoints: int = 10,
+        checkpoint_interval: int = 100,
+        max_checkpoints: int = 3,
         auto_start: bool = True,
     ) -> SimulationSession:
         """Launch a Live Simulation session initialized from a validated saved generated world (Step 12.5)."""
@@ -422,11 +422,67 @@ class SessionManager:
             for s in self._sessions.values()
         ]
 
-    async def delete_session(self, session_id: str) -> None:
+    async def delete_session(self, session_id: str, *, purge_store: bool = False) -> None:
         session = self._sessions.pop(session_id, None)
-        if session is None:
+        if session is not None:
+            await session.close()
+        elif not purge_store:
             raise KeyError(session_id)
-        await session.close()
+        if purge_store and self.store is not None:
+            self.store.delete_session(session_id)
+
+    async def export_session(self, session_id: str, fmt: str, out_path: str) -> dict[str, Any]:
+        session = self.get_session(session_id)
+        return await session.send_command(
+            "export",
+            extra={"format": fmt, "out_path": out_path},
+            timeout=60.0,
+        )
+
+    async def set_session_cadence(self, session_id: str, target_ticks_per_sec: float) -> dict[str, Any]:
+        session = self.get_session(session_id)
+        return await session.send_command(
+            "set_cadence",
+            extra={"target_ticks_per_sec": float(target_ticks_per_sec)},
+            timeout=5.0,
+        )
+
+    async def get_session_history(
+        self,
+        session_id: str,
+        *,
+        since_event_id: int = 0,
+        include_snapshots: bool = True,
+    ) -> dict[str, Any]:
+        session = self.get_session(session_id)
+        return await session.send_command(
+            "history",
+            extra={
+                "since_event_id": int(since_event_id),
+                "include_snapshots": bool(include_snapshots),
+            },
+            timeout=30.0,
+        )
+
+    def get_storage_stats(self) -> dict[str, Any]:
+        store = self.ensure_store()
+        return store.get_storage_stats(active_session_ids=set(self._sessions.keys()))
+
+    def vacuum_storage(self, *, prune_inactive: bool = False) -> dict[str, Any]:
+        store = self.ensure_store()
+        return store.vacuum(
+            prune_inactive=prune_inactive,
+            active_session_ids=set(self._sessions.keys()),
+        )
+
+    async def delete_persisted_session(self, session_id: str) -> bool:
+        session = self._sessions.pop(session_id, None)
+        if session is not None:
+            await session.close()
+        store = self.ensure_store()
+        meta = store.get_session_meta(session_id)
+        store.delete_session(session_id)
+        return meta is not None or session is not None
 
     async def shutdown_all(self) -> None:
         sessions = list(self._sessions.values())

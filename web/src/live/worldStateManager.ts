@@ -11,6 +11,7 @@ import {
   type BufferRetentionConfig,
   type BufferStats,
   type IngestResult,
+  type WireEventPayload,
   type WorldUpdateMessage,
 } from '../data/updateBuffer';
 import type { LiveRuntimeStatus, LiveWorldMetadataPayload } from './wsClient';
@@ -151,6 +152,68 @@ export class LiveWorldStateManager {
     return result;
   }
 
+  /** Hydrate full historical keyframes & 100% of events from backend `/history` endpoint. */
+  applyHistory(snapshots: readonly SnapshotFrame[], events: readonly WireEventPayload[]): SimulationDataset {
+    this.buffer.hydrateHistory(snapshots, events);
+
+    // Rebuild house, coordinate, and major-event indices across complete hydrated history
+    this.housesByName.clear();
+    this.housesArray = [];
+    this.everBondedSet.clear();
+    this.majorEvents = [];
+    this.majorEventIds.clear();
+
+    for (const frame of this.buffer.getSnapshots()) {
+      const houseCounts = new Map<string, number>();
+      for (const s of frame.settlements) {
+        this.settlementCoords[s.id] = { x: s.x, y: s.y, name: s.name };
+        if (s.status === 'active' && s.house && s.house !== 'Unclaimed') {
+          houseCounts.set(s.house, (houseCounts.get(s.house) ?? 0) + 1);
+          if (s.shielded) this.everBondedSet.add(s.house);
+          const existing = this.housesByName.get(s.house);
+          if (existing) {
+            existing.firstYear = Math.min(existing.firstYear, frame.year);
+            existing.lastYear = Math.max(existing.lastYear, frame.year);
+            existing.dragonbound = existing.dragonbound || s.shielded;
+            existing.peakSettlements = Math.max(existing.peakSettlements, houseCounts.get(s.house) ?? 1);
+          } else {
+            const info: HouseInfo = {
+              name: s.house,
+              dragonbound: s.shielded,
+              firstYear: frame.year,
+              lastYear: frame.year,
+              peakSettlements: 1,
+              eventCount: 0,
+            };
+            this.housesByName.set(s.house, info);
+            this.housesArray.push(info);
+          }
+        }
+      }
+    }
+
+    for (const ev of this.buffer.getEvents()) {
+      if (ev.houseHint) {
+        const h = this.housesByName.get(ev.houseHint);
+        if (h) {
+          h.eventCount += 1;
+          h.lastYear = Math.max(h.lastYear, ev.year);
+        }
+      }
+      if (ev.impactScore >= 8 && !this.majorEventIds.has(ev.id)) {
+        this.majorEventIds.add(ev.id);
+        this.majorEvents.push(ev);
+      }
+    }
+
+    this.metadata = {
+      ...this.metadata,
+      years: Math.max(1, this.buffer.getSimulationYear()),
+      everBondedHouses: Array.from(this.everBondedSet),
+    };
+    return this.getDatasetView();
+  }
+
   /** Merge the on-demand overview payload (notables, realms, wars, ...) into metadata and return a fresh view. */
   setOverview(o: Partial<WorldMetadata>): SimulationDataset {
     this.overview = { ...this.overview, ...o };
@@ -166,7 +229,7 @@ export class LiveWorldStateManager {
       events: this.buffer.getEvents(),
       houses: this.housesArray,
       majorEvents: this.majorEvents,
-      ages: [],
+      ages: this.metadata.ages ?? [],
       settlementCoords: this.settlementCoords,
     };
   }

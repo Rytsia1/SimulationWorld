@@ -30,6 +30,7 @@ from simworld.canon import (
     load_canon_with_overlay,
 )
 from simworld.causality import CausalityTracker
+from simworld.event_calibration import calibrate_impact_score
 from simworld.characters import (
     ensure_ruler_consort,
     get_character_bloodline_lifespan_delta,
@@ -338,16 +339,21 @@ class SimulationEngine:
         self._initialized: bool = False
         self._ticks_completed: int = 0
 
-    def export_state(self) -> dict[str, object]:
-        """Export complete engine & world state (including RNG, cooldowns, counters, indexes, causality)."""
-        return {
-            "format_version": 1,
+    def export_state(self, *, include_history: bool = True) -> dict[str, object]:
+        """Export complete engine & world state (including RNG, cooldowns, counters, indexes, causality).
+
+        When ``include_history=False``, returns a lean ``format_version=2`` state without the
+        append-only ``events``, ``snapshots``, and ``settlement_snapshots`` lists (stored incrementally
+        by ``SessionStore``), recording boundary markers for exact rollback restoration.
+        """
+        state: dict[str, object] = {
+            "format_version": 1 if include_history else 2,
             "config": self.config,
             "rng_state": self.rng.getstate(),
             "world": self.world,
-            "events": self.events,
-            "snapshots": self.snapshots,
-            "settlement_snapshots": self.settlement_snapshots,
+            "events": self.events if include_history else [],
+            "snapshots": self.snapshots if include_history else [],
+            "settlement_snapshots": self.settlement_snapshots if include_history else [],
             "existing_houses": self._existing_houses,
             "dragonbond_attempts": self._dragonbond_attempts,
             "dragonbond_forged_count": self._dragonbond_forged_count,
@@ -367,12 +373,16 @@ class SimulationEngine:
             "initialized": self._initialized,
             "ticks_completed": self._ticks_completed,
         }
+        if not include_history:
+            state["max_event_id"] = self.events[-1].id if self.events else 0
+            state["max_snapshot_year"] = self.snapshots[-1].year if self.snapshots else -1
+        return state
 
     @classmethod
     def from_state(cls, state: dict[str, object]) -> SimulationEngine:
         """Restore a SimulationEngine directly from an exported checkpoint state without replaying history."""
         version = int(state.get("format_version", 0))  # type: ignore[arg-type]
-        if version != 1:
+        if version not in (1, 2):
             raise ValueError(f"Unsupported engine checkpoint format_version: {version}")
 
         engine = cls.__new__(cls)
@@ -450,11 +460,12 @@ class SimulationEngine:
         cause_event_id: int | None = None,
         cause_relation: str | None = None,
     ) -> EventLog:
+        calibrated_impact = calibrate_impact_score(event_type, impact_score, summary)
         ev = EventLog(
             id=len(self.events) + 1,
             year=self.world.year,
             event_type=event_type,
-            impact_score=max(1, min(10, impact_score)),
+            impact_score=calibrated_impact,
             actor_ids=actor_ids or [],
             settlement_id=settlement_id,
             summary=summary,

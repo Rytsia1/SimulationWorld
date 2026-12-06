@@ -515,7 +515,9 @@ def step_fiends_year(
     active_rifts = sorted((r for r in world.abyssal_rifts.values() if r.active), key=lambda r: r.id)
     max_rifts = min(4, max(2, int(round(2.0 * fiend_intensity))))
     rift_start_year = 40 if fiend_intensity > 1.5 else 75
-    if len(active_rifts) < max_rifts and world.year >= rift_start_year:
+    last_rift_year = max((r.opened_year for r in world.abyssal_rifts.values()), default=-9999)
+    rift_cooldown = int(round(90.0 / max(0.5, fiend_intensity)))
+    if len(active_rifts) < max_rifts and world.year >= rift_start_year and (world.year - last_rift_year) >= rift_cooldown:
         bloody_war = any(w.active and w.casualties >= 480 for w in world.wars.values())
         cult_bonus = sum(1 for s in world.living_settlements() if s.is_apocalyptic_cult) * 0.015
         open_prob = clamp(((0.045 if bloody_war else 0.008) + cult_bonus) * fiend_intensity, 0.005, 0.30)

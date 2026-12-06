@@ -5,14 +5,21 @@ import {
   checkpointSimulation,
   createSimulation,
   DEFAULT_API_BASE_URL,
+  deletePersistedSession,
   deleteSimulation,
+  getExportSimulationUrl,
   getOverview,
+  getSimulationHistory,
+  getStorageStats,
   pauseSimulation,
   resumeSimulation,
+  setSimulationCadence,
   SimWorldWebSocketClient,
   stepSimulation,
+  vacuumStorage,
   type LiveRuntimeStatus,
   type ServerWsMessage,
+  type StorageStatsResponse,
   type WsConnectionState,
 } from '../live/wsClient';
 
@@ -42,12 +49,19 @@ export interface LiveSimulationHook {
   attachSession: (sessionId: string) => void;
   pauseBackend: () => Promise<void>;
   resumeBackend: () => Promise<void>;
-  stepBackend: () => Promise<void>;
+  stepBackend: () => Promise<number | null>;
+  setBackendSpeed: (ticksPerSec: number) => Promise<void>;
+  backfillHistory: (includeSnapshots?: boolean) => Promise<void>;
   checkpointBackend: () => Promise<void>;
   disconnectOnly: () => void;
   stopAndDeleteSession: () => Promise<void>;
-  /** Fetch notables/realms/wars/etc. from the backend; resolves to the year it covers (null on failure). */
+  /** Fetch notables/realms/wars/ages/institutions/etc. from the backend; resolves to the year it covers (null on failure). */
   refreshOverview: () => Promise<number | null>;
+  storageStats: StorageStatsResponse | null;
+  refreshStorageStats: () => Promise<void>;
+  compactStorage: (pruneInactive?: boolean) => Promise<void>;
+  removePersistedSession: (sid: string) => Promise<void>;
+  getExportUrl: (format: 'json' | 'db') => string | null;
 }
 
 /**
@@ -67,14 +81,31 @@ export function useLiveSimulation(): LiveSimulationHook {
   const [busy, setBusy] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastCheckpointMessage, setLastCheckpointMessage] = useState<string | null>(null);
+  const [storageStats, setStorageStats] = useState<StorageStatsResponse | null>(null);
 
   const stateManagerRef = useRef<LiveWorldStateManager>(
-    new LiveWorldStateManager({ maxFrames: 600, maxEvents: 2500, importantEventMinImpact: 7 }),
+    new LiveWorldStateManager({ maxFrames: 500, maxEvents: 0, importantEventMinImpact: 7 }),
   );
   const wsClientRef = useRef<SimWorldWebSocketClient | null>(null);
   const displayYearRef = useRef<number>(1);
   const apiBaseUrlRef = useRef<string>(apiBaseUrl);
   apiBaseUrlRef.current = apiBaseUrl;
+  const backfillInFlightRef = useRef<boolean>(false);
+
+  const runHistoryBackfill = useCallback(async (sid: string, baseUrl: string, includeSnapshots = true) => {
+    if (backfillInFlightRef.current) return;
+    backfillInFlightRef.current = true;
+    try {
+      const payload = await getSimulationHistory(baseUrl, sid, 0, includeSnapshots);
+      const view = stateManagerRef.current.applyHistory(payload.snapshots, payload.events);
+      setSimulationYear((prev) => Math.max(prev, payload.simulation_year || 0));
+      setLiveDataset(view);
+    } catch {
+      // Non-fatal: keep live stream running
+    } finally {
+      backfillInFlightRef.current = false;
+    }
+  }, []);
 
   const setDisplayYearHint = useCallback((year: number) => {
     displayYearRef.current = year;
@@ -101,9 +132,14 @@ export function useLiveSimulation(): LiveSimulationHook {
           if (msg.type === 'init') {
             const view = mgr.applyInit(msg.session_id, msg.metadata, msg.status);
             setRuntimeStatus(msg.status);
-            setSimulationYear(Math.max(mgr.getSimulationYear(), msg.status.simulation_year || 0));
+            const initYear = Math.max(mgr.getSimulationYear(), msg.status.simulation_year || 0);
+            setSimulationYear(initYear);
             setLiveDataset(view);
             setErrorMessage(null);
+            // Backfill complete history from Year 1 whenever attaching to an existing/restored session
+            if (initYear > 1) {
+              void runHistoryBackfill(msg.session_id, baseUrl, true);
+            }
             return;
           }
 
@@ -115,6 +151,8 @@ export function useLiveSimulation(): LiveSimulationHook {
 
           if (msg.type === 'resync') {
             setNeedsResync(true);
+            // Recover any missed intermediate chronicles & keyframes from authoritative backend history
+            void runHistoryBackfill(targetSessionId, baseUrl, true);
             return;
           }
 
@@ -221,41 +259,58 @@ export function useLiveSimulation(): LiveSimulationHook {
 
   const pauseBackend = useCallback(async () => {
     if (!sessionId) return;
-    setBusy(true);
     setErrorMessage(null);
     try {
       const res = await pauseSimulation(apiBaseUrlRef.current, sessionId);
       setRuntimeStatus(res.status);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
     }
   }, [sessionId]);
 
   const resumeBackend = useCallback(async () => {
     if (!sessionId) return;
-    setBusy(true);
     setErrorMessage(null);
     try {
       const res = await resumeSimulation(apiBaseUrlRef.current, sessionId);
       setRuntimeStatus(res.status);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
     }
   }, [sessionId]);
 
-  const stepBackend = useCallback(async () => {
-    if (!sessionId) return;
+  const setBackendSpeed = useCallback(
+    async (ticksPerSec: number) => {
+      if (!sessionId) return;
+      try {
+        const res = await setSimulationCadence(apiBaseUrlRef.current, sessionId, ticksPerSec);
+        setRuntimeStatus(res.status);
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [sessionId],
+  );
+
+  const backfillHistory = useCallback(
+    async (includeSnapshots = true) => {
+      if (!sessionId) return;
+      await runHistoryBackfill(sessionId, apiBaseUrlRef.current, includeSnapshots);
+    },
+    [sessionId, runHistoryBackfill],
+  );
+
+  const stepBackend = useCallback(async (): Promise<number | null> => {
+    if (!sessionId) return null;
     setBusy(true);
     setErrorMessage(null);
     try {
       const res = await stepSimulation(apiBaseUrlRef.current, sessionId);
       setRuntimeStatus(res.status);
+      return typeof res.year === 'number' ? res.year : res.status.simulation_year;
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
+      return null;
     } finally {
       setBusy(false);
     }
@@ -317,6 +372,63 @@ export function useLiveSimulation(): LiveSimulationHook {
     }
   }, [closeCurrentSocket, sessionId]);
 
+  const refreshStorageStats = useCallback(async () => {
+    try {
+      const stats = await getStorageStats(apiBaseUrlRef.current);
+      setStorageStats(stats);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const compactStorage = useCallback(async (pruneInactive = false) => {
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const res = await vacuumStorage(apiBaseUrlRef.current, pruneInactive);
+      const mb = (res.reclaimed_bytes / (1024 * 1024)).toFixed(2);
+      setLastCheckpointMessage(
+        `Compacted DB (reclaimed ${mb} MB${res.pruned_sessions.length ? `, pruned ${res.pruned_sessions.length} old` : ''})`,
+      );
+      const stats = await getStorageStats(apiBaseUrlRef.current);
+      setStorageStats(stats);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const removePersistedSession = useCallback(async (sid: string) => {
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      if (sid === sessionId) {
+        closeCurrentSocket();
+        setSessionId(null);
+        setLiveDataset(null);
+        setRuntimeStatus(null);
+        stateManagerRef.current.reset();
+      }
+      await deletePersistedSession(apiBaseUrlRef.current, sid);
+      const stats = await getStorageStats(apiBaseUrlRef.current);
+      setStorageStats(stats);
+      setLastCheckpointMessage(`Deleted session ${sid}`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [closeCurrentSocket, sessionId]);
+
+  const getExportUrl = useCallback(
+    (format: 'json' | 'db') => {
+      if (!sessionId) return null;
+      return getExportSimulationUrl(apiBaseUrlRef.current, sessionId, format);
+    },
+    [sessionId],
+  );
+
   useEffect(() => {
     return () => {
       closeCurrentSocket();
@@ -343,9 +455,16 @@ export function useLiveSimulation(): LiveSimulationHook {
     pauseBackend,
     resumeBackend,
     stepBackend,
+    setBackendSpeed,
+    backfillHistory,
     checkpointBackend,
     disconnectOnly,
     stopAndDeleteSession,
     refreshOverview,
+    storageStats,
+    refreshStorageStats,
+    compactStorage,
+    removePersistedSession,
+    getExportUrl,
   };
 }

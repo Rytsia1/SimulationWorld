@@ -41,7 +41,7 @@ from simworld.politics import GovernmentForm, InstitutionCategory
 from simworld.religion import DoctrineStance, ReligiousInstitutionType
 from simworld.models import Biome, DiplomacyStatus, FactionTier
 from simworld.species import FoodWebRelation, SpeciesCategory, TrophicRole
-from simworld.world_map import Landform, WorldMap
+from simworld.world_map import BIOME_PROFILES, Landform, WorldMap
 
 PERSISTENCE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -69,6 +69,35 @@ CREATE TABLE IF NOT EXISTS session_checkpoints (
 
 CREATE INDEX IF NOT EXISTS idx_session_checkpoints_sid_year
     ON session_checkpoints (session_id, year DESC, checkpoint_id DESC);
+
+CREATE TABLE IF NOT EXISTS session_world_maps (
+    session_id TEXT PRIMARY KEY,
+    byte_size INTEGER NOT NULL,
+    map_blob BLOB NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS session_event_chunks (
+    session_id TEXT NOT NULL,
+    start_event_id INTEGER NOT NULL,
+    end_event_id INTEGER NOT NULL,
+    byte_size INTEGER NOT NULL,
+    payload_blob BLOB NOT NULL,
+    PRIMARY KEY (session_id, start_event_id),
+    FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_event_chunks_sid_end
+    ON session_event_chunks (session_id, end_event_id ASC);
+
+CREATE TABLE IF NOT EXISTS session_snapshots (
+    session_id TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    byte_size INTEGER NOT NULL,
+    payload_blob BLOB NOT NULL,
+    PRIMARY KEY (session_id, year),
+    FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+);
 
 CREATE TABLE IF NOT EXISTS generated_worlds (
     world_id TEXT PRIMARY KEY,
@@ -128,7 +157,7 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _encode_value(obj: Any) -> Any:
+def _encode_value(obj: Any, *, omit_world_map: bool = False) -> Any:
     if isinstance(obj, Enum):
         cls_name = type(obj).__name__
         if cls_name not in _ENUM_REGISTRY:
@@ -137,6 +166,8 @@ def _encode_value(obj: Any) -> Any:
     if obj is None or isinstance(obj, (bool, int, float, str)):
         return obj
     if isinstance(obj, WorldMap):
+        if omit_world_map:
+            return None
         return {
             "__world_map__": True,
             "width": obj.width,
@@ -163,18 +194,26 @@ def _encode_value(obj: Any) -> Any:
             raise TypeError(f"Unsupported dataclass for checkpoint serialization: {cls_name}")
         return {
             "__dc__": cls_name,
-            "f": {f.name: _encode_value(getattr(obj, f.name)) for f in fields(obj)},
+            "f": {
+                f.name: _encode_value(getattr(obj, f.name), omit_world_map=omit_world_map)
+                for f in fields(obj)
+            },
         }
     if isinstance(obj, list):
-        return [_encode_value(x) for x in obj]
+        return [_encode_value(x, omit_world_map=omit_world_map) for x in obj]
     if isinstance(obj, tuple):
-        return {"__tuple__": [_encode_value(x) for x in obj]}
+        return {"__tuple__": [_encode_value(x, omit_world_map=omit_world_map) for x in obj]}
     if isinstance(obj, set):
-        return {"__set__": [_encode_value(x) for x in obj]}
+        return {"__set__": [_encode_value(x, omit_world_map=omit_world_map) for x in obj]}
     if isinstance(obj, dict):
         if all(type(k) is str and not k.startswith("__") for k in obj.keys()):
-            return {k: _encode_value(v) for k, v in obj.items()}
-        return {"__dict__": [[_encode_value(k), _encode_value(v)] for k, v in obj.items()]}
+            return {k: _encode_value(v, omit_world_map=omit_world_map) for k, v in obj.items()}
+        return {
+            "__dict__": [
+                [_encode_value(k, omit_world_map=omit_world_map), _encode_value(v, omit_world_map=omit_world_map)]
+                for k, v in obj.items()
+            ]
+        }
     raise TypeError(f"Unsupported object type in checkpoint state: {type(obj).__name__}")
 
 
@@ -224,11 +263,43 @@ def _decode_value(obj: Any) -> Any:
     return obj
 
 
-def serialize_engine_state(state: dict[str, Any]) -> bytes:
+def serialize_engine_state(state: dict[str, Any], *, omit_world_map: bool = False) -> bytes:
     """Serialize exported SimulationEngine state into a compact zlib-compressed typed JSON blob."""
-    encoded = _encode_value(state)
+    encoded = _encode_value(state, omit_world_map=omit_world_map)
     raw = json.dumps(encoded, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return zlib.compress(raw, level=6)
+
+
+def serialize_typed_blob(obj: Any) -> bytes:
+    """Serialize any supported typed dataclass/WorldMap/collection into a zlib-compressed JSON blob."""
+    encoded = _encode_value(obj)
+    raw = json.dumps(encoded, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return zlib.compress(raw, level=6)
+
+
+def deserialize_typed_blob(blob: bytes) -> Any:
+    """Deserialize a zlib-compressed typed JSON blob produced by serialize_typed_blob()."""
+    raw = zlib.decompress(blob).decode("utf-8")
+    return _decode_value(json.loads(raw))
+
+
+def _reapply_corrupted_tiles(world: Any) -> None:
+    """Re-apply active corrupted_tiles overrides onto a restored static WorldMap."""
+    wm = getattr(world, "world_map", None)
+    corrupted = getattr(world, "corrupted_tiles", None)
+    if wm is None or not corrupted:
+        return
+    prof = BIOME_PROFILES[Biome.CORRUPTED_WASTELAND]
+    for (tx, ty) in corrupted.keys():
+        if 0 <= tx < wm.width and 0 <= ty < wm.height:
+            tile = wm.tile_at(tx, ty)
+            tile.biome = Biome.CORRUPTED_WASTELAND
+            tile.base_food_yield = prof.base_food_yield
+            tile.base_defense = prof.base_defense
+            tile.mineral_richness = prof.mineral_richness
+            tile.disaster_risk = prof.disaster_risk
+            tile.carrying_capacity = prof.carrying_capacity
+            tile.is_danger_zone = True
 
 
 def deserialize_engine_state(blob: bytes) -> dict[str, Any]:
@@ -437,12 +508,18 @@ class SessionStore:
         seq: int = 0,
         status: str = "PAUSED",
         reason: str = "manual",
-        max_checkpoints: int = 10,
+        max_checkpoints: int = 3,
         config: dict[str, Any] | None = None,
     ) -> CheckpointInfo:
-        """Persist a full lossless engine checkpoint and enforce rolling checkpoint retention."""
-        state = engine.export_state()
-        blob = serialize_engine_state(state)
+        """Persist a lossless incremental v2 engine checkpoint and enforce rolling retention.
+
+        Static WorldMap tiles are persisted once per session in ``session_world_maps``;
+        append-only ``events``, ``snapshots``, and ``settlement_snapshots`` are persisted
+        incrementally in ``session_events`` and ``session_snapshots``; each checkpoint row
+        only stores compact active mutable world state.
+        """
+        state = engine.export_state(include_history=False)
+        blob = serialize_engine_state(state, omit_world_map=True)
         now = _utc_now_iso()
         year = engine.world.year if engine._ticks_completed > 0 else 0
 
@@ -479,6 +556,106 @@ class SessionStore:
                     (year, status, seq, now, session_id),
                 )
 
+            # 1. Persist immutable WorldMap once per session (restoring any currently corrupted tiles temporarily)
+            has_map = conn.execute(
+                "SELECT 1 FROM session_world_maps WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if not has_map and engine.world.world_map is not None:
+                wm = engine.world.world_map
+                corrupted = engine.world.corrupted_tiles
+                saved_corrupted: list[tuple[Any, Any]] = []
+                if corrupted:
+                    for (tx, ty), (orig_biome, _heal_yr) in corrupted.items():
+                        if 0 <= tx < wm.width and 0 <= ty < wm.height:
+                            tile = wm.tile_at(tx, ty)
+                            saved_corrupted.append((
+                                tile,
+                                (
+                                    tile.biome,
+                                    tile.base_food_yield,
+                                    tile.base_defense,
+                                    tile.mineral_richness,
+                                    tile.disaster_risk,
+                                    tile.carrying_capacity,
+                                    tile.is_danger_zone,
+                                ),
+                            ))
+                            prof = BIOME_PROFILES[orig_biome]
+                            tile.biome = orig_biome
+                            tile.base_food_yield = prof.base_food_yield
+                            tile.base_defense = prof.base_defense
+                            tile.mineral_richness = prof.mineral_richness
+                            tile.disaster_risk = prof.disaster_risk
+                            tile.carrying_capacity = prof.carrying_capacity
+                            tile.is_danger_zone = (orig_biome == Biome.VOLCANIC) or (
+                                orig_biome not in (Biome.OCEAN, Biome.UNDERGROUND)
+                                and tx >= engine.world.danger_corridor_x
+                            )
+                try:
+                    map_blob = serialize_typed_blob(wm)
+                finally:
+                    for tile, orig_vals in saved_corrupted:
+                        (
+                            tile.biome,
+                            tile.base_food_yield,
+                            tile.base_defense,
+                            tile.mineral_richness,
+                            tile.disaster_risk,
+                            tile.carrying_capacity,
+                            tile.is_danger_zone,
+                        ) = orig_vals
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO session_world_maps (session_id, byte_size, map_blob)
+                    VALUES (?, ?, ?)
+                    """,
+                    (session_id, len(map_blob), sqlite3.Binary(map_blob)),
+                )
+
+            # 2. Incrementally append new events as one zlib-compressed chunk since last checkpoint
+            row_max_ev = conn.execute(
+                "SELECT COALESCE(MAX(end_event_id), 0) AS m FROM session_event_chunks WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            last_ev_id = int(row_max_ev["m"]) if row_max_ev is not None else 0
+            new_events = [ev for ev in engine.events if ev.id > last_ev_id]
+            if new_events:
+                ev_blob = serialize_typed_blob(new_events)
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO session_event_chunks (
+                        session_id, start_event_id, end_event_id, byte_size, payload_blob
+                    ) VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (session_id, new_events[0].id, new_events[-1].id, len(ev_blob), sqlite3.Binary(ev_blob)),
+                )
+
+            # 3. Incrementally append new yearly + settlement snapshots grouped by year
+            row_max_snap = conn.execute(
+                "SELECT COALESCE(MAX(year), -1) AS m FROM session_snapshots WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            last_snap_year = int(row_max_snap["m"]) if row_max_snap is not None else -1
+            new_snaps = [sn for sn in engine.snapshots if sn.year > last_snap_year]
+            if new_snaps:
+                ss_by_year: dict[int, list[Any]] = {}
+                for ss in engine.settlement_snapshots:
+                    if ss.year > last_snap_year:
+                        ss_by_year.setdefault(ss.year, []).append(ss)
+                snap_rows = []
+                for sn in new_snaps:
+                    s_blob = serialize_typed_blob({"s": sn, "ss": ss_by_year.get(sn.year, [])})
+                    snap_rows.append((session_id, sn.year, len(s_blob), sqlite3.Binary(s_blob)))
+                conn.executemany(
+                    """
+                    INSERT OR REPLACE INTO session_snapshots (session_id, year, byte_size, payload_blob)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    snap_rows,
+                )
+
+            # 4. Insert lean active-state checkpoint row
             cur = conn.execute(
                 """
                 INSERT INTO session_checkpoints (
@@ -582,6 +759,53 @@ class SessionStore:
             byte_size=int(row["byte_size"]),
         )
         state = deserialize_engine_state(bytes(row["state_blob"]))
+
+        # Reassemble normalized v2 checkpoints (static WorldMap + incremental events/snapshots)
+        if int(state.get("format_version", 1)) == 2:
+            max_ev_id = int(state.get("max_event_id", 0))
+            max_snap_year = int(state.get("max_snapshot_year", -1))
+            with self._lock, self._connect() as conn:
+                map_row = conn.execute(
+                    "SELECT map_blob FROM session_world_maps WHERE session_id = ?",
+                    (session_id,),
+                ).fetchone()
+                ev_rows = conn.execute(
+                    """
+                    SELECT payload_blob FROM session_event_chunks
+                    WHERE session_id = ? AND start_event_id <= ?
+                    ORDER BY start_event_id ASC
+                    """,
+                    (session_id, max_ev_id),
+                ).fetchall()
+                snap_rows = conn.execute(
+                    """
+                    SELECT payload_blob FROM session_snapshots
+                    WHERE session_id = ? AND year <= ?
+                    ORDER BY year ASC
+                    """,
+                    (session_id, max_snap_year),
+                ).fetchall()
+
+            if map_row is not None and state.get("world") is not None:
+                state["world"].world_map = deserialize_typed_blob(bytes(map_row["map_blob"]))
+                _reapply_corrupted_tiles(state["world"])
+
+            restored_events: list[Any] = []
+            for r in ev_rows:
+                chunk = deserialize_typed_blob(bytes(r["payload_blob"]))
+                for ev in chunk:
+                    if ev.id <= max_ev_id:
+                        restored_events.append(ev)
+            state["events"] = restored_events
+            snaps: list[Any] = []
+            s_snaps: list[Any] = []
+            for r in snap_rows:
+                bundle = deserialize_typed_blob(bytes(r["payload_blob"]))
+                snaps.append(bundle["s"])
+                s_snaps.extend(bundle.get("ss", []))
+            state["snapshots"] = snaps
+            state["settlement_snapshots"] = s_snaps
+
         return info, state
 
     def restore_engine(
@@ -731,3 +955,122 @@ class SessionStore:
             )
             conn.commit()
             return int(cur.lastrowid)
+
+    def get_storage_stats(self, active_session_ids: set[str] | None = None) -> dict[str, Any]:
+        """Return SQLite file size and per-session checkpoint/map/history storage breakdown."""
+        active_set = active_session_ids or set()
+        db_bytes = self.db_path.stat().st_size if self.db_path.exists() else 0
+        wal_path = Path(f"{self.db_path}-wal")
+        wal_bytes = wal_path.stat().st_size if wal_path.exists() else 0
+
+        with self._lock, self._connect() as conn:
+            sess_rows = conn.execute(
+                """
+                SELECT s.session_id, s.seed, s.current_year, s.status, s.updated_at,
+                       COALESCE(c.cnt, 0) AS ckpt_count,
+                       COALESCE(c.bytes, 0) AS ckpt_bytes,
+                       COALESCE(m.bytes, 0) AS map_bytes,
+                       COALESCE(ev.bytes, 0) AS event_bytes,
+                       COALESCE(sn.bytes, 0) AS snap_bytes
+                FROM sessions s
+                LEFT JOIN (
+                    SELECT session_id, COUNT(*) AS cnt, SUM(byte_size) AS bytes
+                    FROM session_checkpoints GROUP BY session_id
+                ) c ON c.session_id = s.session_id
+                LEFT JOIN (
+                    SELECT session_id, byte_size AS bytes
+                    FROM session_world_maps
+                ) m ON m.session_id = s.session_id
+                LEFT JOIN (
+                    SELECT session_id, SUM(byte_size) AS bytes
+                    FROM session_event_chunks GROUP BY session_id
+                ) ev ON ev.session_id = s.session_id
+                LEFT JOIN (
+                    SELECT session_id, SUM(byte_size) AS bytes
+                    FROM session_snapshots GROUP BY session_id
+                ) sn ON sn.session_id = s.session_id
+                ORDER BY s.updated_at DESC
+                """
+            ).fetchall()
+            gw_row = conn.execute(
+                "SELECT COUNT(*) AS cnt, COALESCE(SUM(byte_size), 0) AS bytes FROM generated_worlds"
+            ).fetchone()
+
+        sessions_out = []
+        total_checkpoints = 0
+        for r in sess_rows:
+            sid = str(r["session_id"])
+            ckpt_cnt = int(r["ckpt_count"])
+            total_checkpoints += ckpt_cnt
+            ckpt_b = int(r["ckpt_bytes"])
+            map_b = int(r["map_bytes"])
+            hist_b = int(r["event_bytes"]) + int(r["snap_bytes"])
+            sessions_out.append(
+                {
+                    "session_id": sid,
+                    "seed": int(r["seed"]),
+                    "current_year": int(r["current_year"]),
+                    "status": str(r["status"]),
+                    "active": sid in active_set,
+                    "updated_at": str(r["updated_at"]),
+                    "checkpoint_count": ckpt_cnt,
+                    "checkpoint_bytes": ckpt_b,
+                    "map_bytes": map_b,
+                    "history_bytes": hist_b,
+                    "total_bytes": ckpt_b + map_b + hist_b,
+                }
+            )
+
+        return {
+            "db_path": str(self.db_path),
+            "db_bytes": db_bytes,
+            "wal_bytes": wal_bytes,
+            "total_disk_bytes": db_bytes + wal_bytes,
+            "session_count": len(sessions_out),
+            "total_checkpoints": total_checkpoints,
+            "generated_worlds_count": int(gw_row["cnt"]) if gw_row else 0,
+            "generated_worlds_bytes": int(gw_row["bytes"]) if gw_row else 0,
+            "sessions": sessions_out,
+        }
+
+    def vacuum(
+        self,
+        *,
+        prune_inactive: bool = False,
+        active_session_ids: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Optionally prune inactive persisted sessions, checkpoint WAL, and VACUUM SQLite."""
+        active_set = active_session_ids or set()
+        before_bytes = (self.db_path.stat().st_size if self.db_path.exists() else 0) + (
+            Path(f"{self.db_path}-wal").stat().st_size if Path(f"{self.db_path}-wal").exists() else 0
+        )
+        pruned_ids: list[str] = []
+
+        with self._lock:
+            if prune_inactive:
+                with self._connect() as conn:
+                    rows = conn.execute("SELECT session_id FROM sessions").fetchall()
+                    for r in rows:
+                        sid = str(r["session_id"])
+                        if sid not in active_set:
+                            conn.execute("DELETE FROM sessions WHERE session_id = ?", (sid,))
+                            pruned_ids.append(sid)
+
+            # VACUUM requires autocommit mode (isolation_level=None)
+            conn = sqlite3.connect(str(self.db_path), timeout=30.0, isolation_level=None)
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                conn.execute("VACUUM;")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            finally:
+                conn.close()
+
+        after_bytes = (self.db_path.stat().st_size if self.db_path.exists() else 0) + (
+            Path(f"{self.db_path}-wal").stat().st_size if Path(f"{self.db_path}-wal").exists() else 0
+        )
+        return {
+            "before_bytes": before_bytes,
+            "after_bytes": after_bytes,
+            "reclaimed_bytes": max(0, before_bytes - after_bytes),
+            "pruned_sessions": pruned_ids,
+        }

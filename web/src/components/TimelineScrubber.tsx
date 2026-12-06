@@ -31,6 +31,7 @@ interface TimelineScrubberProps {
   lagYears?: number;
   onChangeYear: (year: number) => void;
   onTogglePlay: () => void;
+  onStepYear?: () => void;
   onChangeSpeed: (speed: PlaybackSpeed) => void;
   onJumpPrevMajor: () => void;
   onJumpNextMajor: () => void;
@@ -55,6 +56,7 @@ export const TimelineScrubber = memo(function TimelineScrubber({
   lagYears = 0,
   onChangeYear,
   onTogglePlay,
+  onStepYear,
   onChangeSpeed,
   onJumpPrevMajor,
   onJumpNextMajor,
@@ -99,45 +101,62 @@ export const TimelineScrubber = memo(function TimelineScrubber({
     >
       {/* Dynamic Ages Segmented Era Bar (click any era to jump to its start) */}
       {ages.length > 0 && (
-        <div
-          className="mx-1 flex h-6 overflow-hidden rounded border"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            backgroundColor: 'var(--bg-ground)',
-          }}
-          role="navigation"
-          aria-label="Dynamic historical ages"
-        >
-          {ages.map((age) => {
-            const span = Math.max(1, age.endYear - age.startYear);
-            const widthPct = (span / Math.max(1, maxYear)) * 100;
-            const isActive = activeAge?.index === age.index;
-            return (
-              <button
-                key={age.index}
-                type="button"
-                onClick={() => onChangeYear(age.startYear)}
-                title={`Era ${age.roman}: ${age.name} (Yr ${age.startYear.toLocaleString()}–${age.endYear.toLocaleString()}) — ${age.summary}`}
-                className="relative flex h-full items-center justify-center overflow-hidden border-r px-1.5 text-[10px] transition-opacity last:border-r-0 hover:opacity-100"
-                style={{
-                  width: `${widthPct}%`,
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: isActive
-                    ? `${age.color}${theme === 'dark' ? '38' : '2e'}`
-                    : `${age.color}${theme === 'dark' ? '18' : '14'}`,
-                  color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  opacity: isActive ? 1 : 0.78,
-                  boxShadow: isActive ? `inset 0 -2px 0 ${age.color}` : undefined,
-                }}
-              >
-                {widthPct >= 7.5 && (
-                  <span className="truncate font-atlas font-semibold tracking-tight">
-                    {widthPct >= 14 ? `${age.roman}. ${age.name}` : age.roman}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <div className="mx-1 space-y-1">
+          {activeAge && (
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="truncate font-atlas font-semibold" style={{ color: activeAge.color }}>
+                Era {activeAge.roman}: {activeAge.name}{' '}
+                <span className="font-sans font-normal" style={{ color: 'var(--text-muted)' }}>
+                  (Yr {activeAge.startYear.toLocaleString()}–{activeAge.endYear.toLocaleString()})
+                </span>
+              </span>
+              {activeAge.stats && (
+                <span className="hidden shrink-0 text-[10px] tabular-nums sm:inline" style={{ color: 'var(--text-muted)' }}>
+                  {activeAge.stats.wars} wars · {activeAge.stats.discoveries} discoveries · {activeAge.stats.disasters} crises
+                </span>
+              )}
+            </div>
+          )}
+          <div
+            className="flex h-6 overflow-hidden rounded border"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-ground)',
+            }}
+            role="navigation"
+            aria-label="Dynamic historical ages"
+          >
+            {ages.map((age) => {
+              const span = Math.max(1, age.endYear - age.startYear);
+              const widthPct = (span / Math.max(1, maxYear)) * 100;
+              const isActive = activeAge?.index === age.index;
+              return (
+                <button
+                  key={age.index}
+                  type="button"
+                  onClick={() => onChangeYear(age.startYear)}
+                  title={`Era ${age.roman}: ${age.name} (Yr ${age.startYear.toLocaleString()}–${age.endYear.toLocaleString()}) — ${age.narrative || age.summary}`}
+                  className="relative flex h-full items-center justify-center overflow-hidden border-r px-1.5 text-[10px] transition-opacity last:border-r-0 hover:opacity-100"
+                  style={{
+                    width: `${widthPct}%`,
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: isActive
+                      ? `${age.color}${theme === 'dark' ? '38' : '2e'}`
+                      : `${age.color}${theme === 'dark' ? '18' : '14'}`,
+                    color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    opacity: isActive ? 1 : 0.78,
+                    boxShadow: isActive ? `inset 0 -2px 0 ${age.color}` : undefined,
+                  }}
+                >
+                  {widthPct >= 7.5 && (
+                    <span className="truncate font-atlas font-semibold tracking-tight">
+                      {widthPct >= 14 ? `${age.roman}. ${age.name}` : age.roman}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -227,28 +246,32 @@ export const TimelineScrubber = memo(function TimelineScrubber({
           <button
             type="button"
             onClick={onTogglePlay}
-            className="inline-flex h-9 min-w-[116px] items-center justify-center gap-1.5 rounded px-3.5 text-xs font-semibold"
+            className="inline-flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded px-3.5 text-xs font-semibold"
             style={{
               backgroundColor: 'var(--accent-gold)',
               color: theme === 'dark' ? '#120e07' : '#fffdf8',
             }}
             title={
               isLiveMode
-                ? 'Pause or resume frontend animation only — backend simulation keeps running (Shortcut: Space)'
+                ? 'Play or pause simulation and animation together (Shortcut: Space)'
                 : 'Play or pause timeline (Shortcut: Space)'
             }
           >
             {playing ? <PauseIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
-            <span>
-              {isLiveMode
-                ? playing
-                  ? 'Pause Animation'
-                  : 'Resume Animation'
-                : playing
-                  ? 'Pause'
-                  : 'Play'}
-            </span>
+            <span>{playing ? 'Pause' : 'Play'}</span>
           </button>
+
+          {onStepYear && (
+            <button
+              type="button"
+              onClick={onStepYear}
+              className="inline-flex h-9 items-center gap-1 rounded border px-2.5 text-xs font-medium hover:bg-black/15"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              title="Advance simulation and timeline by exactly +1 year"
+            >
+              <span>+1 Yr</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -299,14 +322,32 @@ export const TimelineScrubber = memo(function TimelineScrubber({
                 backgroundColor: 'var(--bg-ground)',
                 color: 'var(--text-primary)',
               }}
-              title={statusMeta.description}
+              title={
+                playing
+                  ? followLive || isAtLiveEdge
+                    ? 'Simulation and animation are running together in sync'
+                    : 'Replaying saved history — live simulation resumes automatically at the frontier'
+                  : 'Simulation and animation are paused'
+              }
               role="status"
             >
               <span
                 className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: statusMeta.dotColor }}
+                style={{
+                  backgroundColor: !playing
+                    ? '#94a3b8'
+                    : followLive || isAtLiveEdge
+                      ? '#22c55e'
+                      : '#38bdf8',
+                }}
               />
-              <span>{statusMeta.label}</span>
+              <span>
+                {!playing
+                  ? 'Paused'
+                  : followLive || isAtLiveEdge
+                    ? 'Synced Live'
+                    : 'Replaying History'}
+              </span>
             </span>
           )}
         </div>
@@ -335,16 +376,16 @@ export const TimelineScrubber = memo(function TimelineScrubber({
           </div>
         )}
 
-        {/* Animation speed selector (frontend controller only) */}
+        {/* Unified speed selector (syncs simulation & animation) */}
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Anim Speed
+            Speed
           </span>
           <div
             className="inline-flex rounded border p-0.5"
             style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-ground)' }}
             role="group"
-            aria-label="Animation speed"
+            aria-label="Simulation and animation speed"
           >
             {SPEEDS.map((s) => {
               const active = speed === s;

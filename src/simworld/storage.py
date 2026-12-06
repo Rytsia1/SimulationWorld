@@ -3803,13 +3803,21 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
     from simworld.extractor import extract_dynamic_ages_from_events
     from simworld.notables import build_notables
     from simworld.overview import (
+        serialize_ancient_civilizations,
+        serialize_ancient_settlements,
         serialize_arcane_orders,
+        serialize_artifacts,
         serialize_cultures,
         serialize_factions,
         serialize_guilds,
+        serialize_historical_consequences,
+        serialize_historical_memories,
+        serialize_institutions,
         serialize_languages,
+        serialize_magical_discoveries,
         serialize_noble_houses,
         serialize_pantheon,
+        serialize_urban_districts,
         serialize_wars,
     )
 
@@ -3913,26 +3921,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 }
                 for d in world.dead_magic_zones.values()
             ],
-            "artifacts": [
-                {
-                    "id": a.id,
-                    "name": a.name,
-                    "archetype": a.archetype,
-                    "isCursed": a.is_cursed,
-                    "originYear": a.origin_year,
-                    "creatorName": a.creator_name,
-                    "creatorRace": a.creator_race,
-                    "originDeed": a.origin_deed,
-                    "status": a.status,
-                    "bonusSummary": a.bonus_summary,
-                    "timesLooted": a.times_looted,
-                    "timesBuried": a.times_buried,
-                    "timesRediscovered": a.times_rediscovered,
-                    "longestBurialYears": a.longest_burial_years,
-                    "history": a.history,
-                }
-                for a in sorted(world.artifacts.values(), key=lambda x: x.id)
-            ],
+            "artifacts": serialize_artifacts(world),
             "pantheon": serialize_pantheon(world),
             "leyLines": [
                 {
@@ -3966,31 +3955,13 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
             "factions": serialize_factions(world),
             "wars": serialize_wars(world),
             "nobleHouses": serialize_noble_houses(world),
-            "ancientCivilizations": [
-                {
-                    "id": c.id,
-                    "name": c.name,
-                    "archetype": c.archetype,
-                    "raceLabel": c.race_label,
-                    "riseYear": c.rise_year,
-                    "fallYear": c.fall_year,
-                    "fallCause": c.fall_cause,
-                    "ruinName": c.ruin_name,
-                    "artifactName": c.artifact_name,
-                    "languageName": c.language_name,
-                    "secretId": c.secret_id,
-                    "secretName": c.secret_name,
-                    "secretEffect": c.secret_effect,
-                    "decipherProgress": round(c.decipher_progress, 1),
-                    "languageDeciphered": c.language_deciphered,
-                    "decipheredYear": c.deciphered_year,
-                    "decipheredByName": c.deciphered_by_name,
-                    "secretUnlocked": c.secret_unlocked,
-                    "secretUnlockedYear": c.secret_unlocked_year,
-                    "backfiresCount": c.backfires_count,
-                }
-                for c in world.ancient_civilizations.values()
-            ],
+            "ancientCivilizations": serialize_ancient_civilizations(world),
+            "ancientSettlements": serialize_ancient_settlements(world),
+            "institutions": serialize_institutions(world),
+            "discoveries": serialize_magical_discoveries(world),
+            "memories": serialize_historical_memories(world),
+            "consequences": serialize_historical_consequences(world),
+            "urbanDistricts": serialize_urban_districts(world),
             "cultures": serialize_cultures(world),
             "languages": serialize_languages(world),
             "socialNetwork": {

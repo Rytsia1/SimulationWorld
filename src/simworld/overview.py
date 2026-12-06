@@ -193,9 +193,275 @@ def serialize_wars(world: World) -> list[dict[str, Any]]:
     ]
 
 
+def serialize_artifacts(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": a.id,
+            "name": a.name,
+            "archetype": a.archetype,
+            "isCursed": a.is_cursed,
+            "originYear": a.origin_year,
+            "creatorName": a.creator_name,
+            "creatorRace": a.creator_race,
+            "originDeed": a.origin_deed,
+            "status": a.status,
+            "bonusSummary": a.bonus_summary,
+            "timesLooted": a.times_looted,
+            "timesBuried": a.times_buried,
+            "timesRediscovered": a.times_rediscovered,
+            "longestBurialYears": a.longest_burial_years,
+            "history": a.history,
+        }
+        for a in sorted(world.artifacts.values(), key=lambda x: x.id)
+    ]
+
+
+def serialize_ancient_civilizations(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": c.id,
+            "name": c.name,
+            "archetype": c.archetype,
+            "raceLabel": c.race_label,
+            "riseYear": c.rise_year,
+            "fallYear": c.fall_year,
+            "fallCause": c.fall_cause,
+            "ruinName": c.ruin_name,
+            "artifactName": c.artifact_name,
+            "languageName": c.language_name,
+            "secretId": c.secret_id,
+            "secretName": c.secret_name,
+            "secretEffect": c.secret_effect,
+            "decipherProgress": round(c.decipher_progress, 1),
+            "languageDeciphered": c.language_deciphered,
+            "decipheredYear": c.deciphered_year,
+            "decipheredByName": c.deciphered_by_name,
+            "secretUnlocked": c.secret_unlocked,
+            "secretUnlockedYear": c.secret_unlocked_year,
+            "backfiresCount": c.backfires_count,
+        }
+        for c in world.ancient_civilizations.values()
+    ]
+
+
+def serialize_ancient_settlements(world: World) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for a in sorted(world.ancient_settlements.values(), key=lambda x: getattr(x, "id", 0)):
+        out.append(
+            {
+                "id": int(getattr(a, "id", 0)),
+                "name": str(getattr(a, "name", "")),
+                "ancientCivId": str(getattr(a, "ancient_civ_id", "")),
+                "role": str(getattr(a, "role", "")),
+                "ruinType": getattr(getattr(a, "ruin_type", ""), "value", str(getattr(a, "ruin_type", ""))),
+                "biome": getattr(getattr(a, "biome", ""), "value", str(getattr(a, "biome", ""))),
+                "x": float(getattr(a, "x", 0.0)),
+                "y": float(getattr(a, "y", 0.0)),
+                "foundedYear": int(getattr(a, "founded_year", 0)),
+                "abandonedYear": int(getattr(a, "abandoned_year", 0)),
+                "peakPopulation": int(getattr(a, "peak_population", 0)),
+                "abandonmentCause": str(getattr(a, "abandonment_cause", "")),
+            }
+        )
+    return out
+
+
+def serialize_institutions(world: World) -> list[dict[str, Any]]:
+    """Unified list of Political, Religious, and Arcane institutions."""
+    out: list[dict[str, Any]] = []
+
+    for f in sorted(world.factions.values(), key=lambda x: x.id):
+        if f.is_planar:
+            continue
+        prof = getattr(f, "political_profile", None)
+        if prof is None:
+            continue
+        cap_id = f.capital_settlement_id
+        cap = world.settlements.get(cap_id) if cap_id else None
+        for inst in getattr(prof, "institutions", []) or []:
+            cat = getattr(inst, "category", "")
+            out.append(
+                {
+                    "id": f"pol-{f.id}-{getattr(inst, 'id', '')}",
+                    "kind": "political",
+                    "name": str(getattr(inst, "name", "")),
+                    "institutionType": getattr(cat, "value", str(cat)),
+                    "settlementId": cap_id,
+                    "settlementName": cap.name if cap else None,
+                    "factionId": f.id,
+                    "factionName": f.name,
+                    "influence": round(float(getattr(inst, "influence", 0.0)), 1),
+                    "prestige": round(float(getattr(inst, "loyalty", 0.0)), 1),
+                    "foundedYear": f.founded_year,
+                    "active": f.alive,
+                    "summary": str(getattr(inst, "summary", "")),
+                }
+            )
+
+    for r in sorted(world.religious_institutions.values(), key=lambda x: getattr(x, "id", 0)):
+        sid = getattr(r, "settlement_id", None)
+        s = world.settlements.get(sid) if sid else None
+        itype = getattr(r, "institution_type", "")
+        deity = world.pantheon.get(getattr(r, "deity_id", ""))
+        out.append(
+            {
+                "id": f"rel-{getattr(r, 'id', 0)}",
+                "kind": "religious",
+                "name": str(getattr(r, "name", "")),
+                "institutionType": getattr(itype, "value", str(itype)),
+                "settlementId": sid,
+                "settlementName": s.name if s else None,
+                "deityName": deity.name if deity else None,
+                "sectName": str(getattr(r, "sect_name", "")),
+                "leaderTitle": str(getattr(r, "leader_title", "")),
+                "prestige": round(float(getattr(r, "prestige", 0.0)), 1),
+                "foundedYear": int(getattr(r, "founded_year", 0)),
+                "active": bool(getattr(r, "active", True)),
+                "summary": str(getattr(r, "notes", "")),
+            }
+        )
+
+    for a in sorted(world.arcane_institutions.values(), key=lambda x: getattr(x, "id", 0)):
+        sid = getattr(a, "settlement_id", None)
+        s = world.settlements.get(sid) if sid else None
+        itype = getattr(a, "institution_type", "")
+        out.append(
+            {
+                "id": f"arc-{getattr(a, 'id', 0)}",
+                "kind": "arcane",
+                "name": str(getattr(a, "name", "")),
+                "institutionType": getattr(itype, "value", str(itype)),
+                "settlementId": sid,
+                "settlementName": s.name if s else None,
+                "school": str(getattr(a, "school", "")),
+                "leaderTitle": str(getattr(a, "headmaster_title", "")),
+                "prestige": round(float(getattr(a, "prestige", 0.0)), 1),
+                "discoveriesCount": int(getattr(a, "discoveries_count", 0)),
+                "foundedYear": int(getattr(a, "founded_year", 0)),
+                "active": bool(getattr(a, "active", True)),
+                "summary": f"Research capacity {round(float(getattr(a, 'research_capacity', 0.0)), 1)}",
+            }
+        )
+
+    return out
+
+
+def serialize_magical_discoveries(world: World, limit: int = 120) -> list[dict[str, Any]]:
+    rows = sorted(
+        world.magical_discoveries.values(),
+        key=lambda d: (int(getattr(d, "tier", 1)), int(getattr(d, "discovered_year", 0))),
+        reverse=True,
+    )[:limit]
+    out: list[dict[str, Any]] = []
+    for d in rows:
+        sid = getattr(d, "settlement_id", None)
+        s = world.settlements.get(sid) if sid else None
+        cat = getattr(d, "category", "")
+        out.append(
+            {
+                "id": int(getattr(d, "id", 0)),
+                "name": str(getattr(d, "name", "")),
+                "category": getattr(cat, "value", str(cat)),
+                "school": str(getattr(d, "school", "")),
+                "tier": int(getattr(d, "tier", 1)),
+                "settlementId": sid,
+                "settlementName": s.name if s else None,
+                "researcherName": str(getattr(d, "researcher_name", "")),
+                "discoveredYear": int(getattr(d, "discovered_year", 0)),
+                "effectSummary": str(getattr(d, "effect_summary", "")),
+                "isForbidden": bool(getattr(d, "is_forbidden", False)),
+                "backlashTriggered": bool(getattr(d, "backlash_triggered", False)),
+            }
+        )
+    return out
+
+
+def serialize_historical_memories(world: World, limit: int = 120) -> list[dict[str, Any]]:
+    rows = sorted(
+        world.historical_memories.values(),
+        key=lambda m: (int(getattr(m, "recorded_year", 0)), int(getattr(m, "id", 0))),
+        reverse=True,
+    )[:limit]
+    out: list[dict[str, Any]] = []
+    for m in rows:
+        sid = getattr(m, "holder_settlement_id", None)
+        s = world.settlements.get(sid) if sid else None
+        kind = getattr(m, "kind", "")
+        out.append(
+            {
+                "id": int(getattr(m, "id", 0)),
+                "kind": getattr(kind, "value", str(kind)),
+                "subjectName": str(getattr(m, "subject_name", "")),
+                "settlementId": sid,
+                "settlementName": s.name if s else None,
+                "originYear": int(getattr(m, "origin_year", 0)),
+                "recordedYear": int(getattr(m, "recorded_year", 0)),
+                "accuracy": round(float(getattr(m, "accuracy", 1.0)), 2),
+                "distorted": bool(getattr(m, "distorted", False)),
+                "narrative": str(getattr(m, "narrative", "")),
+                "misinterpretedVersion": getattr(m, "misinterpreted_version", None),
+                "linkedEventId": getattr(m, "linked_event_id", None),
+            }
+        )
+    return out
+
+
+def serialize_historical_consequences(world: World, limit: int = 120) -> list[dict[str, Any]]:
+    rows = sorted(
+        world.historical_consequences.values(),
+        key=lambda c: (int(getattr(c, "year", 0)), int(getattr(c, "id", 0))),
+        reverse=True,
+    )[:limit]
+    out: list[dict[str, Any]] = []
+    for c in rows:
+        sid = getattr(c, "settlement_id", None)
+        fid = getattr(c, "faction_id", None)
+        s = world.settlements.get(sid) if sid else None
+        f = world.factions.get(fid) if fid else None
+        cat = getattr(c, "category", "")
+        out.append(
+            {
+                "id": int(getattr(c, "id", 0)),
+                "year": int(getattr(c, "year", 0)),
+                "triggerEventId": getattr(c, "trigger_event_id", None),
+                "triggerEventType": str(getattr(c, "trigger_event_type", "")),
+                "category": getattr(cat, "value", str(cat)),
+                "settlementId": sid,
+                "settlementName": s.name if s else None,
+                "factionId": fid,
+                "factionName": f.name if f else None,
+                "summary": str(getattr(c, "summary", "")),
+                "longTermEffect": str(getattr(c, "long_term_effect", "")),
+            }
+        )
+    return out
+
+
+def serialize_urban_districts(world: World) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for s in sorted(world.settlements.values(), key=lambda x: x.id):
+        for d in getattr(s, "urban_districts", []) or []:
+            out.append(
+                {
+                    "settlementId": s.id,
+                    "id": str(getattr(d, "id", "")),
+                    "name": str(getattr(d, "name", "")),
+                    "districtType": str(getattr(d, "district_type", "")),
+                    "buildings": list(getattr(d, "buildings", []) or []),
+                    "populationShare": round(float(getattr(d, "population_share", 0.0)), 2),
+                    "architectureStyle": str(getattr(d, "architecture_style", "")),
+                    "damaged": bool(getattr(d, "damaged", False)),
+                }
+            )
+    return out
+
+
 def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
-    """Everything the visualizer's Notables and Overview panels need, as one JSON-ready dict."""
+    """Everything the visualizer's Notables, Overview, Inspector, and Era panels need, as one JSON-ready dict."""
+    from simworld.extractor import extract_dynamic_ages_from_events
+
     return {
+        "ages": extract_dynamic_ages_from_events(events, max(1, world.year)),
         "notables": build_notables(world, events),
         "factions": serialize_factions(world),
         "wars": serialize_wars(world),
@@ -205,4 +471,55 @@ def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
         "arcaneOrders": serialize_arcane_orders(world),
         "cultures": serialize_cultures(world),
         "pantheon": serialize_pantheon(world),
+        "artifacts": serialize_artifacts(world),
+        "ancientCivilizations": serialize_ancient_civilizations(world),
+        "ancientSettlements": serialize_ancient_settlements(world),
+        "institutions": serialize_institutions(world),
+        "discoveries": serialize_magical_discoveries(world),
+        "memories": serialize_historical_memories(world),
+        "consequences": serialize_historical_consequences(world),
+        "urbanDistricts": serialize_urban_districts(world),
+        "rifts": [
+            {
+                "id": r.id,
+                "x": r.x,
+                "y": r.y,
+                "openedYear": r.opened_year,
+                "closedYear": r.closed_year,
+            }
+            for r in world.abyssal_rifts.values()
+        ],
+        "deadMagicZones": [
+            {
+                "id": d.id,
+                "x": d.x,
+                "y": d.y,
+                "radius": d.radius,
+                "createdYear": d.created_year,
+                "expiresYear": d.expires_year,
+                "originName": d.origin_name,
+            }
+            for d in world.dead_magic_zones.values()
+        ],
+        "leyLines": [
+            {"id": ll.id, "name": ll.name, "points": ll.points, "power": ll.power}
+            for ll in world.ley_lines
+        ],
+        "leyNexuses": [
+            {"x": nx, "y": ny, "name": nname}
+            for nx, ny, nname in world.ley_nexuses
+        ],
+        "wildMagicZones": [
+            {
+                "id": z.id,
+                "x": z.x,
+                "y": z.y,
+                "radius": z.radius,
+                "createdYear": z.created_year,
+                "expiresYear": z.expires_year,
+                "originName": z.origin_name,
+                "surgesCount": z.surges_count,
+            }
+            for z in sorted(world.wild_magic_zones.values(), key=lambda x: x.id)
+        ],
     }

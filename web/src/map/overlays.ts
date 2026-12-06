@@ -10,6 +10,7 @@ export type MapMode = 'terrain' | 'political' | 'trade' | 'diplomacy';
 export interface MapLayers {
   arcane: boolean;
   dungeons: boolean;
+  institutions: boolean;
   adventurers: boolean;
   lanes: boolean;
   ships: boolean;
@@ -20,6 +21,7 @@ export interface MapLayers {
 export const DEFAULT_LAYERS: MapLayers = {
   arcane: true,
   dungeons: true,
+  institutions: true,
   adventurers: false,
   lanes: true,
   ships: true,
@@ -70,6 +72,69 @@ function cross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
 }
 
 // ---- Arcane: rifts, ley lines, dead / wild magic zones ---------------------------------------------
+
+export function drawInstitutionsAndRuins(s: Scene): void {
+  const { ctx, t } = s;
+  const dark = isDark(s);
+  const ruins = s.meta.ancientSettlements ?? [];
+  const insts = s.meta.institutions ?? [];
+
+  ctx.save();
+  // 1. Pre-timeline Ancient Ruins (golden diamond monolith markers)
+  for (const r of ruins) {
+    const px = sx(t, r.x);
+    const py = sy(t, r.y);
+    const rad = Math.max(3.5, Math.min(6, t.scale * 0.42));
+    ctx.beginPath();
+    ctx.moveTo(px, py - rad);
+    ctx.lineTo(px + rad, py);
+    ctx.lineTo(px, py + rad);
+    ctx.lineTo(px - rad, py);
+    ctx.closePath();
+    ctx.fillStyle = dark ? 'rgba(250, 204, 21, 0.78)' : 'rgba(161, 98, 7, 0.78)';
+    ctx.fill();
+    ctx.strokeStyle = dark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 251, 235, 0.9)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // 2. Major active Arcane & Religious Institution halos on host settlements
+  if (insts.length > 0) {
+    const byCity = new Map<number, { arcane: number; religious: number }>();
+    for (const inst of insts) {
+      if (!inst.active || !inst.settlementId) continue;
+      if (inst.kind !== 'arcane' && inst.kind !== 'religious') continue;
+      const cur = byCity.get(inst.settlementId) ?? { arcane: 0, religious: 0 };
+      if (inst.kind === 'arcane') cur.arcane += 1;
+      else cur.religious += 1;
+      byCity.set(inst.settlementId, cur);
+    }
+    const caps = capitalIds(s.frame.settlements);
+    for (const st of s.frame.settlements) {
+      if (st.status !== 'active') continue;
+      const counts = byCity.get(st.id);
+      if (!counts) continue;
+      const px = sx(t, st.x);
+      const py = sy(t, st.y);
+      const baseR = settlementRadius(settlementTier(st, caps.has(st.id)), t) + 4.5;
+      if (counts.arcane > 0) {
+        ctx.beginPath();
+        ctx.arc(px, py, baseR, -Math.PI * 0.85, Math.PI * 0.15);
+        ctx.strokeStyle = dark ? 'rgba(167, 139, 250, 0.85)' : 'rgba(109, 40, 217, 0.75)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+      if (counts.religious > 0) {
+        ctx.beginPath();
+        ctx.arc(px, py, baseR + 2.2, Math.PI * 0.15, Math.PI * 1.15);
+        ctx.strokeStyle = dark ? 'rgba(251, 191, 36, 0.75)' : 'rgba(180, 83, 9, 0.65)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
 
 export function drawArcane(s: Scene): void {
   const { ctx, t, year } = s;

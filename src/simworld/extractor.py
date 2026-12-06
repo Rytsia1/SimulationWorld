@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import statistics
 import time
@@ -553,13 +554,47 @@ _AGE_THEME_COLORS: dict[str, str] = {
 }
 
 
+_AGE_THEME_PROSE: dict[str, str] = {
+    "EMBERS": "ash-choked skies, wyrmfire migrations, and desperate frontier survival",
+    "BLOOD_WAR": "planar incursions, abyssal rifts, and infernal pacts",
+    "SPELLPLAGUE": "arcane upheaval, weave instability, and forbidden sorcery",
+    "UNDEAD": "necromantic dominion, lichdom, and crusades against the undying",
+    "SCHISM": "theological rifts, falling gods, and sectarian crusades",
+    "TRADE": "mercantile expansion, maritime routes, and economic rivalries",
+    "FRACTURED": "dynastic wars, civil secessions, and shifting royal crowns",
+    "RELICS": "exploration, rediscovered lore, and rising arcane institutions",
+}
+
+_EPOCH_WAR_TYPES = frozenset({
+    "WAR_DECLARED", "TRADE_WAR_DECLARED", "HOLY_WAR_DECLARED",
+    "ANTI_LICH_CRUSADE", "CIVIL_WAR_SECESSION", "GUILD_WAR",
+})
+_EPOCH_BATTLE_TYPES = frozenset({
+    "MAJOR_BATTLE", "CITY_SACKED", "SETTLEMENT_RAZED", "BLOOD_WAR_CLASH",
+})
+_EPOCH_DISCOVERY_TYPES = frozenset({
+    "ARCANE_BREAKTHROUGH", "MAGICAL_DISCOVERY_MADE", "RELIC_DISCOVERED",
+    "TECH_REDISCOVERED", "ARTIFACT_FORGED", "MYTHAL_WOVEN",
+    "LANGUAGE_DECIPHERED", "ANCIENT_SECRET_UNLOCKED", "CONTINENT_DISCOVERED",
+    "ARCANE_INSTITUTION_FOUNDED", "MAGICAL_ACADEMY_FOUNDED",
+})
+_EPOCH_DISASTER_TYPES = frozenset({
+    "DRAGON_MIGRATION_BURN", "ASH_WINTER_BLIGHT", "CONTINENTAL_PLAGUE",
+    "PLAGUE_OUTBREAK", "PORT_PLAGUE", "CORPSE_BOMB_OUTBREAK",
+    "ABYSSAL_RIFT_OPENED", "SPELLPLAGUE_TRIGGERED", "MAGICAL_CATASTROPHE",
+    "DEAD_MAGIC_ZONE_FORMED", "ELDER_WYRM_SURGE", "TECH_LOST",
+})
+_HOUSE_NAME_RE = re.compile(r"\bHouse\s+([A-Z][a-zA-Z'-]{2,})\b")
+
+
 def extract_dynamic_ages_from_events(
     events: list[Any],
     max_year: int,
 ) -> list[dict[str, Any]]:
     """
     Segment a simulation chronicle (0..max_year) into organic named Dynamic Ages
-    using TF-IDF-normalized dominant event clusters and adjacent-theme merging.
+    using TF-IDF-normalized dominant event clusters and adjacent-theme merging,
+    enriched with structured Epoch summaries, highlights, and era metrics.
     Accepts either EventLog dataclass instances or dict event rows.
     """
     safe_max = max(1, int(max_year))
@@ -575,23 +610,31 @@ def extract_dynamic_ages_from_events(
                 "endYear": safe_max,
                 "eventCount": 0,
                 "summary": "A quiet era of early settlement.",
+                "narrative": "Early settlers charted the coast and laid the first foundations of civilization.",
+                "highlights": [],
+                "stats": {"wars": 0, "battles": 0, "discoveries": 0, "disasters": 0, "majorEvents": 0},
+                "dominantRealms": [],
             }
         ]
 
-    # Normalize event records into lightweight tuples (year, event_type, impact_score, summary)
-    norm: list[tuple[int, str, int, str]] = []
-    for e in events:
+    # Normalize event records into lightweight tuples (id, year, event_type, impact_score, summary, cause_relation)
+    norm: list[tuple[int, int, str, int, str, str | None]] = []
+    for idx_e, e in enumerate(events, start=1):
         if isinstance(e, dict):
+            eid = int(e.get("id", idx_e))
             yr = int(e.get("year", 0))
             et = str(e.get("event_type", e.get("eventType", "")))
             imp = int(e.get("impact_score", e.get("impactScore", 5)))
             sm = str(e.get("summary", ""))
+            cr = e.get("cause_relation", e.get("causeRelation"))
         else:
+            eid = int(getattr(e, "id", idx_e))
             yr = int(e.year)
             et = str(e.event_type)
             imp = int(e.impact_score)
             sm = str(e.summary)
-        norm.append((yr, et, imp, sm))
+            cr = getattr(e, "cause_relation", None)
+        norm.append((eid, yr, et, imp, sm, str(cr) if cr else None))
 
     # Choose adaptive base window (~24 slices across the timeline, 100..450y each)
     target_windows = max(4, min(28, safe_max // 350 if safe_max >= 2000 else max(4, safe_max // 120)))
@@ -604,12 +647,12 @@ def extract_dynamic_ages_from_events(
     bin_top_by_theme: list[dict[str, tuple[int, str, str]]] = [{} for _ in range(num_bins)]
     global_theme_totals: dict[str, float] = {}
 
-    for yr, et, imp, sm in norm:
+    for _eid, yr, et, imp, sm, _cr in norm:
         b = min(num_bins - 1, max(0, yr // win_size))
         bin_counts[b] += 1
         theme = _EVENT_TO_AGE_THEME.get(et)
         if theme:
-            w = float(max(1, imp - 3)) ** 1.45
+            w = float(max(1, imp - 2)) ** 1.45
             bin_scores[b][theme] = bin_scores[b].get(theme, 0.0) + w
             global_theme_totals[theme] = global_theme_totals.get(theme, 0.0) + w
             prev = bin_top_by_theme[b].get(theme)
@@ -663,7 +706,6 @@ def extract_dynamic_ages_from_events(
 
     # Collapse overly fragmented timelines to at most 11 crisp, readable ages
     while len(segments) > 11:
-        # Merge the shortest segment into its longer adjacent neighbor
         idx = min(range(len(segments)), key=lambda i: (segments[i]["endYear"] - segments[i]["startYear"], i))
         if idx == 0:
             target = 1
@@ -679,7 +721,20 @@ def extract_dynamic_ages_from_events(
         segments[t_idx]["endYear"] = max(segments[t_idx]["endYear"], seg["endYear"])
         segments[t_idx]["eventCount"] += seg["eventCount"]
 
-    # Ensure Year 0..max_year continuous coverage & assign unique evocative titles
+    if segments:
+        segments[0]["startYear"] = 0
+        segments[-1]["endYear"] = safe_max
+
+    # Bucket normalized events into final segments for rich Epoch summaries
+    seg_events: list[list[tuple[int, int, str, int, str, str | None]]] = [[] for _ in segments]
+    for rec in norm:
+        yr = rec[1]
+        for s_idx, seg in enumerate(segments):
+            if seg["startYear"] <= yr <= seg["endYear"]:
+                seg_events[s_idx].append(rec)
+                break
+
+    # Ensure Year 0..max_year continuous coverage & assign unique evocative titles + Epoch summaries
     used_theme_counts: dict[str, int] = {}
     ages: list[dict[str, Any]] = []
     for i, seg in enumerate(segments):
@@ -692,14 +747,87 @@ def extract_dynamic_ages_from_events(
         else:
             name = f"{titles[0]} ({_ROMAN_NUMERALS[min(occ, len(_ROMAN_NUMERALS) - 1)]})"
 
-        # First era with early dragon/founding energy reads great if starting at Year 0
         if i == 0 and seg["startYear"] == 0 and theme == "FRACTURED" and (seg["endYear"] - seg["startYear"]) >= 900:
             name = "The Fractured Millennium"
 
+        evs = seg_events[i]
+        wars = sum(1 for _eid, _yr, et, _imp, _sm, _cr in evs if et in _EPOCH_WAR_TYPES)
+        battles = sum(1 for _eid, _yr, et, _imp, _sm, _cr in evs if et in _EPOCH_BATTLE_TYPES)
+        discoveries = sum(1 for _eid, _yr, et, _imp, _sm, _cr in evs if et in _EPOCH_DISCOVERY_TYPES)
+        disasters = sum(1 for _eid, _yr, et, _imp, _sm, _cr in evs if et in _EPOCH_DISASTER_TYPES)
+        major_events = sum(1 for _eid, _yr, _et, imp, _sm, _cr in evs if imp >= 7)
+
+        # Pick up to 4 diverse high-impact landmark highlights for the era
+        ranked = sorted(evs, key=lambda r: (r[3], 1 if _EVENT_TO_AGE_THEME.get(r[2]) == theme else 0, -r[1]), reverse=True)
+        chosen: list[tuple[int, int, str, int, str, str | None]] = []
+        seen_types: dict[str, int] = {}
+        for rec in ranked:
+            if len(chosen) >= 4:
+                break
+            et = rec[2]
+            if seen_types.get(et, 0) >= 2 and len(ranked) > 6:
+                continue
+            seen_types[et] = seen_types.get(et, 0) + 1
+            chosen.append(rec)
+        chosen.sort(key=lambda r: (r[1], r[0]))
+
+        highlights = [
+            {
+                "id": eid,
+                "year": yr,
+                "eventType": et,
+                "impactScore": imp,
+                "summary": sm if len(sm) <= 150 else sm[:147].rstrip() + "...",
+                "causeRelation": cr,
+            }
+            for eid, yr, et, imp, sm, cr in chosen
+        ]
+
+        # Extract dominant noble houses / powers mentioned in era events
+        house_counts: dict[str, int] = {}
+        for _eid, _yr, _et, imp, sm, _cr in evs:
+            if imp < 5:
+                continue
+            for m in _HOUSE_NAME_RE.finditer(sm):
+                hname = f"House {m.group(1)}"
+                house_counts[hname] = house_counts.get(hname, 0) + imp
+        dominant_realms = [
+            h for h, _score in sorted(house_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        ]
+
         top = seg.get("_top")
-        landmark = top[2] if top else f"Dominated by {theme.lower().replace('_', ' ')} upheavals."
+        landmark = (
+            chosen[0][4]
+            if chosen and (top is None or chosen[0][3] >= top[0])
+            else (top[2] if top else f"Dominated by {theme.lower().replace('_', ' ')} upheavals.")
+        )
         if len(landmark) > 135:
             landmark = landmark[:132].rstrip() + "..."
+
+        # Build concise 2-3 sentence Epoch narrative
+        span = max(1, int(seg["endYear"]) - int(seg["startYear"]))
+        theme_prose = _AGE_THEME_PROSE.get(theme, "turbulent historical change")
+        pulse_parts: list[str] = []
+        if wars:
+            pulse_parts.append(f"{wars} war{'s' if wars != 1 else ''}")
+        if battles:
+            pulse_parts.append(f"{battles} major clash{'es' if battles != 1 else ''}")
+        if disasters:
+            pulse_parts.append(f"{disasters} catastrophe{'s' if disasters != 1 else ''}")
+        if discoveries:
+            pulse_parts.append(f"{discoveries} breakthrough{'s' if discoveries != 1 else ''}")
+        pulse_str = ", ".join(pulse_parts[:3]) if pulse_parts else f"{len(evs)} recorded events"
+        narrative_sentences = [
+            f"Spanning {span} years (Y{int(seg['startYear'])}–Y{int(seg['endYear'])}), {name} was defined by {theme_prose}, marked by {pulse_str}."
+        ]
+        if dominant_realms:
+            narrative_sentences.append(
+                f"Great lineages such as {', '.join(dominant_realms[:2])} shaped the balance of the realm."
+            )
+        if highlights:
+            peak_h = max(highlights, key=lambda h: h["impactScore"])
+            narrative_sentences.append(f"Defining turning point (Y{peak_h['year']}): {peak_h['summary']}")
+
         roman = _ROMAN_NUMERALS[i] if i < len(_ROMAN_NUMERALS) else str(i + 1)
         ages.append(
             {
@@ -712,11 +840,18 @@ def extract_dynamic_ages_from_events(
                 "endYear": int(seg["endYear"]),
                 "eventCount": int(seg["eventCount"]),
                 "summary": landmark,
+                "narrative": " ".join(narrative_sentences),
+                "highlights": highlights,
+                "stats": {
+                    "wars": wars,
+                    "battles": battles,
+                    "discoveries": discoveries,
+                    "disasters": disasters,
+                    "majorEvents": major_events,
+                },
+                "dominantRealms": dominant_realms,
             }
         )
-    if ages:
-        ages[0]["startYear"] = 0
-        ages[-1]["endYear"] = safe_max
     return ages
 
 
@@ -724,7 +859,7 @@ def extract_dynamic_ages(db_path: str | Path) -> list[dict[str, Any]]:
     """Load events from SQLite and compute the simulation's named Dynamic Ages."""
     meta = load_run_meta(db_path)
     max_year = int(meta.get("years_simulated", 1))
-    events = load_events(db_path, min_impact=5, limit=None)
+    events = load_events(db_path, min_impact=4, limit=None)
     return extract_dynamic_ages_from_events(events, max_year)
 
 
@@ -742,6 +877,8 @@ def format_ages_report(db_path: str | Path) -> str:
         lines.append(
             f"{a['roman']:<4} | {span:<13} | {a['theme']:<11} | {a['name']:<28} | {a['summary']}"
         )
+        if a.get("narrative"):
+            lines.append(f"     {a['narrative']}")
     return "\n".join(lines)
 
 

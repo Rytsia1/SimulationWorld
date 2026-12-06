@@ -154,6 +154,57 @@ def _simulation_worker_main(
                             "status": runner.get_status().to_dict(),
                         }
                     )
+            elif action == "set_cadence":
+                try:
+                    tps = float(cmd.get("target_ticks_per_sec", 4.0))
+                    applied = runner.set_target_ticks_per_sec(tps)
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": True,
+                            "target_ticks_per_sec": applied,
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
+                except ValueError as exc:
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": False,
+                            "code": "BAD_CADENCE",
+                            "error": str(exc),
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
+            elif action == "history":
+                try:
+                    since_ev = int(cmd.get("since_event_id", 0))
+                    inc_snaps = bool(cmd.get("include_snapshots", True))
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": True,
+                            "history": runner.get_history(
+                                since_event_id=since_ev,
+                                include_snapshots=inc_snaps,
+                            ),
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
+                except Exception as exc:
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": False,
+                            "code": "HISTORY_FAILED",
+                            "error": str(exc),
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
             elif action == "overview":
                 try:
                     out_queue.put(
@@ -185,6 +236,32 @@ def _simulation_worker_main(
                         "status": runner.get_status().to_dict(),
                     }
                 )
+            elif action == "export":
+                fmt = str(cmd.get("format", "json")).lower()
+                out_path = str(cmd.get("out_path", ""))
+                try:
+                    exported = runner.export_dataset(fmt, out_path)
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": True,
+                            "path": exported,
+                            "format": fmt,
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
+                except Exception as exc:
+                    out_queue.put(
+                        {
+                            "type": "reply",
+                            "req_id": req_id,
+                            "ok": False,
+                            "code": "EXPORT_FAILED",
+                            "error": str(exc),
+                            "status": runner.get_status().to_dict(),
+                        }
+                    )
             elif action == "checkpoint":
                 reason = str(cmd.get("reason", "manual"))
                 ckpt = runner.save_checkpoint(reason=reason)

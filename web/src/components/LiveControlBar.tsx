@@ -1,42 +1,34 @@
 import { useState } from 'react';
 import type { LiveSimulationHook } from '../hooks/useLiveSimulation';
-import {
-  BUFFER_STATUS_META,
-  type BufferPlaybackStatus,
-  type ThroughputComparison,
-} from '../live/animationState';
+import type { PlaybackSpeed } from './TimelineScrubber';
 
 interface LiveControlBarProps {
   live: LiveSimulationHook;
   displayYear: number;
-  bufferStatus: BufferPlaybackStatus;
-  throughput: ThroughputComparison;
+  speed: PlaybackSpeed;
   lagYears: number;
-  onStartNewWorld: (seed: number, targetTicksPerSec: number) => Promise<void>;
+  onStartNewWorld: (seed: number) => Promise<void>;
   onFollowLive: () => void;
   onClosePanel: () => void;
 }
 
-const CADENCE_PRESETS = [5, 10, 20] as const;
-
 export function LiveControlBar({
   live,
   displayYear,
-  bufferStatus,
-  throughput,
+  speed,
   lagYears,
   onStartNewWorld,
   onFollowLive,
   onClosePanel,
 }: LiveControlBarProps) {
   const [seedInput, setSeedInput] = useState<string>('42');
-  const [cadenceTps, setCadenceTps] = useState<number>(20);
   const [attachInput, setAttachInput] = useState<string>('');
+  const [storageOpen, setStorageOpen] = useState<boolean>(false);
+
+  const fmtMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 
   const backendState = live.runtimeStatus?.state ?? 'OFFLINE';
-  const isRunning = backendState === 'RUNNING';
-  const isPausedOrIdle = backendState === 'PAUSED' || backendState === 'IDLE';
-  const statusMeta = BUFFER_STATUS_META[bufferStatus];
+  const totalSavedEvents = live.liveDataset?.events.length ?? 0;
 
   const connDotColor =
     live.connectionState === 'connected'
@@ -55,14 +47,14 @@ export function LiveControlBar({
       role="region"
       aria-label="Backend simulation engine controls"
     >
-      {/* Left: Backend Simulation Engine Controls (strictly separated from Animation Play/Pause) */}
+      {/* Left: Live Session Lifecycle & Persistence Controls */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide">
           <span
             className="h-2 w-2 rounded-full"
             style={{ backgroundColor: connDotColor }}
           />
-          <span>Simulation Engine</span>
+          <span>Live Session</span>
         </span>
 
         {!live.sessionId ? (
@@ -97,33 +89,10 @@ export function LiveControlBar({
                 }}
               />
             </label>
-            <label
-              className="inline-flex items-center gap-1 text-[11px]"
-              style={{ color: 'var(--text-secondary)' }}
-              title="Fixed backend simulation cadence (ticks/sec), independent of frontend animation speed"
-            >
-              Cadence
-              <select
-                value={cadenceTps}
-                onChange={(e) => setCadenceTps(Number(e.target.value))}
-                className="h-7 rounded border px-1.5 text-xs tabular-nums"
-                style={{
-                  backgroundColor: 'var(--bg-panel)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                {CADENCE_PRESETS.map((tps) => (
-                  <option key={tps} value={tps}>
-                    {tps} tps
-                  </option>
-                ))}
-              </select>
-            </label>
             <button
               type="button"
               disabled={live.busy}
-              onClick={() => void onStartNewWorld(Number(seedInput) || 42, cadenceTps)}
+              onClick={() => void onStartNewWorld(Number(seedInput) || 42)}
               className="h-7 rounded px-2.5 font-semibold transition-opacity disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--accent-gold)',
@@ -166,51 +135,36 @@ export function LiveControlBar({
               #{live.sessionId} · {backendState}
             </span>
 
-            {isRunning ? (
-              <button
-                type="button"
-                disabled={live.busy}
-                onClick={() => void live.pauseBackend()}
-                className="h-7 rounded border px-2.5 font-semibold"
-                style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
-                title="Stop the backend engine from generating new years"
-              >
-                Pause Simulation
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={live.busy}
-                onClick={() => void live.resumeBackend()}
-                className="h-7 rounded px-2.5 font-semibold"
-                style={{ backgroundColor: 'var(--accent-teal)', color: '#0b1416' }}
-                title="Resume backend engine yearly tick generation"
-              >
-                Resume Simulation
-              </button>
-            )}
-
-            <button
-              type="button"
-              disabled={live.busy || !isPausedOrIdle}
-              onClick={() => void live.stepBackend()}
-              className="h-7 rounded border px-2.5 font-medium disabled:opacity-40"
-              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-              title="Advance backend engine by exactly 1 year manually (requires paused simulation)"
-            >
-              Step Year
-            </button>
-
             <button
               type="button"
               disabled={live.busy}
               onClick={() => void live.checkpointBackend()}
               className="h-7 rounded border px-2 font-medium disabled:opacity-40"
               style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-              title="Save SQLite checkpoint (requires backend started with SIMWORLD_DB_PATH)"
+              title="Save incremental SQLite checkpoint (requires backend started with SIMWORLD_DB_PATH)"
             >
               Checkpoint
             </button>
+
+            <a
+              href={live.getExportUrl('json') ?? '#'}
+              download
+              className="inline-flex h-7 items-center rounded border px-2 font-medium"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              title="Download this live simulation as a web-ready JSON bundle"
+            >
+              Export JSON
+            </a>
+
+            <a
+              href={live.getExportUrl('db') ?? '#'}
+              download
+              className="inline-flex h-7 items-center rounded border px-2 font-medium"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              title="Download this live simulation as a portable SQLite .db file"
+            >
+              Export .db
+            </a>
 
             <button
               type="button"
@@ -222,9 +176,146 @@ export function LiveControlBar({
             </button>
           </>
         )}
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !storageOpen;
+              setStorageOpen(next);
+              if (next) void live.refreshStorageStats();
+            }}
+            className="h-7 rounded border px-2 font-medium"
+            style={{
+              borderColor: storageOpen ? 'var(--accent-gold)' : 'var(--border-subtle)',
+              color: storageOpen ? 'var(--accent-gold)' : 'var(--text-secondary)',
+            }}
+            title="Inspect live_sessions.db size, manage saved sessions, and compact SQLite"
+          >
+            Storage{live.storageStats ? ` (${fmtMb(live.storageStats.total_disk_bytes)})` : ''}
+          </button>
+
+          {storageOpen && (
+            <div
+              className="absolute left-0 top-full z-40 mt-1.5 w-96 max-w-[90vw] rounded-lg border p-3 shadow-xl"
+              style={{
+                backgroundColor: 'var(--bg-panel)',
+                borderColor: 'var(--border-strong)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2 border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div>
+                  <div className="font-atlas text-[11px] font-bold tracking-wider" style={{ color: 'var(--accent-gold)' }}>
+                    LIVE STORAGE &amp; SESSIONS
+                  </div>
+                  {live.storageStats && (
+                    <div className="text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      Disk: {fmtMb(live.storageStats.total_disk_bytes)} · {live.storageStats.session_count} sessions · {live.storageStats.total_checkpoints} checkpoints
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void live.refreshStorageStats()}
+                  className="rounded border px-1.5 py-0.5 text-[10px]"
+                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                >
+                  Refresh
+                </button>
+              </div>
+
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={live.busy}
+                  onClick={() => void live.compactStorage(false)}
+                  className="rounded border px-2 py-1 text-[10px] font-semibold disabled:opacity-40"
+                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                >
+                  Compact DB (VACUUM)
+                </button>
+                <button
+                  type="button"
+                  disabled={live.busy}
+                  onClick={() => void live.compactStorage(true)}
+                  className="rounded border px-2 py-1 text-[10px] font-semibold disabled:opacity-40"
+                  style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}
+                >
+                  Prune Inactive + VACUUM
+                </button>
+              </div>
+
+              <div className="atlas-scroll mt-2.5 max-h-52 space-y-1.5 overflow-y-auto">
+                {!live.storageStats && (
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    Loading storage telemetry...
+                  </p>
+                )}
+                {live.storageStats && live.storageStats.sessions.length === 0 && (
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    No persisted sessions yet.
+                  </p>
+                )}
+                {live.storageStats?.sessions.map((s) => (
+                  <div
+                    key={s.session_id}
+                    className="flex items-center justify-between gap-2 rounded border p-2 text-[11px]"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: s.session_id === live.sessionId ? 'var(--accent-gold)' : 'var(--border-subtle)',
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold">
+                        <span className="truncate">{s.session_id}</span>
+                        <span
+                          className="rounded px-1 text-[9px] uppercase"
+                          style={{
+                            backgroundColor: s.active ? 'rgba(34,197,94,0.16)' : 'rgba(148,163,184,0.16)',
+                            color: s.active ? '#22c55e' : 'var(--text-muted)',
+                          }}
+                        >
+                          {s.active ? 'active' : s.status.toLowerCase()}
+                        </span>
+                      </div>
+                      <div className="text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                        Seed {s.seed} · Yr {s.current_year.toLocaleString()} · {s.checkpoint_count} ckpts · {fmtMb(s.total_bytes)}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {!s.active && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            live.attachSession(s.session_id);
+                            setStorageOpen(false);
+                          }}
+                          className="rounded border px-1.5 py-0.5 text-[10px]"
+                          style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent-gold)' }}
+                        >
+                          Attach
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={live.busy}
+                        onClick={() => void live.removePersistedSession(s.session_id)}
+                        className="rounded border px-1.5 py-0.5 text-[10px] disabled:opacity-40"
+                        style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Right: Independent Engine Throughput vs. Animation Speed Telemetry (7.5 & 7.6) */}
+      {/* Right: Synced Session Telemetry */}
       <div
         className="flex flex-wrap items-center gap-3 text-[11px]"
         style={{ color: 'var(--text-secondary)' }}
@@ -232,52 +323,26 @@ export function LiveControlBar({
         {live.sessionId && (
           <>
             <span className="tabular-nums">
-              Display:{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>
+              Year:{' '}
+              <strong style={{ color: 'var(--accent-gold)' }}>
                 Y{Math.round(displayYear).toLocaleString()}
               </strong>
-            </span>
-            <span className="tabular-nums">
-              Sim:{' '}
-              <strong style={{ color: 'var(--accent-gold)' }}>
-                Y{live.simulationYear.toLocaleString()}
-              </strong>
-            </span>
-            <span
-              className="inline-flex items-center gap-1 rounded border px-2 py-0.5 tabular-nums"
-              style={{
-                borderColor: throughput.isThroughputLimited
-                  ? '#f59e0b'
-                  : 'var(--border-subtle)',
-                color: throughput.isThroughputLimited ? '#f59e0b' : 'var(--text-primary)',
-              }}
-              title={
-                throughput.isThroughputLimited
-                  ? 'Animation speed exceeds backend engine throughput; playback catches up to live edge and waits for new backend ticks.'
-                  : 'Independent backend engine throughput vs. frontend animation playback rate'
-              }
-            >
-              <span>
-                Engine {throughput.engineActualTps.toFixed(1)}/{throughput.engineTargetTps} y/s
-              </span>
-              <span style={{ color: 'var(--text-secondary)' }}>·</span>
-              <span>
-                Anim {throughput.selectedAnimationSpeed}× ({throughput.effectiveDisplayRate.toFixed(1)} y/s)
-              </span>
-              {throughput.isThroughputLimited && (
-                <strong className="ml-1 uppercase text-[10px]">Throughput-Limited</strong>
+              {lagYears >= 1.5 && (
+                <span style={{ color: 'var(--text-muted)' }}>
+                  {' '}/ Y{live.simulationYear.toLocaleString()}
+                </span>
               )}
             </span>
-
-            <span
-              className="hidden items-center gap-1 md:inline-flex"
-              title={statusMeta.description}
-            >
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: statusMeta.dotColor }}
-              />
-              <span>{statusMeta.label}</span>
+            <span className="tabular-nums">
+              Synced:{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>{speed}×</strong>
+            </span>
+            <span className="tabular-nums" title="100% of historical events from Year 1 are preserved">
+              Chronicles:{' '}
+              <strong style={{ color: 'var(--accent-teal)' }}>
+                {totalSavedEvents.toLocaleString()}
+              </strong>{' '}
+              saved
             </span>
 
             {lagYears >= 1.5 && (
@@ -290,7 +355,7 @@ export function LiveControlBar({
                   color: 'var(--accent-gold)',
                 }}
               >
-                Follow Live (-{Math.round(lagYears)}y)
+                Return to Live (-{Math.round(lagYears)}y)
               </button>
             )}
           </>

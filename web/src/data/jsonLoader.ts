@@ -8,6 +8,7 @@ import {
   type ActiveQuestFrame,
   type ActiveJourneyFrame,
   type ActiveTradeRouteFrame,
+  type AncientSettlementSite,
   type FactionRelationFrame,
   type AncientCivilizationSummary,
   type ArcaneOrderSummary,
@@ -20,10 +21,14 @@ import {
   type GuildBadge,
   type GuildProfile,
   type HistoricalAge,
+  type HistoricalConsequenceInfo,
+  type HistoricalMemoryInfo,
   type HistoryEvent,
+  type InstitutionInfo,
   type LeyLineData,
   type LeyNexusData,
   type LivingDungeonFrame,
+  type MagicalDiscoveryInfo,
   type NobleHouseSummary,
   type NotableInfo,
   type RegionSite,
@@ -33,6 +38,7 @@ import {
   type SettlementFrame,
   type SimulationDataset,
   type SnapshotFrame,
+  type UrbanDistrictInfo,
   type WarInfo,
   type WildMagicZoneSite,
 } from './types';
@@ -63,6 +69,12 @@ interface RawJsonBundle {
     languages?: LanguageInfo[];
     nobleHouses?: NobleHouseSummary[];
     ancientCivilizations?: AncientCivilizationSummary[];
+    ancientSettlements?: AncientSettlementSite[];
+    institutions?: InstitutionInfo[];
+    discoveries?: MagicalDiscoveryInfo[];
+    memories?: HistoricalMemoryInfo[];
+    consequences?: HistoricalConsequenceInfo[];
+    urbanDistricts?: UrbanDistrictInfo[];
     cultures?: CultureProfile[];
     ages?: HistoricalAge[];
   };
@@ -468,6 +480,12 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       languages: meta.languages,
       nobleHouses: meta.nobleHouses ?? [],
       ancientCivilizations: meta.ancientCivilizations ?? [],
+      ancientSettlements: meta.ancientSettlements ?? [],
+      institutions: meta.institutions ?? [],
+      discoveries: meta.discoveries ?? [],
+      memories: meta.memories ?? [],
+      consequences: meta.consequences ?? [],
+      urbanDistricts: meta.urbanDistricts ?? [],
       cultures: meta.cultures ?? [],
       ages: meta.ages ?? [],
     },

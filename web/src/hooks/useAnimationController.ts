@@ -38,7 +38,7 @@ export interface AnimationController {
   pause: () => void;
   seekTo: (year: number) => void;
   jumpToLive: () => void;
-  resetToYear: (year: number, autoPlay?: boolean) => void;
+  resetToYear: (year: number, autoPlay?: boolean, stickyLive?: boolean) => void;
 }
 
 /**
@@ -110,14 +110,24 @@ export function useAnimationController({
         if (prev >= ceiling) {
           if (!isLiveRef.current) {
             setPlaying(false);
+          } else if (!followLiveRef.current) {
+            setFollowLive(true);
           }
           return ceiling;
         }
-        const next = prev + dt * speedRef.current;
+        const gap = ceiling - prev;
+        let rate: number = speedRef.current;
+        if (isLiveRef.current && followLiveRef.current) {
+          if (gap > 8) rate = speedRef.current * 1.5;
+          else if (gap > 1.2) rate = speedRef.current * 1.15;
+        }
+        const next = prev + dt * rate;
         if (next >= ceiling) {
           windowYearDelta += Math.max(0, ceiling - prev);
           if (!isLiveRef.current) {
             setPlaying(false);
+          } else if (!followLiveRef.current) {
+            setFollowLive(true);
           }
           return ceiling;
         }
@@ -181,10 +191,10 @@ export function useAnimationController({
     });
   }, []);
 
-  const resetToYear = useCallback((year: number, autoPlay = false) => {
+  const resetToYear = useCallback((year: number, autoPlay = false, stickyLive = false) => {
     setDisplayYear(Math.max(1, year));
     setPlaying(autoPlay);
-    setFollowLive(autoPlay && isLiveRef.current);
+    setFollowLive(stickyLive || (autoPlay && isLiveRef.current));
     setEffectiveDisplayRate(0);
   }, []);
 

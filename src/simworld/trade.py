@@ -215,12 +215,16 @@ def _apply_supply_shock(
     if dep < 0.45 or not importer.alive:
         return
 
+    already_in_shock = importer.trade_shock_years > 4
     shock_len = int(round(8 + 8 * dep))
     unrest_add = round(24.0 + 28.0 * dep, 1)
     importer.trade_shock_years = max(importer.trade_shock_years, shock_len)
-    importer.trade_unrest = round(min(100.0, importer.trade_unrest + unrest_add), 1)
-    importer.food = round(max(10.0, importer.food * (1.0 - 0.14 * dep)), 1)
+    importer.trade_unrest = round(min(100.0, importer.trade_unrest + (unrest_add * 0.45 if already_in_shock else unrest_add)), 1)
+    importer.food = round(max(10.0, importer.food * (1.0 - (0.06 if already_in_shock else 0.14) * dep)), 1)
     sync_settlement_trade_defense(world, importer)
+
+    if already_in_shock:
+        return
 
     exp_name = exporter.name if exporter else "its supplier"
     emit(

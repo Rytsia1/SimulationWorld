@@ -6,10 +6,11 @@ import asyncio
 from contextlib import asynccontextmanager
 import inspect
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -33,8 +34,8 @@ class CreateSimulationRequest(BaseModel):
     target_ticks_per_sec: float = Field(default=20.0, gt=0.0, le=1000.0)
     full_snapshot_interval: int = Field(default=10, ge=1, le=1000)
     buffer_size: int = Field(default=512, ge=1, le=10_000)
-    checkpoint_interval: int = Field(default=50, ge=0, le=10_000)
-    max_checkpoints: int = Field(default=10, ge=1, le=200)
+    checkpoint_interval: int = Field(default=100, ge=0, le=10_000)
+    max_checkpoints: int = Field(default=3, ge=1, le=200)
     auto_start: bool = Field(default=True)
 
 
@@ -57,6 +58,14 @@ class WorldGenRequest(BaseModel):
     cultural_diversity: float = Field(default=1.0, ge=0.5, le=2.0)
     years: int = Field(default=10_000, ge=1, le=100_000)
     snapshot_interval: int = Field(default=10, ge=1, le=1000)
+
+
+class SetCadenceRequest(BaseModel):
+    target_ticks_per_sec: float = Field(gt=0.0, le=1000.0)
+
+
+class VacuumStorageRequest(BaseModel):
+    prune_inactive: bool = Field(default=False)
 
 
 class StartGeneratedWorldRequest(BaseModel):
@@ -162,6 +171,43 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "overview": reply["overview"],
         }
 
+    @app.get("/simulations/{session_id}/history")
+    async def get_history(
+        session_id: str,
+        since_event_id: int = Query(default=0, ge=0),
+        include_snapshots: bool = Query(default=True),
+    ) -> dict[str, Any]:
+        try:
+            reply = await manager.get_session_history(
+                session_id,
+                since_event_id=since_event_id,
+                include_snapshots=include_snapshots,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=504, detail="History fetch timed out") from exc
+        if not reply.get("ok"):
+            raise HTTPException(status_code=500, detail=reply.get("error", "History fetch failed"))
+        return {
+            "session_id": session_id,
+            **reply["history"],
+        }
+
+    @app.post("/simulations/{session_id}/cadence")
+    async def set_cadence(session_id: str, req: SetCadenceRequest) -> dict[str, Any]:
+        try:
+            reply = await manager.set_session_cadence(session_id, req.target_ticks_per_sec)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+        if not reply.get("ok"):
+            raise HTTPException(status_code=400, detail=reply.get("error", "Invalid cadence"))
+        return {
+            "session_id": session_id,
+            "target_ticks_per_sec": reply.get("target_ticks_per_sec", req.target_ticks_per_sec),
+            "status": reply.get("status", {}),
+        }
+
     @app.post("/simulations/{session_id}/pause")
     async def pause_simulation(session_id: str) -> dict[str, Any]:
         try:
@@ -209,11 +255,65 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         }
 
     @app.delete("/simulations/{session_id}")
-    async def delete_simulation(session_id: str) -> dict[str, Any]:
+    async def delete_simulation(
+        session_id: str,
+        purge: bool = Query(default=False),
+    ) -> dict[str, Any]:
         try:
-            await manager.delete_session(session_id)
+            await manager.delete_session(session_id, purge_store=purge)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+        return {"session_id": session_id, "deleted": True, "purged": purge}
+
+    @app.get("/simulations/{session_id}/export")
+    async def export_simulation(
+        session_id: str,
+        format: str = Query(default="json", pattern="^(json|db)$"),
+    ) -> Response:
+        try:
+            session = manager.get_session(session_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Simulation session '{session_id}' not found") from exc
+
+        seed = session.metadata.get("seed", session.status.get("seed", 0))
+        year = session.status.get("simulation_year", 0)
+        ext = "db" if format == "db" else "json"
+        filename = f"simworld_{session_id}_seed{seed}_{year}y.{ext}"
+        media_type = "application/x-sqlite3" if format == "db" else "application/json"
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_path = Path(tmp_dir) / filename
+            try:
+                reply = await manager.export_session(session_id, format, str(out_path))
+            except asyncio.TimeoutError as exc:
+                raise HTTPException(status_code=504, detail="Export timed out") from exc
+            if not reply.get("ok"):
+                raise HTTPException(status_code=500, detail=reply.get("error", "Export failed"))
+            payload = out_path.read_bytes()
+
+        return Response(
+            content=payload,
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    # ------------------------------------------------------------------
+    # Storage Telemetry, Cleanup & VACUUM Endpoints
+    # ------------------------------------------------------------------
+    @app.get("/storage/stats")
+    async def get_storage_stats() -> dict[str, Any]:
+        return manager.get_storage_stats()
+
+    @app.post("/storage/vacuum")
+    async def vacuum_storage(req: VacuumStorageRequest | None = None) -> dict[str, Any]:
+        body = req or VacuumStorageRequest()
+        return manager.vacuum_storage(prune_inactive=body.prune_inactive)
+
+    @app.delete("/storage/sessions/{session_id}")
+    async def delete_persisted_session(session_id: str) -> dict[str, Any]:
+        removed = await manager.delete_persisted_session(session_id)
+        if not removed:
+            raise HTTPException(status_code=404, detail=f"Persisted session '{session_id}' not found")
         return {"session_id": session_id, "deleted": True}
 
     # ------------------------------------------------------------------

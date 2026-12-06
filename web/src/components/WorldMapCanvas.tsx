@@ -28,6 +28,7 @@ import {
   drawArcane,
   drawDiplomacy,
   drawDungeons,
+  drawInstitutionsAndRuins,
   drawJourneys,
   drawLineage,
   drawMigrations,
@@ -47,7 +48,7 @@ import {
 } from '../map/overlays';
 import { computeTerritory, territoryKey, type Territory } from '../map/territory';
 import { atlasPalette } from '../map/theme';
-import { MapHud, type RealmSwatch } from './MapHud';
+import { MapHud, type MapSearchResult, type RealmSwatch } from './MapHud';
 
 interface WorldMapCanvasProps {
   dataset: SimulationDataset;
@@ -281,6 +282,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       if (P.mode === 'terrain') {
         if (P.layers.arcane) drawArcane(scene);
         if (P.layers.dungeons) drawDungeons(scene);
+        if (P.layers.institutions) drawInstitutionsAndRuins(scene);
       } else if (P.mode === 'trade') {
         if (P.layers.lanes) drawSeaLanes(scene);
         drawTrade(scene);
@@ -427,7 +429,52 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
     setZoomPct(100);
   };
 
+  const focusMapLocation = (item: MapSearchResult) => {
+    const c = containerRef.current;
+    if (c) {
+      const { W, H } = mapSize(dataset);
+      const targetZoom = Math.max(cameraRef.current.zoom, 2.4);
+      const baseT = getTransform(c.clientWidth, c.clientHeight, W, H, { zoom: targetZoom, panX: 0, panY: 0 }, insets);
+      const areaW = Math.max(120, c.clientWidth - insets.left - insets.right);
+      const areaH = Math.max(120, c.clientHeight - insets.top - insets.bottom);
+      const cx = insets.left + areaW / 2;
+      const cy = insets.top + areaH / 2;
+      cameraRef.current = {
+        zoom: targetZoom,
+        panX: cx - sx(baseT, item.x),
+        panY: cy - sy(baseT, item.y),
+      };
+      setZoomPct(Math.round(targetZoom * 100));
+    }
+    if (item.settlementId !== undefined) {
+      onSelectSettlement(item.settlementId);
+    } else if (item.notableId !== undefined && onOpenNotable) {
+      onOpenNotable(item.notableId);
+    }
+  };
+
   const frameNow = getInterpolatedSnapshot(dataset.snapshots, currentYear);
+  const searchItems: MapSearchResult[] = [
+    ...frameNow.settlements
+      .filter((s) => s.status === 'active')
+      .map((s) => ({
+        id: `city-${s.id}`,
+        label: s.name,
+        sublabel: `${s.faction ?? `House ${s.house}`} · ${Math.round(s.population).toLocaleString()}`,
+        kind: 'settlement' as const,
+        x: s.x,
+        y: s.y,
+        settlementId: s.id,
+      })),
+    ...(dataset.metadata.ancientSettlements ?? []).map((r) => ({
+      id: `ruin-${r.id}`,
+      label: r.name,
+      sublabel: `Ancient Ruin · ${r.ruinType}`,
+      kind: 'ruin' as const,
+      x: r.x,
+      y: r.y,
+    })),
+  ];
   const weave = frameNow.weaveStability ?? 100;
   const tooltipLeft = (x: number, w: number) => Math.min((containerRef.current?.clientWidth ?? 600) - w - 12, Math.max(12, x + 14));
 
@@ -456,10 +503,12 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
           insets={hudInsets}
           zoomPct={zoomPct}
           realms={realms}
+          searchItems={searchItems}
           onMode={setMode}
           onLayers={setLayers}
           onZoom={zoomBy}
           onFit={resetCamera}
+          onSelectSearchResult={focusMapLocation}
         />
       )}
 

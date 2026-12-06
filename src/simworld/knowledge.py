@@ -396,7 +396,7 @@ def burn_archive_and_check_loss(
             region.buried_techs.add(tid)
         recompute_settlement_derived_stats(s)
 
-    if had_archive or lost_here:
+    if had_archive or len(lost_here) >= 2:
         tier_label = {0: "scrolls", 1: "Scribal Archive", 2: "Great Library", 3: "Grand Citadel Archive"}.get(
             prev_level, "Archive"
         )

@@ -6,9 +6,12 @@ import {
   type CultureProfile,
   type DeitySummary,
   type GuildProfile,
+  type HistoricalMemoryInfo,
   type HistoryEvent,
+  type InstitutionInfo,
   type SettlementFrame,
   type ThemeMode,
+  type UrbanDistrictInfo,
   type BiomeGridData,
 } from '../data/types';
 import { CloseIcon } from './Icons';
@@ -21,6 +24,9 @@ interface SettlementInspectorProps {
   guilds?: GuildProfile[];
   ancientCivilizations?: AncientCivilizationSummary[];
   cultures?: CultureProfile[];
+  urbanDistricts?: UrbanDistrictInfo[];
+  institutions?: InstitutionInfo[];
+  memories?: HistoricalMemoryInfo[];
   biomeGrid?: BiomeGridData | null;
   currentYear: number;
   theme: ThemeMode;
@@ -41,6 +47,9 @@ export function SettlementInspector({
   guilds = [],
   ancientCivilizations = [],
   cultures = [],
+  urbanDistricts = [],
+  institutions = [],
+  memories = [],
   biomeGrid = null,
   currentYear,
   theme,
@@ -78,6 +87,19 @@ export function SettlementInspector({
   }, [cultures]);
 
   const cityCulture = settlement.cultureId ? cultureById.get(settlement.cultureId) : undefined;
+
+  const localDistricts = useMemo(
+    () => urbanDistricts.filter((d) => d.settlementId === settlement.id),
+    [urbanDistricts, settlement.id],
+  );
+  const localInstitutions = useMemo(
+    () => institutions.filter((inst) => inst.settlementId === settlement.id && inst.active),
+    [institutions, settlement.id],
+  );
+  const localMemories = useMemo(
+    () => memories.filter((m) => m.settlementId === settlement.id).slice(0, 6),
+    [memories, settlement.id],
+  );
 
   const deityInfo = useMemo(() => {
     if (!settlement.dominantFaithId) return null;
@@ -243,24 +265,116 @@ export function SettlementInspector({
               </span>
             )}
           </div>
-          {settlement.buildings && settlement.buildings.length > 0 && (
+          {((settlement.buildings && settlement.buildings.length > 0) || localDistricts.length > 0) && (
             <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
               <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
                 Urban Districts &amp; Buildings
               </div>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {settlement.buildings.map((b) => (
-                  <span
-                    key={b}
-                    className="rounded border px-1.5 py-0.5 text-[10px] font-semibold capitalize"
-                    style={{
-                      borderColor: theme === 'dark' ? 'rgba(212, 162, 76, 0.42)' : 'rgba(146, 64, 14, 0.38)',
-                      backgroundColor: theme === 'dark' ? 'rgba(212, 162, 76, 0.12)' : 'rgba(212, 162, 76, 0.10)',
-                      color: theme === 'dark' ? '#fde68a' : '#78350f',
-                    }}
+              {localDistricts.length > 0 && (
+                <div className="mt-1 space-y-1">
+                  {localDistricts.map((d) => (
+                    <div
+                      key={d.id}
+                      className="rounded border px-2 py-1 text-[10px]"
+                      style={{
+                        borderColor: d.damaged ? 'var(--accent-crimson)' : 'var(--border-subtle)',
+                        backgroundColor: 'var(--bg-panel)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-semibold">
+                        <span className="truncate">{d.name}</span>
+                        <span className="shrink-0 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                          {Math.round(d.populationShare * 100)}% pop{d.damaged ? ' · damaged' : ''}
+                        </span>
+                      </div>
+                      <div className="capitalize" style={{ color: 'var(--text-muted)' }}>
+                        {d.districtType.replace(/_/g, ' ')}
+                        {d.architectureStyle ? ` · ${d.architectureStyle}` : ''}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {settlement.buildings && settlement.buildings.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {settlement.buildings.map((b) => (
+                    <span
+                      key={b}
+                      className="rounded border px-1.5 py-0.5 text-[10px] font-semibold capitalize"
+                      style={{
+                        borderColor: theme === 'dark' ? 'rgba(212, 162, 76, 0.42)' : 'rgba(146, 64, 14, 0.38)',
+                        backgroundColor: theme === 'dark' ? 'rgba(212, 162, 76, 0.12)' : 'rgba(212, 162, 76, 0.10)',
+                        color: theme === 'dark' ? '#fde68a' : '#78350f',
+                      }}
+                    >
+                      {b}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {localInstitutions.length > 0 && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Civic, Religious &amp; Arcane Institutions ({localInstitutions.length})
+              </div>
+              <div className="mt-1 space-y-1">
+                {localInstitutions.slice(0, 6).map((inst) => (
+                  <div
+                    key={inst.id}
+                    className="rounded border px-2 py-1 text-[10px]"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-panel)' }}
                   >
-                    {b}
-                  </span>
+                    <div className="flex items-center justify-between gap-1 font-semibold">
+                      <span className="truncate">{inst.name}</span>
+                      <span
+                        className="shrink-0 uppercase"
+                        style={{
+                          color:
+                            inst.kind === 'arcane'
+                              ? '#a78bfa'
+                              : inst.kind === 'religious'
+                                ? '#f59e0b'
+                                : '#38bdf8',
+                        }}
+                      >
+                        {inst.kind}
+                      </span>
+                    </div>
+                    <div style={{ color: 'var(--text-muted)' }}>
+                      {inst.institutionType.replace(/_/g, ' ')}
+                      {inst.school ? ` · ${inst.school}` : ''}
+                      {inst.deityName ? ` · ${inst.deityName}` : ''}
+                      {inst.prestige !== undefined ? ` · prestige ${inst.prestige}` : ''}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {localMemories.length > 0 && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Local Historical Memory ({localMemories.length})
+              </div>
+              <div className="mt-1 space-y-1">
+                {localMemories.map((m) => (
+                  <div
+                    key={m.id}
+                    className="rounded border px-2 py-1 text-[10px]"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-panel)' }}
+                  >
+                    <div className="flex items-center justify-between gap-1 font-semibold">
+                      <span className="truncate">{m.subjectName}</span>
+                      <span className="shrink-0 tabular-nums" style={{ color: m.distorted ? '#f59e0b' : 'var(--text-muted)' }}>
+                        Y{m.originYear} · {Math.round(m.accuracy * 100)}%{m.distorted ? ' myth' : ''}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                      {m.distorted && m.misinterpretedVersion ? m.misinterpretedVersion : m.narrative}
+                    </p>
+                  </div>
                 ))}
               </div>
             </div>

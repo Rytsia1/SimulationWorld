@@ -140,6 +140,23 @@ export interface DeitySummary {
   ascendedFrom: string | null;
 }
 
+export interface HistoricalAgeHighlight {
+  id: number;
+  year: number;
+  eventType: string;
+  impactScore: number;
+  summary: string;
+  causeRelation?: string | null;
+}
+
+export interface HistoricalAgeStats {
+  wars: number;
+  battles: number;
+  discoveries: number;
+  disasters: number;
+  majorEvents: number;
+}
+
 export interface HistoricalAge {
   index: number;
   roman: string;
@@ -150,6 +167,101 @@ export interface HistoricalAge {
   endYear: number;
   eventCount: number;
   summary: string;
+  narrative?: string;
+  highlights?: HistoricalAgeHighlight[];
+  stats?: HistoricalAgeStats;
+  dominantRealms?: string[];
+}
+
+export interface AncientSettlementSite {
+  id: number;
+  name: string;
+  ancientCivId: string;
+  role: string;
+  ruinType: string;
+  biome: string;
+  x: number;
+  y: number;
+  foundedYear: number;
+  abandonedYear: number;
+  peakPopulation: number;
+  abandonmentCause: string;
+}
+
+export interface InstitutionInfo {
+  id: string;
+  kind: 'political' | 'religious' | 'arcane';
+  name: string;
+  institutionType: string;
+  settlementId?: number | null;
+  settlementName?: string | null;
+  factionId?: number | null;
+  factionName?: string | null;
+  deityName?: string | null;
+  sectName?: string | null;
+  school?: string | null;
+  leaderTitle?: string | null;
+  influence?: number;
+  prestige?: number;
+  discoveriesCount?: number;
+  foundedYear: number;
+  active: boolean;
+  summary?: string;
+}
+
+export interface MagicalDiscoveryInfo {
+  id: number;
+  name: string;
+  category: string;
+  school: string;
+  tier: number;
+  settlementId?: number | null;
+  settlementName?: string | null;
+  researcherName?: string;
+  discoveredYear: number;
+  effectSummary: string;
+  isForbidden: boolean;
+  backlashTriggered: boolean;
+}
+
+export interface HistoricalMemoryInfo {
+  id: number;
+  kind: string;
+  subjectName: string;
+  settlementId?: number | null;
+  settlementName?: string | null;
+  originYear: number;
+  recordedYear: number;
+  accuracy: number;
+  distorted: boolean;
+  narrative: string;
+  misinterpretedVersion?: string | null;
+  linkedEventId?: number | null;
+}
+
+export interface HistoricalConsequenceInfo {
+  id: number;
+  year: number;
+  triggerEventId?: number | null;
+  triggerEventType: string;
+  category: string;
+  settlementId?: number | null;
+  settlementName?: string | null;
+  factionId?: number | null;
+  factionName?: string | null;
+  summary: string;
+  longTermEffect: string;
+}
+
+export interface UrbanDistrictInfo {
+  settlementId: number;
+  id: string;
+  name: string;
+  districtType: string;
+  buildings: string[];
+  populationShare: number;
+  architectureStyle: string;
+  damaged: boolean;
 }
 
 export interface LeyLineData {
@@ -368,6 +480,12 @@ export interface WorldMetadata {
   languages?: LanguageInfo[];
   nobleHouses?: NobleHouseSummary[];
   ancientCivilizations?: AncientCivilizationSummary[];
+  ancientSettlements?: AncientSettlementSite[];
+  institutions?: InstitutionInfo[];
+  discoveries?: MagicalDiscoveryInfo[];
+  memories?: HistoricalMemoryInfo[];
+  consequences?: HistoricalConsequenceInfo[];
+  urbanDistricts?: UrbanDistrictInfo[];
   cultures?: CultureProfile[];
   ages?: HistoricalAge[];
 }

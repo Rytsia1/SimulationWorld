@@ -14,7 +14,31 @@ from simworld.api import create_app
 from simworld.overview import build_overview
 from simworld.storage import export_web_json
 
-KEYS = {"notables", "factions", "wars", "languages", "nobleHouses", "guilds", "arcaneOrders", "cultures", "pantheon"}
+KEYS = {
+    "ages",
+    "notables",
+    "factions",
+    "wars",
+    "languages",
+    "nobleHouses",
+    "guilds",
+    "arcaneOrders",
+    "cultures",
+    "pantheon",
+    "artifacts",
+    "ancientCivilizations",
+    "ancientSettlements",
+    "institutions",
+    "discoveries",
+    "memories",
+    "consequences",
+    "urbanDistricts",
+    "rifts",
+    "deadMagicZones",
+    "leyLines",
+    "leyNexuses",
+    "wildMagicZones",
+}
 
 
 class OverviewTests(unittest.TestCase):

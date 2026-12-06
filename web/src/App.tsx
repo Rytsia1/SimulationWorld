@@ -16,7 +16,7 @@ import { ImportModal } from './components/ImportModal';
 import { LiveControlBar } from './components/LiveControlBar';
 import { PopulationChart } from './components/PopulationChart';
 import { SettlementInspector } from './components/SettlementInspector';
-import { TimelineScrubber } from './components/TimelineScrubber';
+import { PLAYBACK_SPEEDS, TimelineScrubber, type PlaybackSpeed } from './components/TimelineScrubber';
 import { WorldCreatorModal } from './components/WorldCreatorModal';
 import { WorldMapCanvas } from './components/WorldMapCanvas';
 import type { Insets } from './map/geometry';
@@ -34,10 +34,7 @@ import {
 } from './data/types';
 import { useAnimationController } from './hooks/useAnimationController';
 import { useLiveSimulation } from './hooks/useLiveSimulation';
-import {
-  BUFFER_STATUS_META,
-  computeThroughputComparison,
-} from './live/animationState';
+import { BUFFER_STATUS_META } from './live/animationState';
 
 /** Live pixel height of an element (0 when unmounted). */
 function useHeight<T extends HTMLElement>(): [(el: T | null) => void, number] {
@@ -108,33 +105,86 @@ export function App() {
   const playing = anim.playing;
   const speed = anim.speed;
 
-  // Independent comparison of backend engine throughput vs. frontend animation speed (7.6)
-  const throughput = useMemo(
-    () =>
-      computeThroughputComparison({
-        isLiveMode: isLiveActive,
-        playing,
-        selectedAnimationSpeed: speed,
-        effectiveDisplayRate: anim.effectiveDisplayRate,
-        engineActualTps: live.runtimeStatus?.actual_ticks_per_sec ?? 0,
-        engineTargetTps: live.runtimeStatus?.target_ticks_per_sec ?? 20,
-        engineState: live.runtimeStatus?.state,
-      }),
-    [
-      isLiveActive,
-      playing,
-      speed,
-      anim.effectiveDisplayRate,
-      live.runtimeStatus?.actual_ticks_per_sec,
-      live.runtimeStatus?.target_ticks_per_sec,
-      live.runtimeStatus?.state,
-    ],
-  );
-
   // Keep live buffer retention anchor aligned with current displayYear
   useEffect(() => {
     live.setDisplayYearHint(currentYear);
   }, [live, currentYear]);
+
+  // Unified Sync handlers: one Play/Pause, Speed, Step, and Scrub controls both simulation & animation
+  const handleTogglePlay = useCallback(() => {
+    if (playing) {
+      anim.pause();
+      if (isLiveActive) {
+        void live.pauseBackend();
+      }
+      return;
+    }
+    if (isLiveActive) {
+      const atFrontier = currentYear >= maxYear - 1.5;
+      if (atFrontier) {
+        anim.jumpToLive();
+        void live.setBackendSpeed(speed).then(() => live.resumeBackend());
+      } else {
+        // Replay saved history smoothly; backend stays paused until reaching live frontier
+        anim.play();
+      }
+    } else {
+      anim.togglePlay();
+    }
+  }, [playing, isLiveActive, currentYear, maxYear, speed, anim, live]);
+
+  const handleChangeSpeed = useCallback(
+    (nextSpeed: PlaybackSpeed) => {
+      anim.setSpeed(nextSpeed);
+      if (isLiveActive) {
+        void live.setBackendSpeed(nextSpeed);
+      }
+    },
+    [anim, isLiveActive, live],
+  );
+
+  const handleCycleSpeed = useCallback(() => {
+    const idx = PLAYBACK_SPEEDS.indexOf(speed);
+    const nextSpeed = PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length];
+    handleChangeSpeed(nextSpeed);
+  }, [speed, handleChangeSpeed]);
+
+  const handleStepYear = useCallback(async () => {
+    anim.pause();
+    if (isLiveActive && currentYear >= maxYear - 1.5) {
+      if (live.runtimeStatus?.state === 'RUNNING') {
+        await live.pauseBackend();
+      }
+      const nextYr = await live.stepBackend();
+      if (nextYr !== null) {
+        anim.seekTo(nextYr);
+      }
+    } else {
+      anim.seekTo(Math.min(maxYear, Math.floor(currentYear) + 1));
+    }
+  }, [anim, isLiveActive, currentYear, maxYear, live]);
+
+  const handleFollowLive = useCallback(() => {
+    anim.jumpToLive();
+    if (isLiveActive) {
+      void live.setBackendSpeed(speed).then(() => live.resumeBackend());
+    }
+  }, [anim, isLiveActive, speed, live]);
+
+  // Auto-resume backend seamlessly when history replay reaches the live frontier
+  const prevFollowLiveRef = useRef<boolean>(false);
+  useEffect(() => {
+    const justReachedLive = anim.followLive && !prevFollowLiveRef.current;
+    prevFollowLiveRef.current = anim.followLive;
+    if (
+      justReachedLive &&
+      isLiveActive &&
+      playing &&
+      live.runtimeStatus?.state === 'PAUSED'
+    ) {
+      void live.setBackendSpeed(speed).then(() => live.resumeBackend());
+    }
+  }, [anim.followLive, isLiveActive, playing, live, speed]);
 
   // Story & inspection filters
   const [activeCategories, setActiveCategories] = useState<Set<EventCategory>>(
@@ -190,9 +240,12 @@ export function App() {
     if (next) {
       anim.pause();
       anim.seekTo(next.year);
+      if (isLiveActive && live.runtimeStatus?.state === 'RUNNING') {
+        void live.pauseBackend();
+      }
       if (next.settlementId !== null) setSelectedSettlementId(next.settlementId);
     }
-  }, [filteredMajorEvents, dataset.majorEvents, currentYear, anim]);
+  }, [filteredMajorEvents, dataset.majorEvents, currentYear, anim, isLiveActive, live]);
 
   const jumpPrevMajor = useCallback(() => {
     const pool = filteredMajorEvents.length > 0 ? filteredMajorEvents : dataset.majorEvents;
@@ -200,11 +253,14 @@ export function App() {
       if (pool[i].year < Math.ceil(currentYear)) {
         anim.pause();
         anim.seekTo(pool[i].year);
+        if (isLiveActive && live.runtimeStatus?.state === 'RUNNING') {
+          void live.pauseBackend();
+        }
         if (pool[i].settlementId !== null) setSelectedSettlementId(pool[i].settlementId);
         return;
       }
     }
-  }, [filteredMajorEvents, dataset.majorEvents, currentYear, anim]);
+  }, [filteredMajorEvents, dataset.majorEvents, currentYear, anim, isLiveActive, live]);
 
   // Keyboard shortcuts: Space (play/pause), [ / ] (prev/next major), C (cinema), Escape (close overlays)
   useEffect(() => {
@@ -214,7 +270,7 @@ export function App() {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        anim.togglePlay();
+        handleTogglePlay();
       } else if (e.key === ']') {
         e.preventDefault();
         jumpNextMajor();
@@ -237,7 +293,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [anim, jumpNextMajor, jumpPrevMajor, importOpen, chronicleOpen, notablesOpen, overviewOpen, sheetId, wide, selectedSettlementId, cinemaMode]);
+  }, [handleTogglePlay, jumpNextMajor, jumpPrevMajor, importOpen, chronicleOpen, notablesOpen, overviewOpen, sheetId, wide, selectedSettlementId, cinemaMode]);
 
   const handleImportFile = async (file: File) => {
     setLoadingFile(file.name);
@@ -267,12 +323,12 @@ export function App() {
     }
   };
 
-  const handleStartNewLiveWorld = async (seed: number, targetTicksPerSec: number) => {
+  const handleStartNewLiveWorld = async (seed: number) => {
     setSelectedHouse(null);
     setSelectedSettlementId(null);
-    const ok = await live.startNewSession({ seed, targetTicksPerSec, autoStart: true });
+    const ok = await live.startNewSession({ seed, targetTicksPerSec: speed, autoStart: true });
     if (ok) {
-      anim.resetToYear(1, true);
+      anim.resetToYear(1, true, true);
     }
   };
 
@@ -291,6 +347,9 @@ export function App() {
   const handleSelectEvent = (ev: HistoryEvent) => {
     anim.pause();
     anim.seekTo(ev.year);
+    if (isLiveActive && ev.year < maxYear - 1.5 && live.runtimeStatus?.state === 'RUNNING') {
+      void live.pauseBackend();
+    }
     if (ev.settlementId !== null) {
       setSelectedSettlementId(ev.settlementId);
     }
@@ -310,13 +369,13 @@ export function App() {
   const showRightDrawer = showChronicle || showNotables || showOverview;
   const drawerW = showOverview ? OVERVIEW_W : CHRONICLE_W;
 
-  // Live mode: notables/realms/wars are fetched on demand — when a drawer opens, then every ~25 simulated years.
+  // Live mode: fetch overview (ages, notables, institutions, artifacts, ruins) on connect and every ~25 simulated years.
   const lastOverviewYear = useRef<number>(-1);
   const { sessionId: liveSessionId, simulationYear: liveYear, refreshOverview } = live;
   useEffect(() => {
     lastOverviewYear.current = -1;
   }, [liveSessionId]);
-  const wantsOverview = isLiveActive && (showNotables || showOverview);
+  const wantsOverview = isLiveActive && liveYear >= 1;
   useEffect(() => {
     if (!wantsOverview) return;
     const last = lastOverviewYear.current;
@@ -344,11 +403,15 @@ export function App() {
   const seekPaused = (yr: number) => {
     anim.pause();
     anim.seekTo(yr);
+    if (isLiveActive && live.runtimeStatus?.state === 'RUNNING') {
+      void live.pauseBackend();
+    }
   };
   const chronicle = (
     <ChroniclePanel
       events={dataset.events}
       houses={dataset.houses}
+      ages={dataset.ages.length > 0 ? dataset.ages : (dataset.metadata.ages ?? [])}
       currentYear={currentYear}
       theme={theme}
       activeCategories={activeCategories}
@@ -358,6 +421,7 @@ export function App() {
       onChangeMinImpact={setMinImpact}
       onSelectHouse={setSelectedHouse}
       onSelectEvent={handleSelectEvent}
+      onJumpYear={seekPaused}
       onResetFilters={handleResetFilters}
     />
   );
@@ -522,11 +586,10 @@ export function App() {
             <LiveControlBar
               live={live}
               displayYear={currentYear}
-              bufferStatus={anim.bufferStatus}
-              throughput={throughput}
+              speed={speed}
               lagYears={anim.lagYears}
               onStartNewWorld={handleStartNewLiveWorld}
-              onFollowLive={anim.jumpToLive}
+              onFollowLive={handleFollowLive}
               onClosePanel={() => setLivePanelOpen(false)}
             />
           )}
@@ -574,7 +637,7 @@ export function App() {
           <div className="hud-glass absolute right-4 bottom-4 z-30 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs">
             <button
               type="button"
-              onClick={anim.togglePlay}
+              onClick={handleTogglePlay}
               className="inline-flex h-8 items-center gap-1 rounded px-2.5 font-semibold"
               style={{ backgroundColor: 'var(--accent-gold)', color: theme === 'dark' ? '#120e07' : '#fffdf8' }}
             >
@@ -583,7 +646,7 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={anim.cycleSpeed}
+              onClick={handleCycleSpeed}
               className="h-8 rounded border px-2 font-semibold tabular-nums"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
@@ -615,6 +678,9 @@ export function App() {
             guilds={dataset.metadata.guilds}
             ancientCivilizations={dataset.metadata.ancientCivilizations}
             cultures={dataset.metadata.cultures}
+            urbanDistricts={dataset.metadata.urbanDistricts}
+            institutions={dataset.metadata.institutions}
+            memories={dataset.metadata.memories}
             biomeGrid={dataset.metadata.biomeGrid}
             currentYear={currentYear}
             theme={theme}
@@ -745,7 +811,7 @@ export function App() {
               speed={speed}
               theme={theme}
               majorEvents={dataset.majorEvents}
-              ages={dataset.ages}
+              ages={dataset.ages.length > 0 ? dataset.ages : (dataset.metadata.ages ?? [])}
               selectedHouse={selectedHouse}
               isLiveMode={isLiveActive}
               isAtLiveEdge={anim.isAtLiveEdge}
@@ -753,11 +819,12 @@ export function App() {
               bufferStatus={anim.bufferStatus}
               lagYears={anim.lagYears}
               onChangeYear={seekPaused}
-              onTogglePlay={anim.togglePlay}
-              onChangeSpeed={anim.setSpeed}
+              onTogglePlay={handleTogglePlay}
+              onStepYear={() => void handleStepYear()}
+              onChangeSpeed={handleChangeSpeed}
               onJumpPrevMajor={jumpPrevMajor}
               onJumpNextMajor={jumpNextMajor}
-              onFollowLive={anim.jumpToLive}
+              onFollowLive={handleFollowLive}
             />
           </div>
         </div>
@@ -815,6 +882,8 @@ export function App() {
         onWorldStarted={(sessionId) => {
           setLivePanelOpen(true);
           live.attachSession(sessionId);
+          anim.resetToYear(1, true, true);
+          void live.setBackendSpeed(speed);
         }}
       />
     </div>

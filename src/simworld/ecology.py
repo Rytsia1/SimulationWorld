@@ -884,10 +884,17 @@ def _step_corpse_bomb_blight(
     corrupted_sectors = {
         sector_for_coord(cx, cy, world.map_width, world.map_height) for cx, cy in corrupted_coords
     }
-    for s in list(world.living_settlements()):
+    living = list(world.living_settlements())
+    last_global_outbreak = max(
+        (st.last_spore_outbreak_year for st in living),
+        default=-9999,
+    )
+    if world.year - last_global_outbreak < 10:
+        return
+    for s in living:
         if not s.alive:
             continue
-        if world.year - s.last_spore_outbreak_year < 22:
+        if world.year - s.last_spore_outbreak_year < 35:
             continue
         # Fast bounding check: skip settlements far from corrupted tiles
         sx, sy = s.x, s.y
@@ -899,7 +906,7 @@ def _step_corpse_bomb_blight(
         else:
             if not any((sx - cx) ** 2 + (sy - cy) ** 2 <= 64.0 for cx, cy in corrupted_coords):
                 continue
-        if rng.random() > 0.055:
+        if rng.random() > 0.032:
             continue
 
         s.last_spore_outbreak_year = world.year
