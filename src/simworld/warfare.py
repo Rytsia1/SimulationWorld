@@ -164,14 +164,17 @@ def _side_military_strength(
             if cul_mil > 0.0:
                 total_strength *= 1.0 + cul_mil
 
-    # Commander traits & D&D class martial/arcane bonus modify tactical effectiveness
+    # Commander traits, psychology & D&D class martial/arcane bonus modify tactical effectiveness
+    from simworld.ambitions import get_commander_psychology_modifier
+
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5
     cunning = commander.trait("cunning") if (commander and commander.alive) else 0.5
     cls_mil = 0.0
+    psych_mil = get_commander_psychology_modifier(commander)
     if commander and commander.alive:
         cls_mil = class_bonus(commander, "military") * (0.25 if (is_arcane(commander) and plague_now) else 1.0)
         cls_mil += 0.03 * max(ability_mod(commander, "STR"), ability_mod(commander, "DEX")) + 0.02 * ability_mod(commander, "CON")
-    tactical_mult = (0.85 + 0.28 * courage + 0.24 * cunning + cls_mil) * rng.uniform(0.82, 1.18)
+    tactical_mult = (0.85 + 0.28 * courage + 0.24 * cunning + cls_mil + psych_mil) * rng.uniform(0.82, 1.18)
     return total_strength * tactical_mult, mobilized, commander, leader_towns
 
 

@@ -127,6 +127,24 @@ class Character:
     abilities: dict[str, int] = field(default_factory=dict)
     proficiencies: list[str] = field(default_factory=list)
     subclass: str | None = None
+    # Personality Traits (36-trait catalog, up to 3 non-conflicting IDs)
+    personality_traits: list[str] = field(default_factory=list)
+    # Psychological Complexes & Deep Flaws (12-entry catalog, up to 2 non-conflicting IDs)
+    flaws: list[str] = field(default_factory=list)
+    # Dynamic Epithet & Multi-Stage Ambition Arc
+    epithet: str | None = None
+    ambition_id: str | None = None
+    ambition_stage: int = 0
+    ambition_progress: float = 0.0
+    ambition_status: str = "NONE"  # NONE, ACTIVE, FULFILLED, FAILED, ABANDONED
+    ambition_target_id: int | None = None
+    ambition_history: list[str] = field(default_factory=list)
+    completed_ambitions: list[str] = field(default_factory=list)
+    personal_wealth: float = 0.0
+    relics_collected: int = 0
+    dragons_slain: int = 0
+    ambition_cooldown_until: int = 0
+    flaw_cooldown_until: int = 0
 
     def trait(self, key: str) -> float:
         return self.traits.get(key, 0.5)
@@ -919,6 +937,11 @@ class SettlementSnapshot:
     last_festival: str | None = None
     culture_id: str | None = None
     culture_name: str | None = None
+    ruler_epithet: str | None = None
+    ruler_personality_traits: list[str] = field(default_factory=list)
+    ruler_ambition: str | None = None
+    ruler_ambition_progress: float = 0.0
+    ruler_flaws: list[str] = field(default_factory=list)
 
 
 @dataclass

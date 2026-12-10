@@ -42,6 +42,9 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "LEGACY_TRADITION_FOUNDED": (4, 5, -1),
     "COMMON_THREAT_THAW": (4, 5, -1),
     "REFUGEES_TURNED_AWAY": (4, 5, -1),
+    "CHARACTER_CHANGED": (4, 5, 0),
+    "TRAIT_EVENT": (4, 5, 0),
+    "AMBITION_MILESTONE": (4, 5, 0),
 
     # --- Regional & notable developments (4-6) ---
     "ARCANE_BREAKTHROUGH": (3, 5, -2),
@@ -109,6 +112,8 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "DRAGONBOND_FAILED": (5, 7, -1),
     "DEAD_MAGIC_ZONE_HEALED": (5, 6, -1),
     "CELESTIAL_HOST_ASCENDED": (6, 7, -1),
+    "FLAW_CRISIS": (5, 7, 0),
+    "AMBITION_BACKFIRE": (6, 7, 0),
 
     # --- Major kingdom / continental shifts (6-8) ---
     "WAR_DECLARED": (6, 7, -1),
@@ -125,6 +130,10 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "ASH_WINTER_BLIGHT": (7, 8, 0),
     "CONTINENTAL_PLAGUE": (7, 8, 0),
     "DYNASTIC_COUP": (7, 8, -1),
+    "AMBITIOUS_USURPATION": (7, 8, 0),
+    "AMBITION_FULFILLED": (7, 9, 0),
+    "DRAGON_SLAIN": (7, 9, 0),
+    "RELIC_HOARD_COMPLETED": (7, 9, 0),
     "REGENT_USURPATION": (7, 8, -1),
     "COURT_ASSASSINATION": (7, 8, -1),
     "GUILD_ASSASSINATION": (7, 8, -1),

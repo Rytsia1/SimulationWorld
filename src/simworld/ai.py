@@ -179,6 +179,14 @@ def choose_ruler_action(
     else:
         scores["RAID_CONQUER"] = -1.0
 
+    # Apply Personality Traits, Psychological Complexes/Flaws & Active Ambition biases
+    from simworld.ambitions import get_character_action_biases
+
+    psych_biases = get_character_action_biases(ruler)
+    for act, bias in psych_biases.items():
+        if act in scores and scores[act] > -0.5:
+            scores[act] += bias
+
     # Deterministic slight jitter so rulers don't stay locked into a single action forever
     jittered = {
         act: (score + rng.uniform(-0.18, 0.18) if score > -0.5 else score)

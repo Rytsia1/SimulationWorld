@@ -483,6 +483,71 @@ def _check_mortal_ascension(world: World, rng: random.Random, emit: EmitFn) -> N
     )
 
 
+def attempt_ambition_apotheosis(
+    world: World,
+    home: Settlement,
+    hero: Character,
+    rng: random.Random,
+    emit: EmitFn,
+) -> str:
+    """Allow a Stage-3 MORTAL_ASCENSION character to claim a FORGOTTEN Pantheon domain (respecting CanonValidator).
+
+    Returns 'DEITY' if they ascended into world.pantheon, else 'DEMIGOD' (when all domains are active or canon-locked).
+    """
+    if not hero.alive or not home.alive or hero.is_lich or not world.pantheon:
+        return "DEMIGOD"
+    forgotten = [d for d in world.pantheon.values() if d.divine_rank == "FORGOTTEN"]
+    if not forgotten:
+        return "DEMIGOD"
+
+    deity = rng.choice(forgotten)
+    new_epithet = f"The Ascended of {home.name}"
+    if world.canon_registry is not None:
+        from simworld.canon import CanonRegistry, CanonValidator
+
+        if isinstance(world.canon_registry, CanonRegistry):
+            res = CanonValidator(world.canon_registry).validate_deity_mutation(
+                deity_id=deity.id,
+                proposed_changes={
+                    "name": hero.name,
+                    "epithet": new_epithet,
+                    "domain": deity.domain,
+                    "alignment": deity.alignment,
+                },
+                current_rank=deity.divine_rank,
+                is_mortal_ascension=True,
+                current_deity_count=len(world.pantheon),
+            )
+            if not res.valid:
+                return "DEMIGOD"
+
+    old_name = deity.name
+    deity.name = hero.name
+    deity.epithet = new_epithet
+    deity.ascended_from = f"{hero.name} of House {hero.house} ({hero.race})"
+    deity.fallen_year = None
+    deity.schism_sects.clear()
+    hero.is_chosen = True
+    hero.chosen_year = hero.chosen_year or world.year
+
+    for st in world.faction_settlements(home.faction_id):
+        if not st.is_apocalyptic_cult:
+            st.dominant_faith_id = deity.id
+            st.faith_sect = None
+            st.faith_devotion = 0.94
+            sync_settlement_faith_defense(world, st)
+
+    emit(
+        "MORTAL_ASCENSION",
+        10,
+        f"APOTHEOSIS ACHIEVED: Completing their Path to Apotheosis, {hero.name} of House {hero.house} ({hero.race}, {home.name}) "
+        f"claimed the FORGOTTEN {deity.domain} throne of {old_name}, ascending as {deity.name}, {deity.epithet}!",
+        [hero.id],
+        home.id,
+    )
+    return "DEITY"
+
+
 def _step_organic_conversions_and_cults(world: World, rng: random.Random, emit: EmitFn) -> None:
     """Organic mission conversions via GREATER faiths / trade routes, plus Apocalyptic Cult spread & decay."""
     living = world.living_settlements()

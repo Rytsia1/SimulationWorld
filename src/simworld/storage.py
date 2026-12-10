@@ -502,7 +502,16 @@ CREATE TABLE IF NOT EXISTS characters (
     goals_json TEXT NOT NULL DEFAULT '[]',
     religion TEXT,
     reputation REAL NOT NULL DEFAULT 0.0,
-    hereditary_traits_json TEXT NOT NULL DEFAULT '[]'
+    hereditary_traits_json TEXT NOT NULL DEFAULT '[]',
+    epithet TEXT,
+    personality_traits_json TEXT NOT NULL DEFAULT '[]',
+    flaws_json TEXT NOT NULL DEFAULT '[]',
+    ambition_id TEXT,
+    ambition_stage INTEGER NOT NULL DEFAULT 0,
+    ambition_progress REAL NOT NULL DEFAULT 0.0,
+    ambition_status TEXT NOT NULL DEFAULT 'NONE',
+    ambition_history_json TEXT NOT NULL DEFAULT '[]',
+    completed_ambitions_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS notables (
@@ -2459,8 +2468,10 @@ def save_simulation(
                     spouse_id, children_ids_json, alive, birth_year,
                     death_year, death_cause, settlement_id, role,
                     is_dragon_tamer, traits_json, personality, skills_json,
-                    occupation, education, goals_json, religion, reputation, hereditary_traits_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    occupation, education, goals_json, religion, reputation, hereditary_traits_json,
+                    epithet, personality_traits_json, flaws_json, ambition_id, ambition_stage,
+                    ambition_progress, ambition_status, ambition_history_json, completed_ambitions_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -2490,6 +2501,15 @@ def save_simulation(
                         c.religion,
                         round(c.reputation, 1),
                         json.dumps(c.hereditary_traits),
+                        c.epithet,
+                        json.dumps(c.personality_traits),
+                        json.dumps(c.flaws),
+                        c.ambition_id,
+                        c.ambition_stage,
+                        round(c.ambition_progress, 1),
+                        c.ambition_status,
+                        json.dumps(c.ambition_history),
+                        json.dumps(c.completed_ambitions),
                     )
                     for c in world.characters.values()
                 ],
@@ -3886,6 +3906,11 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "lastFestival": ss.last_festival,
                 "cultureId": ss.culture_id,
                 "cultureName": ss.culture_name,
+                "rulerEpithet": ss.ruler_epithet,
+                "rulerPersonalityTraits": list(ss.ruler_personality_traits),
+                "rulerAmbition": ss.ruler_ambition,
+                "rulerAmbitionProgress": ss.ruler_ambition_progress,
+                "rulerFlaws": list(ss.ruler_flaws),
             }
         )
 

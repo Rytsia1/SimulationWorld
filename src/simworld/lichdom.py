@@ -128,6 +128,68 @@ def try_lichdom_ritual(
     return True
 
 
+def attempt_ambition_lichdom(
+    world: World,
+    s: Settlement,
+    char: Character,
+    rng: random.Random,
+    emit: EmitFn,
+    kill_char_fn: KillCharFn,
+) -> str:
+    """Allow a Stage-3 SEEK_IMMORTALITY character (ruler OR non-ruler archmage) to attempt Lichdom.
+
+    Returns 'ASCENDED', 'FAILED', or 'SKIPPED' (when Spellplague/Dead Magic/global Lich cap blocks it).
+    """
+    if char.is_lich or char.is_chosen or not char.alive or not s.alive:
+        return "SKIPPED"
+    if is_spellplague_active(world) or is_in_dead_magic_zone(world, s.x, s.y):
+        return "SKIPPED"
+    if count_living_liches(world) >= 2:
+        return "SKIPPED"
+
+    fail_chance = 0.24 + (0.12 if "HUBRIS" in char.flaws else 0.0) - (0.06 if "patient" in char.personality_traits else 0.0)
+    if rng.random() < clamp(fail_chance, 0.12, 0.45):
+        kill_char_fn(char, "consumed by a botched Ritual of Lichdom")
+        emit(
+            "LICH_RITUAL_FAILED",
+            7,
+            f"FAILED LICHDOM: Obsessed with defying death, {char.name} of House {char.house} perished in necromantic fire "
+            f"attempting to bind their soul to a Phylactery in {s.name}.",
+            [char.id],
+            s.id,
+        )
+        return "FAILED"
+
+    char.is_lich = True
+    char.lich_year = world.year
+    char.phylactery_settlement_id = s.id
+    if s.ruler_id != char.id:
+        old_ruler = world.characters.get(s.ruler_id) if s.ruler_id is not None else None
+        if old_ruler and old_ruler.alive and not old_ruler.is_lich:
+            old_ruler.role = "HEIR"
+        s.ruler_id = char.id
+        char.role = "RULER"
+        fac = world.factions.get(s.faction_id)
+        if fac and fac.capital_settlement_id == s.id:
+            fac.ruler_id = char.id
+            fac.ruling_house = char.house
+
+    s.undead_ratio = round(max(s.undead_ratio, 0.16), 4)
+    s.faith_level = round(max(0.0, s.faith_level - 35.0), 1)
+    world.liches_ascended += 1
+    fac = world.factions.get(s.faction_id)
+    fac_name = fac.name if fac else s.name
+    emit(
+        "LICH_ASCENDED",
+        10,
+        f"UNDYING SOVEREIGN: Completing a lifelong quest to defy death, {char.name} of House {char.house} "
+        f"({fac_name}) bound their soul to a Phylactery in {s.name}, ascending as an Immortal Lich Lord!",
+        [char.id],
+        s.id,
+    )
+    return "ASCENDED"
+
+
 def handle_lich_battle_slaying(
     world: World,
     lich: Character,

@@ -20,19 +20,40 @@ export function NotablesDrawer({ notables, currentYear, selectedId, onOpen }: No
   const [status, setStatus] = useState<'all' | 'alive'>('all');
   const [cls, setCls] = useState('');
   const [house, setHouse] = useState('');
+  const [ambitionFilter, setAmbitionFilter] = useState('');
+  const [psychFilter, setPsychFilter] = useState('');
   const [sort, setSort] = useState<'renown' | 'level'>('renown');
 
   const classes = useMemo(() => [...new Set(notables.map((n) => n.cls))].sort(), [notables]);
   const houses = useMemo(() => [...new Set(notables.map((n) => n.house))].sort(), [notables]);
+  const ambitions = useMemo(
+    () => [...new Set(notables.map((n) => n.ambition?.label).filter((v): v is string => Boolean(v)))].sort(),
+    [notables],
+  );
+  const psychOptions = useMemo(() => {
+    const s = new Set<string>();
+    for (const n of notables) {
+      for (const fl of n.flaws ?? []) s.add(fl.label);
+      for (const pt of n.personalityTraits ?? []) s.add(pt.label);
+    }
+    return [...s].sort();
+  }, [notables]);
   const maxRenown = useMemo(() => Math.max(1, ...notables.map((n) => n.renown)), [notables]);
 
   const rows = useMemo(() => {
     const out = notables.filter(
-      (n) => (!cls || n.cls === cls) && (!house || n.house === house) && (status === 'all' || aliveIn(n, currentYear)),
+      (n) =>
+        (!cls || n.cls === cls) &&
+        (!house || n.house === house) &&
+        (!ambitionFilter || n.ambition?.label === ambitionFilter) &&
+        (!psychFilter ||
+          (n.flaws ?? []).some((f) => f.label === psychFilter) ||
+          (n.personalityTraits ?? []).some((p) => p.label === psychFilter)) &&
+        (status === 'all' || aliveIn(n, currentYear)),
     );
     out.sort((a, b) => (sort === 'level' ? b.level - a.level || b.renown - a.renown : b.renown - a.renown));
     return out;
-  }, [notables, cls, house, status, sort, currentYear]);
+  }, [notables, cls, house, ambitionFilter, psychFilter, status, sort, currentYear]);
 
   return (
     <aside
@@ -73,6 +94,22 @@ export function NotablesDrawer({ notables, currentYear, selectedId, onOpen }: No
             <option value="level">Sort: level</option>
           </select>
         </div>
+        {(ambitions.length > 0 || psychOptions.length > 0) && (
+          <div className="flex gap-1.5">
+            <select aria-label="Ambition" value={ambitionFilter} onChange={(e) => setAmbitionFilter(e.target.value)} className={selectCls} style={selectStyle}>
+              <option value="">Any ambition</option>
+              {ambitions.map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+            </select>
+            <select aria-label="Trait or Complex" value={psychFilter} onChange={(e) => setPsychFilter(e.target.value)} className={selectCls} style={selectStyle}>
+              <option value="">Any trait / complex</option>
+              {psychOptions.map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       <ul className="atlas-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
@@ -92,7 +129,14 @@ export function NotablesDrawer({ notables, currentYear, selectedId, onOpen }: No
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[13px] font-semibold">{n.name}</span>
+                  <span className="truncate text-[13px] font-semibold">
+                    {n.name}
+                    {n.epithet && (
+                      <span className="ml-1 text-[11px] font-normal italic" style={{ color: 'var(--text-secondary)' }}>
+                        &ldquo;{n.epithet}&rdquo;
+                      </span>
+                    )}
+                  </span>
                   <span
                     className="shrink-0 rounded px-1.5 py-px text-[10px] font-semibold"
                     style={{
@@ -118,6 +162,39 @@ export function NotablesDrawer({ notables, currentYear, selectedId, onOpen }: No
                 <div className="mt-1 h-1 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--border-subtle)' }} aria-hidden="true">
                   <div className="h-full rounded-full" style={{ width: `${Math.max(4, (n.renown / maxRenown) * 100)}%`, backgroundColor: 'var(--accent-gold)' }} />
                 </div>
+                {(n.ambition || (n.flaws && n.flaws.length > 0) || (n.personalityTraits && n.personalityTraits.length > 0)) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    {n.ambition && (
+                      <span
+                        className="rounded border px-1 py-px text-[9px] font-semibold"
+                        style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}
+                      >
+                        {n.ambition.label} {Math.round(n.ambition.progress)}%
+                      </span>
+                    )}
+                    {(n.flaws ?? []).slice(0, 2).map((fl) => (
+                      <span
+                        key={fl.id}
+                        className="rounded border px-1 py-px text-[9px] font-semibold"
+                        style={{
+                          borderColor: fl.category === 'COMPLEX' ? 'var(--accent-violet)' : 'var(--accent-crimson)',
+                          color: fl.category === 'COMPLEX' ? 'var(--accent-violet)' : 'var(--accent-crimson)',
+                        }}
+                      >
+                        {fl.label}
+                      </span>
+                    ))}
+                    {(n.personalityTraits ?? []).slice(0, 2).map((pt) => (
+                      <span
+                        key={pt.id}
+                        className="rounded border px-1 py-px text-[9px]"
+                        style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
+                      >
+                        {pt.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </button>
             </li>
           );

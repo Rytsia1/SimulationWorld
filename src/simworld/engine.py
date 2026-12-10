@@ -9,6 +9,16 @@ from dataclasses import dataclass, field
 
 from simworld.adventurers import serialize_active_parties, update_adventuring_parties
 from simworld.ai import choose_ruler_action
+from simworld.ambitions import (
+    AMBITION_CATALOG,
+    FLAW_CATALOG,
+    PERSONALITY_TRAIT_CATALOG,
+    get_character_fertility_multiplier,
+    get_character_psychology_lifespan_delta,
+    get_dragonbond_psychology_multiplier,
+    react_character_to_event,
+    update_character_ambitions_5y,
+)
 from simworld.ancients import (
     get_settlement_wyrm_ward_bonus,
     initialize_ancient_civilizations,
@@ -472,6 +482,8 @@ class SimulationEngine:
         )
         self._causality.link_event(ev, explicit_cause_id=cause_event_id, explicit_relation=cause_relation)
         self.events.append(ev)
+        if event_type != "CHARACTER_CHANGED":
+            react_character_to_event(self.world, event_type, actor_ids, settlement_id, self.rng, self._emit)
         return ev
 
     def initialize(self) -> None:
@@ -822,6 +834,15 @@ class SimulationEngine:
             "hereditary_traits_bearers": sum(
                 1 for c in self.world.characters.values() if c.hereditary_traits
             ),
+            "ambitions_fulfilled_total": sum(
+                len(c.completed_ambitions) for c in self.world.characters.values()
+            ),
+            "epithets_earned_total": sum(
+                1 for c in self.world.characters.values() if c.epithet
+            ),
+            "complexes_and_flaws_bearers": sum(
+                1 for c in self.world.characters.values() if c.flaws
+            ),
             "government_form_counts": {
                 gf.value: sum(
                     1
@@ -987,6 +1008,35 @@ class SimulationEngine:
                         self.world.cultures[s.culture_id].name
                         if (s.alive and s.culture_id and s.culture_id in self.world.cultures)
                         else None
+                    ),
+                    ruler_epithet=ruler.epithet if (s.alive and ruler) else None,
+                    ruler_personality_traits=(
+                        [
+                            PERSONALITY_TRAIT_CATALOG[t].label
+                            for t in ruler.personality_traits
+                            if t in PERSONALITY_TRAIT_CATALOG
+                        ]
+                        if (s.alive and ruler)
+                        else []
+                    ),
+                    ruler_ambition=(
+                        AMBITION_CATALOG[ruler.ambition_id].label
+                        if (s.alive and ruler and ruler.ambition_id and ruler.ambition_id in AMBITION_CATALOG and ruler.ambition_status == "ACTIVE")
+                        else None
+                    ),
+                    ruler_ambition_progress=(
+                        round(ruler.ambition_progress, 1)
+                        if (s.alive and ruler and ruler.ambition_id and ruler.ambition_status == "ACTIVE")
+                        else 0.0
+                    ),
+                    ruler_flaws=(
+                        [
+                            FLAW_CATALOG[f].label
+                            for f in ruler.flaws
+                            if f in FLAW_CATALOG
+                        ]
+                        if (s.alive and ruler)
+                        else []
                     ),
                 )
             )
@@ -1170,6 +1220,16 @@ class SimulationEngine:
 
         # Phase 2.10k: Interpersonal Social Network & Mentorship (5-year tick, Step 7.4)
         update_social_network_5y(self.world, self.rng, self._emit)
+
+        # Phase 2.10k2: Character Ambition Arcs, 36 Personality Traits, Complexes & Flaw Crises (5-year tick)
+        update_character_ambitions_5y(
+            self.world,
+            self._living_char_ids,
+            self.rng,
+            self._emit,
+            self._kill_character,
+            declare_war,
+        )
 
         # Phase 2.10l: Political, Legal, Military & Economic Institutional Sync (5-year tick, Phase 8)
         update_politics_5y(self.world, self._emit)
@@ -2223,10 +2283,11 @@ class SimulationEngine:
         tech_bonus = min(0.015, max(0.0, (s.tech_level - 1.8) * 0.003))
         wyrm_lore_mult = 1.45 if "wyrm_lore" in s.known_techs else 1.0
         dragonborn_mult = 1.45 if get_race_spec(ruler.subrace_id).has_trait("dragonbond_affinity") else 1.0
+        psych_dragon_mult = get_dragonbond_psychology_multiplier(ruler)
         success_prob = clamp(
-            (0.004 + 0.024 * skill + peak_bonus + tech_bonus) * wyrm_lore_mult * dragonborn_mult,
+            (0.004 + 0.024 * skill + peak_bonus + tech_bonus) * wyrm_lore_mult * dragonborn_mult * psych_dragon_mult,
             0.005,
-            0.095,
+            0.135,
         )
 
         if self.rng.random() < success_prob:
@@ -2391,11 +2452,20 @@ class SimulationEngine:
                 c.age,
                 c.subrace_id,
                 tech,
-                extra_lifespan=(50 if c.is_chosen else 0) + get_character_bloodline_lifespan_delta(c),
+                extra_lifespan=(
+                    (50 if c.is_chosen else 0)
+                    + get_character_bloodline_lifespan_delta(c)
+                    + get_character_psychology_lifespan_delta(c)
+                ),
             )
 
             if self.rng.random() < death_prob:
-                cause = "old age" if c.age >= int(spec.lifespan_min * 0.78) else "illness"
+                if "MORTAL_ASCENSION" in c.completed_ambitions:
+                    cause = "ascended beyond the mortal veil"
+                elif "SEEK_IMMORTALITY" in c.completed_ambitions:
+                    cause = "faded when their Ageless Elixir waned"
+                else:
+                    cause = "old age" if c.age >= int(spec.lifespan_min * 0.78) else "illness"
                 self._kill_character(c, cause)
 
         # 2. Heirs born to living rulers (reproductive window & cadence scaled by race lifespan!)
@@ -2419,7 +2489,11 @@ class SimulationEngine:
             min_parent_age = max(18, int(r_spec.lifespan_min * 0.25))
             max_parent_age = max(46, int(r_spec.lifespan_min * 0.68))
             window_scale = 28.0 / max(28.0, float(max_parent_age - min_parent_age))
-            birth_base = (0.125 if is_bonded else 0.095) * max(0.20, window_scale)
+            birth_base = (
+                (0.125 if is_bonded else 0.095)
+                * max(0.20, window_scale)
+                * get_character_fertility_multiplier(ruler)
+            )
 
             if min_parent_age <= ruler.age <= max_parent_age and len(unlanded_heirs) < heir_cap and ruler.children_count < 5:
                 famine_penalty = 0.45 if (s.food / max(s.population, 1)) < 0.7 else 1.0

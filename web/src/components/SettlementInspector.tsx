@@ -209,12 +209,50 @@ export function SettlementInspector({
                   </button>
                 ) : (
                   settlement.ruler
+                )}
+                {settlement.rulerEpithet && (
+                  <span className="ml-1 font-normal italic" style={{ color: 'var(--text-secondary)' }}>
+                    &ldquo;{settlement.rulerEpithet}&rdquo;
+                  </span>
                 )}{' '}
                 of House {settlement.house}
               </div>
               {settlement.rulerClass && (
                 <div className="mt-0.5 text-[11px] font-medium" style={{ color: 'var(--accent-gold)' }}>
                   Lv {settlement.rulerLevel ?? 3} {settlement.rulerClass}
+                </div>
+              )}
+              {(settlement.rulerAmbition || (settlement.rulerFlaws && settlement.rulerFlaws.length > 0) || (settlement.rulerPersonalityTraits && settlement.rulerPersonalityTraits.length > 0)) && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {settlement.rulerAmbition && (
+                    <span
+                      className="rounded border px-1 py-px text-[9px] font-semibold"
+                      style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}
+                    >
+                      {settlement.rulerAmbition} {Math.round(settlement.rulerAmbitionProgress ?? 0)}%
+                    </span>
+                  )}
+                  {(settlement.rulerFlaws ?? []).map((fl) => (
+                    <span
+                      key={fl}
+                      className="rounded border px-1 py-px text-[9px] font-semibold"
+                      style={{
+                        borderColor: fl.includes('Complex') ? 'var(--accent-violet)' : 'var(--accent-crimson)',
+                        color: fl.includes('Complex') ? 'var(--accent-violet)' : 'var(--accent-crimson)',
+                      }}
+                    >
+                      {fl}
+                    </span>
+                  ))}
+                  {(settlement.rulerPersonalityTraits ?? []).slice(0, 3).map((pt) => (
+                    <span
+                      key={pt}
+                      className="rounded border px-1 py-px text-[9px]"
+                      style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
+                    >
+                      {pt}
+                    </span>
+                  ))}
                 </div>
               )}
             </div>

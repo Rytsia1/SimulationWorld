@@ -11,6 +11,8 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
     # --- Warfare & Geopolitics ---
     "WAR_DECLARED": (
         ("SUCCESSION_DISPUTE", "ESCALATED_FROM", 3, True),
+        ("AMBITIOUS_USURPATION", "PROVOKED_BY", 10, False),
+        ("FLAW_CRISIS", "PROVOKED_BY", 12, False),
         ("TRADE_SUPPLY_SHOCK", "PROVOKED_BY", 10, True),
         ("HOUSE_RIVALRY", "SPARKED_BY", 15, False),
         ("COURT_ASSASSINATION", "PROVOKED_BY", 10, False),
@@ -234,8 +236,27 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
         ("ABYSSAL_RIFT_CLOSED", "CLEANSED_AFTER", 15, False),
     ),
     "MORTAL_ASCENSION": (
+        ("AMBITION_MILESTONE", "CULMINATED_FROM", 60, True),
         ("DEITY_FALLEN", "CLAIMED_VACANT_DOMAIN", 600, False),
         ("DIVINE_CHOSEN_ANOINTED", "ASCENDED_FROM", 120, False),
+    ),
+    "AMBITION_FULFILLED": (
+        ("AMBITION_MILESTONE", "CULMINATED_FROM", 80, True),
+        ("CHARACTER_CHANGED", "DRIVEN_BY", 80, True),
+    ),
+    "AMBITION_BACKFIRE": (
+        ("AMBITION_MILESTONE", "BACKFIRED_FROM", 60, True),
+        ("FLAW_CRISIS", "EXACERBATED_BY", 40, True),
+    ),
+    "AMBITIOUS_USURPATION": (
+        ("AMBITION_MILESTONE", "CULMINATED_FROM", 60, True),
+        ("FLAW_CRISIS", "EXPLOITED", 30, True),
+    ),
+    "DRAGON_SLAIN": (
+        ("AMBITION_MILESTONE", "CULMINATED_FROM", 60, True),
+    ),
+    "RELIC_HOARD_COMPLETED": (
+        ("AMBITION_MILESTONE", "CULMINATED_FROM", 60, True),
     ),
     # --- Noble Houses, Court Intrigue & Festivals ---
     "ROYAL_WEDDING": (

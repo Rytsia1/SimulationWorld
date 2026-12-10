@@ -72,6 +72,11 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
           <div className="min-w-0">
             <h2 id="sheet-name" className="font-atlas text-2xl font-bold" style={{ color: 'var(--accent-gold)' }}>
               {n.name}
+              {n.epithet && (
+                <span className="ml-2 text-base font-normal italic" style={{ color: 'var(--text-secondary)' }}>
+                  &ldquo;{n.epithet}&rdquo;
+                </span>
+              )}
             </h2>
             <p className="mt-0.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
               {n.title}
@@ -105,6 +110,156 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
             </div>
           </div>
         </header>
+
+        {(n.ambition || (n.personalityTraits && n.personalityTraits.length > 0) || (n.flaws && n.flaws.length > 0)) && (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {/* Ambition Arc Card */}
+            <div className="rounded-lg border p-3" style={box}>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-atlas text-[11px] font-bold tracking-wider" style={{ color: 'var(--accent-gold)' }}>
+                  AMBITION ARC
+                </h3>
+                {n.ambition && (
+                  <span
+                    className="rounded border px-1.5 py-px text-[10px] font-semibold uppercase"
+                    style={{
+                      borderColor:
+                        n.ambition.status === 'FULFILLED'
+                          ? 'var(--accent-teal)'
+                          : n.ambition.status === 'FAILED'
+                            ? 'var(--accent-crimson)'
+                            : 'var(--accent-gold)',
+                      color:
+                        n.ambition.status === 'FULFILLED'
+                          ? 'var(--accent-teal)'
+                          : n.ambition.status === 'FAILED'
+                            ? 'var(--accent-crimson)'
+                            : 'var(--accent-gold)',
+                    }}
+                  >
+                    Stage {Math.max(1, n.ambition.stage)}/3 · {n.ambition.status}
+                  </span>
+                )}
+              </div>
+              {n.ambition ? (
+                <div className="mt-1.5 space-y-1.5 text-xs">
+                  <div className="font-semibold">{n.ambition.label}</div>
+                  <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    {n.ambition.stageLabel} — {n.ambition.description}
+                  </p>
+                  <div>
+                    <div className="flex justify-between text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      <span>Arc Progress</span>
+                      <span className="tabular-nums">{Math.round(n.ambition.progress)}%</span>
+                    </div>
+                    <div className="mt-0.5 h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--border-subtle)' }}>
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${Math.max(4, Math.min(100, n.ambition.progress))}%`,
+                          backgroundColor: n.ambition.status === 'FAILED' ? 'var(--accent-crimson)' : 'var(--accent-gold)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                  {((n.relicsCollected ?? 0) > 0 || (n.dragonsSlain ?? 0) > 0) && (
+                    <div className="flex flex-wrap gap-2 text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                      {(n.relicsCollected ?? 0) > 0 && <span>Relics Claimed: <strong>{n.relicsCollected}</strong></span>}
+                      {(n.dragonsSlain ?? 0) > 0 && <span>Dragons Slain: <strong>{n.dragonsSlain}</strong></span>}
+                    </div>
+                  )}
+                  {n.completedAmbitions && n.completedAmbitions.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {n.completedAmbitions.map((ca) => (
+                        <span
+                          key={ca}
+                          className="rounded border px-1.5 py-px text-[10px] font-semibold"
+                          style={{ borderColor: 'var(--accent-teal)', color: 'var(--accent-teal)' }}
+                        >
+                          ✓ {ca}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {n.ambition.history && n.ambition.history.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 border-t pt-1.5 text-[10px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+                      {n.ambition.history.slice(-4).map((h, i) => (
+                        <li key={i} className="truncate" title={h}>• {h}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  No active multi-stage ambition recorded.
+                </p>
+              )}
+            </div>
+
+            {/* Personality Traits, Complexes & Flaws Card */}
+            <div className="rounded-lg border p-3" style={box}>
+              <h3 className="font-atlas text-[11px] font-bold tracking-wider" style={{ color: 'var(--accent-gold)' }}>
+                PERSONALITY TRAITS, COMPLEXES &amp; FLAWS
+              </h3>
+              {n.personalityTraits && n.personalityTraits.length > 0 && (
+                <div className="mt-1.5">
+                  <div className="text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>Traits</div>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {n.personalityTraits.map((pt) => {
+                      const col =
+                        pt.tone === 'VIRTUE'
+                          ? 'var(--accent-teal)'
+                          : pt.tone === 'VICE'
+                            ? 'var(--accent-crimson)'
+                            : 'var(--accent-gold)';
+                      return (
+                        <span
+                          key={pt.id}
+                          title={pt.description}
+                          className="cursor-help rounded border px-1.5 py-0.5 text-[11px] font-semibold"
+                          style={{ borderColor: col, color: col }}
+                        >
+                          {pt.label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {n.flaws && n.flaws.length > 0 && (
+                <div className="mt-2">
+                  <div className="text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>Complexes &amp; Deep Flaws</div>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {n.flaws.map((fl) => {
+                      const isComplex = fl.category === 'COMPLEX';
+                      const col = isComplex ? 'var(--accent-violet)' : 'var(--accent-crimson)';
+                      return (
+                        <span
+                          key={fl.id}
+                          title={fl.description}
+                          className="cursor-help rounded border px-1.5 py-0.5 text-[11px] font-semibold"
+                          style={{ borderColor: col, color: col }}
+                        >
+                          {fl.label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {n.goals && n.goals.length > 0 && (
+                <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>Current Goals</div>
+                  <ul className="mt-0.5 space-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    {n.goals.slice(0, 2).map((g, idx) => (
+                      <li key={idx} className="truncate" title={g}>→ {g}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-6" role="list" aria-label="Ability scores">
           {ABILITIES.map((a) => {

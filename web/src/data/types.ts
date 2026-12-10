@@ -326,6 +326,31 @@ export interface GuildBadge {
   isHq: boolean;
 }
 
+export interface PersonalityTraitBadge {
+  id: string;
+  label: string;
+  tone: 'VIRTUE' | 'NEUTRAL' | 'VICE' | string;
+  description: string;
+}
+
+export interface CharacterFlawBadge {
+  id: string;
+  label: string;
+  category: 'COMPLEX' | 'FLAW' | string;
+  description: string;
+}
+
+export interface CharacterAmbitionInfo {
+  id: string;
+  label: string;
+  description: string;
+  stage: number;
+  stageLabel: string;
+  progress: number;
+  status: 'NONE' | 'ACTIVE' | 'FULFILLED' | 'FAILED' | 'ABANDONED' | string;
+  history: string[];
+}
+
 /** An important person (top ~60 by renown) with a full D&D character sheet. */
 export interface NotableInfo {
   id: number;
@@ -353,6 +378,14 @@ export interface NotableInfo {
   flags: string[];
   traits: Record<string, number>;
   personality: string;
+  epithet?: string | null;
+  personalityTraits?: PersonalityTraitBadge[];
+  flaws?: CharacterFlawBadge[];
+  goals?: string[];
+  ambition?: CharacterAmbitionInfo | null;
+  completedAmbitions?: string[];
+  relicsCollected?: number;
+  dragonsSlain?: number;
   eventIds: number[];
 }
 
@@ -671,6 +704,11 @@ export interface SettlementFrame {
   lastFestival?: string | null;
   cultureId?: string | null;
   cultureName?: string | null;
+  rulerEpithet?: string | null;
+  rulerPersonalityTraits?: string[];
+  rulerAmbition?: string | null;
+  rulerAmbitionProgress?: number;
+  rulerFlaws?: string[];
 }
 
 export interface SnapshotFrame {
@@ -831,6 +869,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'GUILD_DEFIANCE' ||
     upper === 'SUCCESSION_DISPUTE' ||
     upper === 'REGENT_USURPATION' ||
+    upper === 'AMBITIOUS_USURPATION' ||
+    upper === 'FLAW_CRISIS' ||
+    upper === 'AMBITION_BACKFIRE' ||
     upper === 'COURT_ASSASSINATION' ||
     upper === 'ASSASSINATION_FOILED' ||
     upper === 'HOUSE_RIVALRY' ||
@@ -888,7 +929,13 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'ANCIENT_SECRET_UNLOCKED' ||
     upper === 'CULTURE_HYBRIDIZED' ||
     upper === 'CULTURE_DIVERGED' ||
-    upper === 'CULTURE_SHIFTED'
+    upper === 'CULTURE_SHIFTED' ||
+    upper === 'AMBITION_FULFILLED' ||
+    upper === 'AMBITION_MILESTONE' ||
+    upper === 'DRAGON_SLAIN' ||
+    upper === 'RELIC_HOARD_COMPLETED' ||
+    upper === 'TRAIT_EVENT' ||
+    upper === 'CHARACTER_CHANGED'
   ) {
     return 'DISCOVERY';
   }

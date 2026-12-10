@@ -352,11 +352,26 @@ def populate_character_profile(
     if s is None and char.settlement_id is not None:
         s = world.settlements.get(char.settlement_id)
 
-    char.personality = _derive_personality(char.traits)
+    base_personality = _derive_personality(char.traits)
+    char.personality = base_personality
     char.education = _derive_education(s, char, rng)
     char.occupation = _derive_occupation(s, char)
     char.skills = _derive_skills(char, char.education)
     char.goals = _derive_goals(char, s)
+
+    from simworld.ambitions import get_character_skill_deltas, initialize_character_psychology
+
+    # Isolate psychology RNG deterministically so Year-0 worldgen RNG streams stay untouched
+    psych_seed = (
+        (world.seed * 6364136223846793005)
+        + (char.id * 1442695040888963407)
+        + (char.birth_year * 2654435761)
+        + 0x9E3779B97F4A7C15
+    ) & 0xFFFFFFFFFFFFFFFF
+    initialize_character_psychology(char, random.Random(psych_seed), world=world, base_personality=base_personality)
+    for sk, delta in get_character_skill_deltas(char).items():
+        if sk in char.skills:
+            char.skills[sk] = max(1, min(100, char.skills[sk] + delta))
     if s is not None and s.dominant_faith_id:
         char.religion = f"{s.dominant_faith_id} ({s.faith_sect})" if s.faith_sect else s.dominant_faith_id
     else:
@@ -978,12 +993,24 @@ def generate_character_biography(
     home_name = home.name if home is not None else "Unknown Realm"
     status_str = f"Living (Age {c.age})" if c.alive else f"Died Y{c.death_year} ({c.death_cause or 'unknown cause'}, Age {c.age})"
 
+    from simworld.ambitions import AMBITION_CATALOG, FLAW_CATALOG, PERSONALITY_TRAIT_CATALOG, format_character_name_with_epithet
+
     # Compose strictly factual narrative paragraphs
+    display_name = format_character_name_with_epithet(c)
     p1 = (
-        f"{c.name} of House {c.house} ({c.race}, {c.dnd_class} Lv.{c.level}) was born in Year {c.birth_year} "
+        f"{display_name} of House {c.house} ({c.race}, {c.dnd_class} Lv.{c.level}) was born in Year {c.birth_year} "
         f"in {home_name}. Known as a {c.personality} {c.occupation} educated via {c.education}, "
         f"{c.name} held a reputation of {c.reputation:+.1f} ({status_str})."
     )
+    pt_labels = [PERSONALITY_TRAIT_CATALOG[t].label for t in c.personality_traits if t in PERSONALITY_TRAIT_CATALOG]
+    if pt_labels:
+        p1 += f" Personality traits: {', '.join(pt_labels)}."
+    flaw_labels = [FLAW_CATALOG[f].label for f in c.flaws if f in FLAW_CATALOG]
+    if flaw_labels:
+        p1 += f" Complexes & flaws: {', '.join(flaw_labels)}."
+    if c.ambition_id and c.ambition_id in AMBITION_CATALOG:
+        aspec = AMBITION_CATALOG[c.ambition_id]
+        p1 += f" Ambition: {aspec.label} (Stage {c.ambition_stage}/3, {c.ambition_progress:.0f}%, {c.ambition_status})."
     if c.hereditary_traits:
         trait_labels = [HEREDITARY_TRAIT_CATALOG[t].label if t in HEREDITARY_TRAIT_CATALOG else t for t in c.hereditary_traits]
         p1 += f" Bloodline traits: {', '.join(trait_labels)}."
@@ -1027,6 +1054,16 @@ def generate_character_biography(
         "role": c.role,
         "occupation": c.occupation,
         "personality": c.personality,
+        "epithet": c.epithet,
+        "personality_traits": pt_labels,
+        "flaws": flaw_labels,
+        "ambition_id": c.ambition_id,
+        "ambition_label": AMBITION_CATALOG[c.ambition_id].label if (c.ambition_id and c.ambition_id in AMBITION_CATALOG) else None,
+        "ambition_stage": c.ambition_stage,
+        "ambition_progress": round(c.ambition_progress, 1),
+        "ambition_status": c.ambition_status,
+        "ambition_history": list(c.ambition_history),
+        "completed_ambitions": [AMBITION_CATALOG[a].label if a in AMBITION_CATALOG else a for a in c.completed_ambitions],
         "education": c.education,
         "religion": c.religion,
         "reputation": c.reputation,
@@ -1066,6 +1103,10 @@ def generate_character_biography_from_db(db_path: str | Path, char_id: int) -> d
         c["goals"] = json.loads(c.get("goals_json") or "[]")
         c["children_ids"] = json.loads(c.get("children_ids_json") or "[]")
         c["hereditary_traits"] = json.loads(c.get("hereditary_traits_json") or "[]")
+        c["personality_traits"] = json.loads(c.get("personality_traits_json") or "[]")
+        c["flaws"] = json.loads(c.get("flaws_json") or "[]")
+        c["ambition_history"] = json.loads(c.get("ambition_history_json") or "[]")
+        c["completed_ambitions"] = json.loads(c.get("completed_ambitions_json") or "[]")
 
         # Resolve settlement name
         home_name = "Unknown Realm"
@@ -1116,13 +1157,30 @@ def generate_character_biography_from_db(db_path: str | Path, char_id: int) -> d
     finally:
         conn.close()
 
+    from simworld.ambitions import AMBITION_CATALOG, FLAW_CATALOG, PERSONALITY_TRAIT_CATALOG
+
     status_str = f"Living (Age {c['age']})" if c["alive"] else f"Died Y{c['death_year']} ({c['death_cause'] or 'unknown'}, Age {c['age']})"
     rep = float(c.get("reputation") or 0.0)
+    epithet = c.get("epithet")
+    display_name = f'{c["name"]} "{epithet}"' if epithet else str(c["name"])
+    pt_labels = [PERSONALITY_TRAIT_CATALOG[t].label if t in PERSONALITY_TRAIT_CATALOG else str(t) for t in c["personality_traits"]]
+    flaw_labels = [FLAW_CATALOG[f].label if f in FLAW_CATALOG else str(f) for f in c["flaws"]]
+    amb_id = c.get("ambition_id")
+    amb_label = AMBITION_CATALOG[amb_id].label if (amb_id and amb_id in AMBITION_CATALOG) else None
     p1 = (
-        f"{c['name']} of House {c['house']} ({c['race']}, Role: {c['role']}) was born in Year {c['birth_year']} "
+        f"{display_name} of House {c['house']} ({c['race']}, Role: {c['role']}) was born in Year {c['birth_year']} "
         f"in {home_name}. Personality: {c.get('personality', 'Balanced')} | Occupation: {c.get('occupation', 'Noble')} | "
         f"Education: {c.get('education', 'Court Tutelage')} | Reputation: {rep:+.1f} ({status_str})."
     )
+    if pt_labels:
+        p1 += f" Personality Traits: {', '.join(pt_labels)}."
+    if flaw_labels:
+        p1 += f" Complexes & Flaws: {', '.join(flaw_labels)}."
+    if amb_label:
+        p1 += (
+            f" Ambition: {amb_label} (Stage {int(c.get('ambition_stage') or 0)}/3, "
+            f"{float(c.get('ambition_progress') or 0.0):.0f}%, {c.get('ambition_status') or 'ACTIVE'})."
+        )
     if c["hereditary_traits"]:
         t_lbls = [HEREDITARY_TRAIT_CATALOG[t].label if t in HEREDITARY_TRAIT_CATALOG else t for t in c["hereditary_traits"]]
         p1 += f" Bloodline Traits: {', '.join(t_lbls)}."
@@ -1157,10 +1215,20 @@ def generate_character_biography_from_db(db_path: str | Path, char_id: int) -> d
         "found": True,
         "char_id": int(c["id"]),
         "name": c["name"],
+        "epithet": epithet,
         "house": c["house"],
         "race": c["race"],
         "skills": c["skills"],
         "goals": c["goals"],
+        "personality_traits": pt_labels,
+        "flaws": flaw_labels,
+        "ambition_id": amb_id,
+        "ambition_label": amb_label,
+        "ambition_stage": int(c.get("ambition_stage") or 0),
+        "ambition_progress": round(float(c.get("ambition_progress") or 0.0), 1),
+        "ambition_status": c.get("ambition_status") or "NONE",
+        "ambition_history": c["ambition_history"],
+        "completed_ambitions": [AMBITION_CATALOG[a].label if a in AMBITION_CATALOG else str(a) for a in c["completed_ambitions"]],
         "hereditary_traits": c["hereditary_traits"],
         "relationships": ties,
         "experienced_events": experienced,
@@ -1176,5 +1244,25 @@ def format_character_biography(bio: dict[str, object]) -> str:
     sk_str = ", ".join(f"{k}:{v}" for k, v in sorted(skills.items())) if isinstance(skills, dict) and skills else "N/A"
     goals = bio.get("goals") or []
     g_str = ", ".join(str(g) for g in goals) if isinstance(goals, list) and goals else "None"
-    header = f"=== HISTORICAL BIOGRAPHY: {bio['name']} of House {bio['house']} (#{bio['char_id']}) ==="
-    return f"{header}\nSkills: {sk_str}\nGoals : {g_str}\n\n{bio['narrative']}"
+    epithet = bio.get("epithet")
+    name_str = f'{bio["name"]} "{epithet}"' if epithet else str(bio["name"])
+    pt = bio.get("personality_traits") or []
+    pt_str = ", ".join(str(x) for x in pt) if isinstance(pt, list) and pt else "None"
+    flaws = bio.get("flaws") or []
+    flaw_str = ", ".join(str(x) for x in flaws) if isinstance(flaws, list) and flaws else "None"
+    amb_lbl = bio.get("ambition_label")
+    amb_line = (
+        f"{amb_lbl} (Stage {bio.get('ambition_stage', 0)}/3, {bio.get('ambition_progress', 0)}% - {bio.get('ambition_status', 'ACTIVE')})"
+        if amb_lbl
+        else "None"
+    )
+    header = f"=== HISTORICAL BIOGRAPHY: {name_str} of House {bio['house']} (#{bio['char_id']}) ==="
+    return (
+        f"{header}\n"
+        f"Traits  : {pt_str}\n"
+        f"Complex : {flaw_str}\n"
+        f"Ambition: {amb_line}\n"
+        f"Skills  : {sk_str}\n"
+        f"Goals   : {g_str}\n\n"
+        f"{bio['narrative']}"
+    )

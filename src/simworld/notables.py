@@ -48,6 +48,14 @@ def compute_renown(world: World, events: Iterable[EventLog]) -> tuple[dict[int, 
             r += 20.0
         if f"character:{cid}" in legends:
             r += 25.0
+        if c.epithet:
+            r += 14.0
+        if c.completed_ambitions:
+            r += 16.0 * len(c.completed_ambitions)
+        if c.dragons_slain > 0:
+            r += 12.0 * c.dragons_slain
+        if c.relics_collected > 0:
+            r += 6.0 * c.relics_collected
         out[cid] = round(r, 1)
     top = {cid: [eid for _, eid in sorted(v, key=lambda t: (-t[0], t[1]))[:12]] for cid, v in top_events.items()}
     return out, top
@@ -76,12 +84,15 @@ def build_notables(world: World, events: list[EventLog], limit: int = NOTABLE_LI
     renown, ev_map = compute_renown(world, events)
     ranked = sorted(renown.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
     result: list[dict[str, Any]] = []
+    from simworld.ambitions import serialize_character_psychology
+
     for cid, r in ranked:
         c = world.characters[cid]
         ensure_sheet(world, c)
         feat = features(c.dnd_class)
         st = world.settlements.get(c.settlement_id) if c.settlement_id is not None else None
         pb = proficiency_bonus(c.level)
+        psych = serialize_character_psychology(c)
         result.append(
             {
                 "id": c.id,
@@ -113,6 +124,14 @@ def build_notables(world: World, events: list[EventLog], limit: int = NOTABLE_LI
                 ],
                 "traits": {k: round(v, 2) for k, v in c.traits.items()},
                 "personality": c.personality,
+                "epithet": psych["epithet"],
+                "personalityTraits": psych["personalityTraits"],
+                "flaws": psych["flaws"],
+                "goals": psych["goals"],
+                "ambition": psych["ambition"],
+                "completedAmbitions": psych["completedAmbitions"],
+                "relicsCollected": psych["relicsCollected"],
+                "dragonsSlain": psych["dragonsSlain"],
                 "eventIds": ev_map.get(cid, []),
             }
         )

@@ -74,6 +74,11 @@ def serialize_settlement_snapshot(ss: SettlementSnapshot) -> dict[str, Any]:
         "lastFestival": ss.last_festival,
         "cultureId": ss.culture_id,
         "cultureName": ss.culture_name,
+        "rulerEpithet": ss.ruler_epithet,
+        "rulerPersonalityTraits": list(ss.ruler_personality_traits),
+        "rulerAmbition": ss.ruler_ambition,
+        "rulerAmbitionProgress": ss.ruler_ambition_progress,
+        "rulerFlaws": list(ss.ruler_flaws),
     }
 
 
