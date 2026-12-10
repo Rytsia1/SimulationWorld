@@ -15,6 +15,7 @@ import {
   NO_INSETS,
   capitalIds,
   getTransform,
+  maxZoomForMap,
   settlementRadius,
   settlementTier,
   sx,
@@ -311,9 +312,18 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
       const ins = propsRef.current.insets;
+      const { W, H } = mapSize(propsRef.current.dataset);
       const cx = ins.left + (rect.width - ins.left - ins.right) / 2;
       const cy = ins.top + (rect.height - ins.top - ins.bottom) / 2;
-      zoomAt(cameraRef.current, e.deltaY < 0 ? 1.14 : 1 / 1.14, e.clientX - rect.left, e.clientY - rect.top, cx, cy);
+      zoomAt(
+        cameraRef.current,
+        e.deltaY < 0 ? 1.14 : 1 / 1.14,
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        cx,
+        cy,
+        maxZoomForMap(W, H),
+      );
       setZoomPct(Math.round(cameraRef.current.zoom * 100));
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -418,9 +428,10 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
   const zoomBy = (factor: number) => {
     const c = containerRef.current;
     if (!c) return;
+    const { W, H } = mapSize(dataset);
     const cx = insets.left + (c.clientWidth - insets.left - insets.right) / 2;
     const cy = insets.top + (c.clientHeight - insets.top - insets.bottom) / 2;
-    zoomAt(cameraRef.current, factor, cx, cy, cx, cy);
+    zoomAt(cameraRef.current, factor, cx, cy, cx, cy, maxZoomForMap(W, H));
     setZoomPct(Math.round(cameraRef.current.zoom * 100));
   };
 
@@ -433,7 +444,8 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
     const c = containerRef.current;
     if (c) {
       const { W, H } = mapSize(dataset);
-      const targetZoom = Math.max(cameraRef.current.zoom, 2.4);
+      const maxZ = maxZoomForMap(W, H);
+      const targetZoom = Math.min(maxZ, Math.max(cameraRef.current.zoom, 2.4 * Math.max(1, Math.max(W, H) / 60)));
       const baseT = getTransform(c.clientWidth, c.clientHeight, W, H, { zoom: targetZoom, panX: 0, panY: 0 }, insets);
       const areaW = Math.max(120, c.clientWidth - insets.left - insets.right);
       const areaH = Math.max(120, c.clientHeight - insets.top - insets.bottom);

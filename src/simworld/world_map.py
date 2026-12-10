@@ -760,8 +760,12 @@ _SECONDARY_SLOTS: tuple[_Ellipse, ...] = (
     (0.60, 0.70, 0.42, 0.28),    # south-east
     (-0.50, 0.80, 0.46, 0.24),   # south-west
     (-0.52, -0.80, 0.44, 0.22),  # north-west
+    (0.84, 0.04, 0.34, 0.42),    # far east
+    (-0.84, 0.06, 0.30, 0.42),   # far west
 )
 _MAIN_ELLIPSE: _Ellipse = (-0.16, 0.02, 0.86, 0.64)
+_SUPERCONTINENT_MAIN: _Ellipse = (-0.08, 0.02, 1.06, 0.82)
+_SUPERCONTINENT_OUTER: _Ellipse = (0.76, -0.66, 0.34, 0.26)
 
 _CONTINENT_NAMES: tuple[str, ...] = (
     "Veyra", "Thalassar", "Korran", "Ashmere", "Sunward Reach", "Dunmoor",
@@ -788,10 +792,30 @@ def _ellipses_clear(a: _Ellipse, b: _Ellipse, k: float) -> bool:
 def _landmass_plan(seed: int, width: int, profile: str = "BALANCED") -> list[_Ellipse]:
     """Deterministic multi-continent layout: main canon continent first, then secondary landmasses."""
     rng = random.Random((seed * 2654435761 + 0x6C0A7) & 0xFFFFFFFF)
+    if profile == "SUPERCONTINENT":
+        j = 1.0 + rng.uniform(-0.04, 0.06)
+        plan: list[_Ellipse] = [
+            (
+                _SUPERCONTINENT_MAIN[0] + rng.uniform(-0.04, 0.04),
+                _SUPERCONTINENT_MAIN[1] + rng.uniform(-0.04, 0.04),
+                _SUPERCONTINENT_MAIN[2] * j,
+                _SUPERCONTINENT_MAIN[3] * j,
+            )
+        ]
+        # Add 1 distant secondary landmass so maritime exploration still has a target
+        cx, cy, rx, ry = _SUPERCONTINENT_OUTER
+        plan.append((
+            cx + rng.uniform(-0.04, 0.04),
+            cy + rng.uniform(-0.04, 0.04),
+            rx * j,
+            ry * j,
+        ))
+        return plan
+
     if profile == "ARCHIPELAGO":
         main: _Ellipse = (-0.15, 0.02, 0.58, 0.48)
-        plan: list[_Ellipse] = [main]
-        target = 6 if width <= 48 else (8 if width <= 64 else 10)
+        plan = [main]
+        target = 6 if width <= 48 else (8 if width <= 64 else (10 if width <= 100 else 14))
         for _ in range(500):
             if len(plan) > target:
                 break
@@ -805,7 +829,7 @@ def _landmass_plan(seed: int, width: int, profile: str = "BALANCED") -> list[_El
                 plan.append(cand)
         return plan
 
-    count = 2 if width <= 48 else (3 if width <= 64 else 4)  # secondary continents
+    count = 2 if width <= 48 else (3 if width <= 64 else (4 if width <= 100 else (5 if width <= 160 else 6)))
     plan = [_MAIN_ELLIPSE]
     for cx, cy, rx, ry in _SECONDARY_SLOTS[:count]:
         j = 1.0 + rng.uniform(-0.08, 0.10)
@@ -863,6 +887,17 @@ def _generate_elevation_and_landforms(
     cav: list[list[float]] = [[0.0] * width for _ in range(height)]
     plateau_mask: list[list[bool]] = [[False] * width for _ in range(height)]
 
+    map_scale = max(1.0, ((width + height) * 0.5) / 60.0)
+    # Keep 60x60 noise frequencies bit-exact while expanding macro wavelength on larger maps (120..240)
+    freq_div = 1.0 if map_scale <= 1.0 else (map_scale ** 0.72)
+    f_base = 0.082 / freq_div
+    f_ridge = 0.095 / freq_div
+    f_plat = 0.075 / freq_div
+    f_basin = 0.11 / freq_div
+    f_cav = 0.16 / freq_div
+    arc_freq = 0.12 / freq_div
+    arc_amp = 5.0 * map_scale
+
     for y in range(height):
         ny = (y / max(1, height - 1)) * 2.0 - 1.0
         lat = abs(ny)
@@ -875,11 +910,15 @@ def _generate_elevation_and_landforms(
             radials = sorted(_ellipse_radial(e, nx, ny) for e in plan)
             radial = radials[0]
             r_main = _ellipse_radial(plan[0], nx, ny)
-            base_fbm = _fbm(x * 0.082, y * 0.082, seed + 11, octaves=4)
-            ridge = _ridged_fbm(x * 0.095 + 17.0, y * 0.095 + 9.0, seed + 53, octaves=3)
-            plateau_noise = _fbm(x * 0.075 + 41.0, y * 0.075 + 23.0, seed + 109, octaves=2)
-            basin_noise = _fbm(x * 0.11 + 5.0, y * 0.11 + 37.0, seed + 149, octaves=2)
-            cav[y][x] = _fbm(x * 0.16 + 7.0, y * 0.16 + 19.0, seed + 79, octaves=2)
+            base_fbm = _fbm(x * f_base, y * f_base, seed + 11, octaves=4)
+            if map_scale > 1.0:
+                # Subtle fine-scale coastline/relief detail for high-resolution giant maps
+                detail = _fbm(x * 0.095, y * 0.095, seed + 211, octaves=2) - 0.5
+                base_fbm = _clamp(base_fbm + detail * 0.14, 0.0, 1.0)
+            ridge = _ridged_fbm(x * f_ridge + 17.0, y * f_ridge + 9.0, seed + 53, octaves=3)
+            plateau_noise = _fbm(x * f_plat + 41.0, y * f_plat + 23.0, seed + 109, octaves=2)
+            basin_noise = _fbm(x * f_basin + 5.0, y * f_basin + 37.0, seed + 149, octaves=2)
+            cav[y][x] = _fbm(x * f_cav + 7.0, y * f_cav + 19.0, seed + 79, octaves=2)
 
             # Continental base height
             land_h = base_fbm * 0.62 - (radial ** 2.05) * 0.56 + 0.24
@@ -892,7 +931,7 @@ def _generate_elevation_and_landforms(
             main_affinity = _clamp((1.05 - r_main) / 0.3, 0.0, 1.0)
             east_spine = math.exp(-(((x - width * 0.72) / (width * 0.15)) ** 2.0)) * main_affinity
             # Secondary interior mountain arc (north-central to west-central)
-            interior_arc = math.exp(-(((y - height * 0.30 - math.sin(x * 0.12) * 5.0) / (height * 0.14)) ** 2.0))
+            interior_arc = math.exp(-(((y - height * 0.30 - math.sin(x * arc_freq) * arc_amp) / (height * 0.14)) ** 2.0))
             coast_fade = _clamp((0.98 - radial) / 0.35, 0.0, 1.0)
             mountain_lift = (east_spine * 0.36 + interior_arc * 0.22 * coast_fade) * ridge
             if r_main > 1.05:  # secondary continents get their own central ranges
@@ -912,7 +951,8 @@ def _generate_elevation_and_landforms(
             elev[y][x] = round(_clamp(h, 0.02, 0.99), 4)
             volc[y][x] = round(east_spine * 0.65 + ridge * 0.42, 4) if lat < 0.82 else 0.0
 
-    _sink_tiny_landmasses(elev, width, height, sea_level)
+    min_island_tiles = 4 if map_scale <= 1.0 else max(8, int(round(4.0 * map_scale * map_scale)))
+    _sink_tiny_landmasses(elev, width, height, sea_level, min_size=min_island_tiles)
 
     # Apply Canon Geography elevation floors/ceilings before slope & hydrology!
     for (cx, cy), pin in locked.items():
@@ -1131,34 +1171,61 @@ def _generate_hydrology(
             if best_nb is None:
                 local_minima.append((x, y))
 
-    # 2. Form Basin Lakes at inland local minima (up to 5 lakes) & route spillway rim downhill
+    # 2. Form Basin Lakes at inland local minima (scales with map size; 5 at canonical 60x60)
+    map_scale = max(1.0, ((width + height) * 0.5) / 60.0)
+    max_lakes = 5 if map_scale <= 1.0 else min(18, int(round(5 * map_scale)))
+    lake_spacing_sq = 64 if map_scale <= 1.0 else int(round(64 * map_scale * map_scale * 0.65))
+    lake_max_tiles = 4 if map_scale <= 1.0 else min(16, int(round(4 * map_scale)))
     lakes: list[Lake] = []
     lake_id_by_coord: dict[tuple[int, int], int] = {}
     local_minima.sort(key=lambda c: (elev[c[1]][c[0]], c[1], c[0]))
 
     for mx, my in local_minima:
-        if len(lakes) >= 5:
+        if len(lakes) >= max_lakes:
             break
         if (mx, my) in lake_id_by_coord or (mx, my) in locked:
             continue
         # Require reasonable inland spacing from other lakes
-        if any((mx - lk.center[0]) ** 2 + (my - lk.center[1]) ** 2 < 64 for lk in lakes):
+        if any((mx - lk.center[0]) ** 2 + (my - lk.center[1]) ** 2 < lake_spacing_sq for lk in lakes):
             continue
         base_h = elev[my][mx]
         lake_tiles = [(mx, my)]
-        for dx, dy in _NEIGHBORS_4:
-            nx, ny = mx + dx, my + dy
-            if (
-                2 <= nx < width - 2
-                and 2 <= ny < height - 2
-                and landform[ny][nx] != Landform.OCEAN
-                and (nx, ny) not in locked
-                and (nx, ny) not in lake_id_by_coord
-                and abs(elev[ny][nx] - base_h) <= 0.035
-            ):
-                lake_tiles.append((nx, ny))
-                if len(lake_tiles) >= 4:
-                    break
+        if lake_max_tiles <= 4:
+            for dx, dy in _NEIGHBORS_4:
+                nx, ny = mx + dx, my + dy
+                if (
+                    2 <= nx < width - 2
+                    and 2 <= ny < height - 2
+                    and landform[ny][nx] != Landform.OCEAN
+                    and (nx, ny) not in locked
+                    and (nx, ny) not in lake_id_by_coord
+                    and abs(elev[ny][nx] - base_h) <= 0.035
+                ):
+                    lake_tiles.append((nx, ny))
+                    if len(lake_tiles) >= lake_max_tiles:
+                        break
+        else:
+            # BFS expansion for broader continental lakes on large maps
+            q_i = 0
+            in_lk = {(mx, my)}
+            while q_i < len(lake_tiles) and len(lake_tiles) < lake_max_tiles:
+                lx, ly = lake_tiles[q_i]
+                q_i += 1
+                for dx, dy in _NEIGHBORS_4:
+                    nx, ny = lx + dx, ly + dy
+                    if (
+                        2 <= nx < width - 2
+                        and 2 <= ny < height - 2
+                        and (nx, ny) not in in_lk
+                        and landform[ny][nx] != Landform.OCEAN
+                        and (nx, ny) not in locked
+                        and (nx, ny) not in lake_id_by_coord
+                        and abs(elev[ny][nx] - base_h) <= 0.045
+                    ):
+                        in_lk.add((nx, ny))
+                        lake_tiles.append((nx, ny))
+                        if len(lake_tiles) >= lake_max_tiles:
+                            break
 
         lk_id = len(lakes) + 1
         lk_name = _LAKE_NAMES[(lk_id - 1) % len(_LAKE_NAMES)]
@@ -1306,10 +1373,12 @@ def _generate_hydrology(
     used_river_tiles: set[tuple[int, int]] = set()
     used_river_names: set[str] = set()
 
+    max_rivers = 7 if map_scale <= 1.0 else min(24, int(round(7 * map_scale)))
+    river_spacing_sq = 49 if map_scale <= 1.0 else int(round(49 * map_scale * map_scale * 0.6))
     for hx, hy in headwater_cands:
-        if len(rivers) >= 7:
+        if len(rivers) >= max_rivers:
             break
-        if any((hx - r.source[0]) ** 2 + (hy - r.source[1]) ** 2 < 49 for r in rivers):
+        if any((hx - r.source[0]) ** 2 + (hy - r.source[1]) ** 2 < river_spacing_sq for r in rivers):
             continue
 
         path: list[tuple[int, int]] = [(hx, hy)]
@@ -1945,64 +2014,115 @@ def _compute_sea_lanes(
     width: int,
     height: int,
 ) -> list[SeaLane]:
-    """Dijkstra over open ocean from each continent's coast; one lane per continent pair (a < b)."""
+    """Fast flat-array Dijkstra over open ocean from each continent's coast; one lane per pair (a < b)."""
     import heapq
 
-    def is_ocean(x: int, y: int) -> bool:
-        return biomes[y][x] == Biome.OCEAN
+    n = width * height
+    ocean_flat = [False] * n
+    cont_flat = [0] * n
+    for y in range(height):
+        row_off = y * width
+        b_row = biomes[y]
+        c_row = cont_grid[y]
+        for x in range(width):
+            ocean_flat[row_off + x] = b_row[x] == Biome.OCEAN
+            cont_flat[row_off + x] = c_row[x]
 
-    lanes: list[SeaLane] = []
-    ids = [c.id for c in continents if c.tile_count >= 4]
-    for a in ids:
-        # Sources: land tiles of a touching ocean
-        dist: dict[tuple[int, int], float] = {}
-        parent: dict[tuple[int, int], tuple[int, int]] = {}
-        heap: list[tuple[float, int, int]] = []
-        for y in range(height):
-            for x in range(width):
-                if cont_grid[y][x] != a:
-                    continue
-                if any(
-                    0 <= x + dx < width and 0 <= y + dy < height and is_ocean(x + dx, y + dy)
-                    for dx, dy in _NEIGHBORS_8
-                ):
-                    dist[(x, y)] = 0.0
-                    heapq.heappush(heap, (0.0, x, y))
-        best: dict[int, tuple[float, tuple[int, int], tuple[int, int]]] = {}
-        while heap:
-            d, x, y = heapq.heappop(heap)
-            if d > dist.get((x, y), 1e18):
+    map_scale = max(1.0, ((width + height) * 0.5) / 60.0)
+    min_cont_tiles = 4 if map_scale <= 1.0 else max(8, int(round(4.0 * map_scale * map_scale)))
+    ids = [c.id for c in continents if c.tile_count >= min_cont_tiles]
+    if len(ids) < 2:
+        return []
+
+    id_set = set(ids)
+    # Precompute coastal source indices per continent once
+    coast_sources: dict[int, list[int]] = {cid: [] for cid in ids}
+    for y in range(height):
+        row_off = y * width
+        for x in range(width):
+            cid = cont_flat[row_off + x]
+            if cid not in id_set:
                 continue
-            land_here = cont_grid[y][x] != 0
+            touches_ocean = False
+            for dx, dy in _NEIGHBORS_8:
+                nx2, ny2 = x + dx, y + dy
+                if 0 <= nx2 < width and 0 <= ny2 < height and ocean_flat[ny2 * width + nx2]:
+                    touches_ocean = True
+                    break
+            if touches_ocean:
+                coast_sources[cid].append(row_off + x)
+
+    inf = 1e18
+    lanes: list[SeaLane] = []
+    step_stride = max(3, int(round(3 * map_scale)))
+
+    for idx_a, a in enumerate(ids[:-1]):
+        higher_targets = set(ids[idx_a + 1 :])
+        sources = coast_sources.get(a)
+        if not sources:
+            continue
+        dist = [inf] * n
+        parent = [-1] * n
+        heap: list[tuple[float, int]] = []
+        for s_idx in sources:
+            dist[s_idx] = 0.0
+            heap.append((0.0, s_idx))
+        heapq.heapify(heap)
+
+        best: dict[int, tuple[float, int, int]] = {}
+        max_found = 0.0
+        found_count = 0
+        need_count = len(higher_targets)
+
+        while heap:
+            d, cur_idx = heapq.heappop(heap)
+            if d > dist[cur_idx]:
+                continue
+            if found_count == need_count and d >= max_found:
+                break
+            x = cur_idx % width
+            y = cur_idx // width
+            land_here = cont_flat[cur_idx] != 0
             for dx, dy in _NEIGHBORS_8:
                 nx2, ny2 = x + dx, y + dy
                 if not (0 <= nx2 < width and 0 <= ny2 < height):
                     continue
-                step = 1.4142 if dx and dy else 1.0
-                tgt = cont_grid[ny2][nx2]
-                if is_ocean(nx2, ny2):
+                n_idx = ny2 * width + nx2
+                step = 1.4142 if (dx and dy) else 1.0
+                if ocean_flat[n_idx]:
                     nd = d + step
-                    if nd < dist.get((nx2, ny2), 1e18):
-                        dist[(nx2, ny2)] = nd
-                        parent[(nx2, ny2)] = (x, y)
-                        heapq.heappush(heap, (nd, nx2, ny2))
-                elif tgt not in (0, a) and not land_here:
-                    # Reached another continent's coast from an ocean tile
-                    nd = d + step
-                    cur = best.get(tgt)
-                    if cur is None or nd < cur[0]:
-                        best[tgt] = (nd, (x, y), (nx2, ny2))
-        for b, (total, last_ocean, port_b) in best.items():
-            if b <= a:
-                continue
-            path: list[tuple[int, int]] = [last_ocean]
-            while path[-1] in parent:
-                path.append(parent[path[-1]])
-            path.reverse()  # path[0] is the source land tile (port_a)
-            port_a = path[0]
-            mid = path[1:-1]
-            wps = [port_a] + mid[::3] + ([mid[-1]] if mid and (len(mid) - 1) % 3 else []) + [port_b]
+                    if nd < dist[n_idx]:
+                        dist[n_idx] = nd
+                        parent[n_idx] = cur_idx
+                        heapq.heappush(heap, (nd, n_idx))
+                elif not land_here:
+                    tgt = cont_flat[n_idx]
+                    if tgt in higher_targets:
+                        nd = d + step
+                        cur = best.get(tgt)
+                        if cur is None:
+                            best[tgt] = (nd, cur_idx, n_idx)
+                            found_count += 1
+                            if nd > max_found:
+                                max_found = nd
+                        elif nd < cur[0]:
+                            best[tgt] = (nd, cur_idx, n_idx)
+                            if found_count == need_count:
+                                max_found = max(v[0] for v in best.values())
+
+        for b, (total, last_ocean_idx, port_b_idx) in best.items():
+            path_idx: list[int] = [last_ocean_idx]
+            cur_p = parent[last_ocean_idx]
+            while cur_p >= 0:
+                path_idx.append(cur_p)
+                cur_p = parent[cur_p]
+            path_idx.reverse()
+            port_a = (path_idx[0] % width, path_idx[0] // width)
+            port_b = (port_b_idx % width, port_b_idx // width)
+            mid = [(pi % width, pi // width) for pi in path_idx[1:-1]]
+            wps = [port_a] + mid[::step_stride] + ([mid[-1]] if mid and (len(mid) - 1) % step_stride else []) + [port_b]
             lanes.append(SeaLane(a=a, b=b, distance=round(total, 2), port_a=port_a, port_b=port_b, waypoints=wps))
+
     lanes.sort(key=lambda ln: (ln.a, ln.b))
     return lanes
 

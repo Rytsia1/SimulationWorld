@@ -47,8 +47,8 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
   const H = grid.height;
   const GW = W + P * 2;
   const GH = H + P * 2;
-  // Cap near 1.7k px: the basemap is rebuilt on every dataset or theme change.
-  const ppt = Math.max(10, Math.min(24, Math.floor(1700 / Math.max(GW, GH))));
+  // High-resolution atlas canvas (up to ~2520px on 240x240, 24 ppt on 60x60) for crisp coastlines & rivers.
+  const ppt = Math.max(10, Math.min(24, Math.floor(2520 / Math.max(GW, GH))));
   const CW = GW * ppt;
   const CH = GH * ppt;
 

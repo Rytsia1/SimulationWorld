@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 import uuid
 
+from simworld.config import clamp_map_dim, recommended_max_settlements
 from simworld.engine import SimulationConfig
 from simworld.persistence import SessionStore
 from simworld.runtime import RunnerConfig
@@ -250,6 +251,10 @@ class SessionManager:
         seed: int = 42,
         years: int = 10_000,
         snapshot_interval: int = 10,
+        map_width: int = 60,
+        map_height: int = 60,
+        geography_profile: str = "BALANCED",
+        max_active_settlements: int | None = None,
         target_ticks_per_sec: float = 20.0,
         full_snapshot_interval: int = 10,
         buffer_size: int = 512,
@@ -258,10 +263,21 @@ class SessionManager:
         auto_start: bool = True,
     ) -> SimulationSession:
         session_id = uuid.uuid4().hex[:12]
+        mw = clamp_map_dim(map_width)
+        mh = clamp_map_dim(map_height)
+        max_st = (
+            int(max_active_settlements)
+            if max_active_settlements is not None
+            else recommended_max_settlements(mw, mh)
+        )
         sim_cfg = SimulationConfig(
             seed=seed,
             years=years,
             snapshot_interval=snapshot_interval,
+            map_width=mw,
+            map_height=mh,
+            geography_profile=str(geography_profile).upper(),
+            max_active_settlements=max_st,
         )
         runner_cfg = RunnerConfig(
             target_ticks_per_sec=target_ticks_per_sec,
@@ -279,7 +295,7 @@ class SessionManager:
             db_path=self.db_path,
         )
         try:
-            await session.wait_ready(timeout=15.0)
+            await session.wait_ready(timeout=30.0)
         except Exception:
             await session.close()
             raise
@@ -322,10 +338,16 @@ class SessionManager:
             await existing.close()
 
         cfg = meta.config
+        mw = clamp_map_dim(int(cfg.get("map_width", 60)))
+        mh = clamp_map_dim(int(cfg.get("map_height", 60)))
         sim_cfg = SimulationConfig(
             seed=int(cfg.get("seed", meta.seed)),
             years=int(cfg.get("years", 10_000)),
             snapshot_interval=int(cfg.get("snapshot_interval", 10)),
+            map_width=mw,
+            map_height=mh,
+            geography_profile=str(cfg.get("geography_profile", "BALANCED")).upper(),
+            max_active_settlements=int(cfg.get("max_active_settlements", recommended_max_settlements(mw, mh))),
         )
         runner_cfg = RunnerConfig(
             target_ticks_per_sec=float(cfg.get("target_ticks_per_sec", 20.0)),
@@ -346,7 +368,7 @@ class SessionManager:
             restore_checkpoint_id=checkpoint_id,
         )
         try:
-            await session.wait_ready(timeout=15.0)
+            await session.wait_ready(timeout=30.0)
         except Exception:
             await session.close()
             raise

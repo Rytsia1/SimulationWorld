@@ -2,15 +2,40 @@ import { useState } from 'react';
 import type { LiveSimulationHook } from '../hooks/useLiveSimulation';
 import type { PlaybackSpeed } from './TimelineScrubber';
 
+export interface NewLiveWorldParams {
+  seed: number;
+  mapWidth: number;
+  mapHeight: number;
+  geographyProfile: string;
+}
+
 interface LiveControlBarProps {
   live: LiveSimulationHook;
   displayYear: number;
   speed: PlaybackSpeed;
   lagYears: number;
-  onStartNewWorld: (seed: number) => Promise<void>;
+  onStartNewWorld: (params: NewLiveWorldParams) => Promise<void>;
   onFollowLive: () => void;
   onClosePanel: () => void;
 }
+
+const SIZE_PRESETS = [
+  { id: 'STANDARD', label: '60×60', w: 60, h: 60 },
+  { id: 'LARGE', label: '80×80', w: 80, h: 80 },
+  { id: 'HUGE', label: '120×120', w: 120, h: 120 },
+  { id: 'CONTINENTAL', label: '180×180', w: 180, h: 180 },
+  { id: 'COLOSSAL', label: '240×240', w: 240, h: 240 },
+  { id: 'CUSTOM', label: 'Custom...', w: 160, h: 160 },
+] as const;
+
+const LIVE_PROFILES = [
+  { id: 'BALANCED', label: 'Balanced' },
+  { id: 'SUPERCONTINENT', label: 'Supercontinent' },
+  { id: 'ARCHIPELAGO', label: 'Archipelago' },
+  { id: 'HIGHLAND', label: 'Highland' },
+  { id: 'VERDANT', label: 'Verdant' },
+  { id: 'ARID_VOLCANIC', label: 'Arid/Volcanic' },
+] as const;
 
 export function LiveControlBar({
   live,
@@ -22,8 +47,23 @@ export function LiveControlBar({
   onClosePanel,
 }: LiveControlBarProps) {
   const [seedInput, setSeedInput] = useState<string>('42');
+  const [sizePreset, setSizePreset] = useState<string>('STANDARD');
+  const [customW, setCustomW] = useState<string>('240');
+  const [customH, setCustomH] = useState<string>('180');
+  const [profile, setProfile] = useState<string>('BALANCED');
   const [attachInput, setAttachInput] = useState<string>('');
   const [storageOpen, setStorageOpen] = useState<boolean>(false);
+
+  const clampDim = (raw: string, fallback: number) =>
+    Math.max(48, Math.min(240, Number.parseInt(raw, 10) || fallback));
+
+  const resolvedDims = () => {
+    if (sizePreset === 'CUSTOM') {
+      return { w: clampDim(customW, 160), h: clampDim(customH, 160) };
+    }
+    const found = SIZE_PRESETS.find((p) => p.id === sizePreset);
+    return found ? { w: found.w, h: found.h } : { w: 60, h: 60 };
+  };
 
   const fmtMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 
@@ -89,17 +129,103 @@ export function LiveControlBar({
                 }}
               />
             </label>
+            <label
+              className="inline-flex items-center gap-1 text-[11px]"
+              style={{ color: 'var(--text-secondary)' }}
+              title="World map dimensions (up to 240x240 tiles)"
+            >
+              Map
+              <select
+                value={sizePreset}
+                onChange={(e) => setSizePreset(e.target.value)}
+                className="h-7 rounded border px-1.5 text-xs tabular-nums"
+                style={{
+                  backgroundColor: 'var(--bg-panel)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {SIZE_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {sizePreset === 'CUSTOM' && (
+              <div className="inline-flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                <input
+                  type="number"
+                  min={48}
+                  max={240}
+                  value={customW}
+                  onChange={(e) => setCustomW(e.target.value)}
+                  aria-label="Custom map width (48 to 240)"
+                  className="h-7 w-14 rounded border px-1.5 text-xs tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <span>×</span>
+                <input
+                  type="number"
+                  min={48}
+                  max={240}
+                  value={customH}
+                  onChange={(e) => setCustomH(e.target.value)}
+                  aria-label="Custom map height (48 to 240)"
+                  className="h-7 w-14 rounded border px-1.5 text-xs tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+              </div>
+            )}
+            <label
+              className="inline-flex items-center gap-1 text-[11px]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Land
+              <select
+                value={profile}
+                onChange={(e) => setProfile(e.target.value)}
+                className="h-7 rounded border px-1.5 text-xs"
+                style={{
+                  backgroundColor: 'var(--bg-panel)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {LIVE_PROFILES.map((pr) => (
+                  <option key={pr.id} value={pr.id}>
+                    {pr.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               disabled={live.busy}
-              onClick={() => void onStartNewWorld(Number(seedInput) || 42)}
+              onClick={() => {
+                const { w, h } = resolvedDims();
+                void onStartNewWorld({
+                  seed: Number(seedInput) || 42,
+                  mapWidth: w,
+                  mapHeight: h,
+                  geographyProfile: profile,
+                });
+              }}
               className="h-7 rounded px-2.5 font-semibold transition-opacity disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--accent-gold)',
                 color: '#120e07',
               }}
             >
-              {live.busy ? 'Starting...' : 'New Live World'}
+              {live.busy ? 'Generating...' : 'New Live World'}
             </button>
             <div className="inline-flex items-center gap-1">
               <input

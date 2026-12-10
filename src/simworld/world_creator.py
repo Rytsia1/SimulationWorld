@@ -90,7 +90,7 @@ ALL_QUALITY_CATEGORIES: tuple[str, ...] = (
 def _apply_geography_profile_to_map(world: Any, profile: GeographyProfile, rng: random.Random) -> None:
     """Adjust non-pinned tile biomes/climate subtly to reflect user's GeographyProfile choice."""
     wm = world.world_map
-    if wm is None or profile == GeographyProfile.BALANCED:
+    if wm is None or profile in (GeographyProfile.BALANCED, GeographyProfile.SUPERCONTINENT):
         return
 
     pinned_coords: set[tuple[int, int]] = set()
@@ -127,12 +127,12 @@ def _apply_geography_profile_to_map(world: Any, profile: GeographyProfile, rng: 
 
 
 def _rescale_world_for_size_preset(engine: SimulationEngine, gen_config: WorldGenerationConfig) -> None:
-    """If world_size != STANDARD (60x60), regenerate map at target size and rescale coordinates cleanly."""
-    if gen_config.world_size == WorldSizePreset.STANDARD:
-        return
+    """If target dimensions differ from the current WorldMap, regenerate map and rescale coordinates cleanly."""
     wm0 = engine.world.world_map
     if wm0 is not None and (wm0.width, wm0.height) == (gen_config.map_width, gen_config.map_height):
         return  # engine already generated the world at the requested size (multi-continent worldgen)
+    if gen_config.map_width == 60 and gen_config.map_height == 60:
+        return
 
     w = engine.world
     new_w, new_h = gen_config.map_width, gen_config.map_height

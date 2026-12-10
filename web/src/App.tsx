@@ -13,7 +13,7 @@ import {
   UploadAtlasIcon,
 } from './components/Icons';
 import { ImportModal } from './components/ImportModal';
-import { LiveControlBar } from './components/LiveControlBar';
+import { LiveControlBar, type NewLiveWorldParams } from './components/LiveControlBar';
 import { PopulationChart } from './components/PopulationChart';
 import { SettlementInspector } from './components/SettlementInspector';
 import { PLAYBACK_SPEEDS, TimelineScrubber, type PlaybackSpeed } from './components/TimelineScrubber';
@@ -323,10 +323,17 @@ export function App() {
     }
   };
 
-  const handleStartNewLiveWorld = async (seed: number) => {
+  const handleStartNewLiveWorld = async (params: NewLiveWorldParams) => {
     setSelectedHouse(null);
     setSelectedSettlementId(null);
-    const ok = await live.startNewSession({ seed, targetTicksPerSec: speed, autoStart: true });
+    const ok = await live.startNewSession({
+      seed: params.seed,
+      mapWidth: params.mapWidth,
+      mapHeight: params.mapHeight,
+      geographyProfile: params.geographyProfile,
+      targetTicksPerSec: speed,
+      autoStart: true,
+    });
     if (ok) {
       anim.resetToYear(1, true, true);
     }

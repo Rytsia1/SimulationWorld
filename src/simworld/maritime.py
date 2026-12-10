@@ -189,7 +189,9 @@ def naval_reach(world: World, fid: int) -> float:
     prof = getattr(fac, "political_profile", None)
     mil = getattr(prof, "military", None)
     reach += 40.0 * float(getattr(mil, "naval_forces", 0.0) or 0.0)
-    return round(reach, 1)
+    # Scale proportionally on maps larger than canonical 60x60 so fleets can cross wider oceans
+    map_scale = max(1.0, ((world.map_width + world.map_height) * 0.5) / 60.0)
+    return round(reach * map_scale, 1)
 
 
 def establish_contact(world: World, fa: int, fb: int, emit: EmitFn, via: str = "") -> bool:

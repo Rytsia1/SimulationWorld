@@ -74,6 +74,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=10,
         help="Years between telemetry snapshots (default: 10)",
     )
+    p_run.add_argument("--width", type=int, default=60, help="Map width in tiles (48..240, default: 60)")
+    p_run.add_argument("--height", type=int, default=60, help="Map height in tiles (48..240, default: 60)")
+    p_run.add_argument(
+        "--profile",
+        type=str,
+        default="BALANCED",
+        choices=["BALANCED", "SUPERCONTINENT", "ARCHIPELAGO", "HIGHLAND", "VERDANT", "ARID_VOLCANIC"],
+        help="Macro-geography profile (default: BALANCED)",
+    )
     p_run.add_argument(
         "--out",
         type=str,
@@ -264,8 +273,22 @@ def build_parser() -> argparse.ArgumentParser:
     # 28. generate (Phase 12: World Generation Interface & Quality Control)
     p_gen = sub.add_parser("generate", help="Configure, Preview, Validate (6-category QC) & Save a new initial World State.")
     p_gen.add_argument("--seed", type=int, default=42, help="World seed (default: 42)")
-    p_gen.add_argument("--world-size", type=str, default="STANDARD", choices=["COMPACT", "STANDARD", "LARGE"], help="Map size preset (COMPACT 48x48, STANDARD 60x60, LARGE 80x80)")
-    p_gen.add_argument("--geography-profile", type=str, default="BALANCED", choices=["BALANCED", "ARCHIPELAGO", "HIGHLAND", "VERDANT", "ARID_VOLCANIC"], help="Geography profile bias")
+    p_gen.add_argument(
+        "--world-size",
+        type=str,
+        default="STANDARD",
+        choices=["COMPACT", "STANDARD", "LARGE", "HUGE", "CONTINENTAL", "COLOSSAL", "CUSTOM"],
+        help="Map size preset (COMPACT 48, STANDARD 60, LARGE 80, HUGE 120, CONTINENTAL 180, COLOSSAL 240, CUSTOM)",
+    )
+    p_gen.add_argument("--width", type=int, default=None, help="Custom map width (48..240, used with --world-size CUSTOM)")
+    p_gen.add_argument("--height", type=int, default=None, help="Custom map height (48..240, used with --world-size CUSTOM)")
+    p_gen.add_argument(
+        "--geography-profile",
+        type=str,
+        default="BALANCED",
+        choices=["BALANCED", "SUPERCONTINENT", "ARCHIPELAGO", "HIGHLAND", "VERDANT", "ARID_VOLCANIC"],
+        help="Geography profile bias",
+    )
     p_gen.add_argument("--civ-density", type=float, default=1.0, help="Civilization density (0.5..2.0)")
     p_gen.add_argument("--pop-density", type=float, default=1.0, help="Population density (0.5..2.0)")
     p_gen.add_argument("--magic-prevalence", type=float, default=1.0, help="Magical prevalence (0.25..2.0)")
@@ -283,12 +306,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "run":
+        from simworld.config import clamp_map_dim, recommended_max_settlements
+
         out_path = Path(args.out) if args.out else Path("output") / f"sim_seed{args.seed}_{args.years}y.db"
+        mw = clamp_map_dim(args.width)
+        mh = clamp_map_dim(args.height)
         engine = SimulationEngine(
             SimulationConfig(
                 seed=args.seed,
                 years=args.years,
                 snapshot_interval=args.snapshot_interval,
+                map_width=mw,
+                map_height=mh,
+                geography_profile=args.profile,
+                max_active_settlements=recommended_max_settlements(mw, mh),
                 fiend_intensity=args.fiend_intensity,
                 canon_path=args.canon,
                 canon_strict=args.canon_strict,
@@ -951,6 +982,8 @@ def main(argv: list[str] | None = None) -> int:
         gcfg = WorldGenerationConfig(
             world_seed=args.seed,
             world_size=WorldSizePreset(args.world_size),
+            custom_width=args.width,
+            custom_height=args.height,
             geography_profile=GeographyProfile(args.geography_profile),
             civilization_density=args.civ_density,
             population_density=args.pop_density,

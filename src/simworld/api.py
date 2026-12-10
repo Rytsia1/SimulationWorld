@@ -31,6 +31,10 @@ class CreateSimulationRequest(BaseModel):
     seed: int = Field(default=42)
     years: int = Field(default=10_000, ge=1, le=100_000)
     snapshot_interval: int = Field(default=10, ge=1, le=1000)
+    map_width: int = Field(default=60, ge=48, le=240)
+    map_height: int = Field(default=60, ge=48, le=240)
+    geography_profile: str = Field(default="BALANCED")
+    max_active_settlements: int | None = Field(default=None, ge=10, le=80)
     target_ticks_per_sec: float = Field(default=20.0, gt=0.0, le=1000.0)
     full_snapshot_interval: int = Field(default=10, ge=1, le=1000)
     buffer_size: int = Field(default=512, ge=1, le=10_000)
@@ -50,6 +54,8 @@ class WorldGenRequest(BaseModel):
     name: str | None = Field(default=None)
     world_seed: int = Field(default=42)
     world_size: str = Field(default="STANDARD")
+    custom_width: int | None = Field(default=None, ge=48, le=240)
+    custom_height: int | None = Field(default=None, ge=48, le=240)
     geography_profile: str = Field(default="BALANCED")
     civilization_density: float = Field(default=1.0, ge=0.5, le=2.0)
     population_density: float = Field(default=1.0, ge=0.5, le=2.0)
@@ -128,6 +134,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 seed=req.seed,
                 years=req.years,
                 snapshot_interval=req.snapshot_interval,
+                map_width=req.map_width,
+                map_height=req.map_height,
+                geography_profile=req.geography_profile,
+                max_active_settlements=req.max_active_settlements,
                 target_ticks_per_sec=req.target_ticks_per_sec,
                 full_snapshot_interval=req.full_snapshot_interval,
                 buffer_size=req.buffer_size,

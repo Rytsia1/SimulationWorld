@@ -160,8 +160,9 @@ def _pick_quest_for_party(
     home = world.settlements.get(party.home_settlement_id)
     hx = home.x if home else party.x
     hy = home.y if home else party.y
-    tx = clamp(hx + rng.uniform(-14.0, 14.0), 2.0, world.map_width - 3.0)
-    ty = clamp(hy + rng.uniform(-14.0, 14.0), 2.0, world.map_height - 3.0)
+    roam = 14.0 * max(1.0, ((world.map_width + world.map_height) * 0.5) / 60.0)
+    tx = clamp(hx + rng.uniform(-roam, roam), 2.0, world.map_width - 3.0)
+    ty = clamp(hy + rng.uniform(-roam, roam), 2.0, world.map_height - 3.0)
     party.quest_id = None
     party.quest_type = "EXPLORE_ANCIENT_RUINS"
     party.quest_label = "Explore Uncharted Frontier Ruins"

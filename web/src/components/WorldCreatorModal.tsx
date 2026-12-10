@@ -81,8 +81,8 @@ const BIOME_COLORS: Record<string, string> = {
   TUNDRA: '#9fb4c7',
 };
 
-const WORLD_SIZES = ['COMPACT', 'STANDARD', 'LARGE'] as const;
-const GEO_PROFILES = ['BALANCED', 'ARCHIPELAGO', 'HIGHLAND', 'VERDANT', 'ARID_VOLCANIC'] as const;
+const WORLD_SIZES = ['COMPACT', 'STANDARD', 'LARGE', 'HUGE', 'CONTINENTAL', 'COLOSSAL', 'CUSTOM'] as const;
+const GEO_PROFILES = ['BALANCED', 'SUPERCONTINENT', 'ARCHIPELAGO', 'HIGHLAND', 'VERDANT', 'ARID_VOLCANIC'] as const;
 
 export function WorldCreatorModal({
   open,
@@ -93,6 +93,8 @@ export function WorldCreatorModal({
   const [name, setName] = useState<string>('');
   const [worldSeed, setWorldSeed] = useState<number>(42);
   const [worldSize, setWorldSize] = useState<(typeof WORLD_SIZES)[number]>('STANDARD');
+  const [customWidth, setCustomWidth] = useState<number>(200);
+  const [customHeight, setCustomHeight] = useState<number>(160);
   const [geoProfile, setGeoProfile] = useState<(typeof GEO_PROFILES)[number]>('BALANCED');
   const [civDensity, setCivDensity] = useState<number>(1.0);
   const [popDensity, setPopDensity] = useState<number>(1.0);
@@ -112,6 +114,12 @@ export function WorldCreatorModal({
     name: name.trim() || null,
     world_seed: worldSeed,
     world_size: worldSize,
+    ...(worldSize === 'CUSTOM'
+      ? {
+          custom_width: Math.max(48, Math.min(240, customWidth || 160)),
+          custom_height: Math.max(48, Math.min(240, customHeight || 160)),
+        }
+      : {}),
     geography_profile: geoProfile,
     civilization_density: civDensity,
     population_density: popDensity,
@@ -324,6 +332,10 @@ export function WorldCreatorModal({
                   <option value="COMPACT">Compact (48×48)</option>
                   <option value="STANDARD">Standard (60×60)</option>
                   <option value="LARGE">Large (80×80)</option>
+                  <option value="HUGE">Huge (120×120)</option>
+                  <option value="CONTINENTAL">Continental (180×180)</option>
+                  <option value="COLOSSAL">Colossal (240×240)</option>
+                  <option value="CUSTOM">Custom (48–240)</option>
                 </select>
               </label>
               <label className="text-xs">
@@ -340,6 +352,34 @@ export function WorldCreatorModal({
                 </select>
               </label>
             </div>
+            {worldSize === 'CUSTOM' && (
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-xs">
+                  <span className="block text-[11px]" style={{ color: 'var(--text-secondary)' }}>Custom Width (48–240)</span>
+                  <input
+                    type="number"
+                    min={48}
+                    max={240}
+                    value={customWidth}
+                    onChange={(e) => setCustomWidth(Math.max(48, Math.min(240, Number(e.target.value) || 48)))}
+                    className="mt-1 h-8 w-full rounded border px-2 text-xs tabular-nums"
+                    style={{ backgroundColor: 'var(--bg-ground)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                  />
+                </label>
+                <label className="text-xs">
+                  <span className="block text-[11px]" style={{ color: 'var(--text-secondary)' }}>Custom Height (48–240)</span>
+                  <input
+                    type="number"
+                    min={48}
+                    max={240}
+                    value={customHeight}
+                    onChange={(e) => setCustomHeight(Math.max(48, Math.min(240, Number(e.target.value) || 48)))}
+                    className="mt-1 h-8 w-full rounded border px-2 text-xs tabular-nums"
+                    style={{ backgroundColor: 'var(--bg-ground)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                  />
+                </label>
+              </div>
+            )}
 
             {(
               [

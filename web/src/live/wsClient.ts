@@ -75,6 +75,9 @@ export interface LiveSessionSummary {
 export interface CreateSimulationParams {
   seed?: number;
   years?: number;
+  map_width?: number;
+  map_height?: number;
+  geography_profile?: string;
   target_ticks_per_sec?: number;
   full_snapshot_interval?: number;
   buffer_size?: number;

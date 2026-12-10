@@ -26,6 +26,9 @@ import {
 export interface StartLiveSessionOptions {
   seed?: number;
   years?: number;
+  mapWidth?: number;
+  mapHeight?: number;
+  geographyProfile?: string;
   targetTicksPerSec?: number;
   autoStart?: boolean;
 }
@@ -209,6 +212,9 @@ export function useLiveSimulation(): LiveSimulationHook {
         const summary = await createSimulation(base, {
           seed: opts?.seed ?? 42,
           years: opts?.years ?? 10_000,
+          map_width: opts?.mapWidth ?? 60,
+          map_height: opts?.mapHeight ?? 60,
+          geography_profile: opts?.geographyProfile ?? 'BALANCED',
           target_ticks_per_sec: opts?.targetTicksPerSec ?? 20.0,
           full_snapshot_interval: 10,
           buffer_size: 512,

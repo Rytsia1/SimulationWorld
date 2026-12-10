@@ -9,6 +9,11 @@ export const FIT_MARGIN = 28;
 export const MIN_ZOOM = 0.75;
 export const MAX_ZOOM = 8;
 
+/** Scale maximum zoom smoothly with map dimensions so 240x240 atlases can zoom right into cities. */
+export function maxZoomForMap(mapW: number, mapH: number): number {
+  return Math.max(MAX_ZOOM, Math.min(28, Math.round(Math.max(mapW, mapH) / 10)));
+}
+
 export interface Camera {
   zoom: number;
   panX: number;
@@ -57,8 +62,16 @@ export const sx = (t: MapTransform, tileX: number) => t.ox + (tileX + 0.5) * t.s
 export const sy = (t: MapTransform, tileY: number) => t.oy + (tileY + 0.5) * t.scale;
 
 /** Zoom by `factor` keeping screen point (px, py) fixed; (cx, cy) is the fit-area centre. */
-export function zoomAt(cam: Camera, factor: number, px: number, py: number, cx: number, cy: number): void {
-  const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cam.zoom * factor));
+export function zoomAt(
+  cam: Camera,
+  factor: number,
+  px: number,
+  py: number,
+  cx: number,
+  cy: number,
+  maxZoom: number = MAX_ZOOM,
+): void {
+  const next = Math.max(MIN_ZOOM, Math.min(maxZoom, cam.zoom * factor));
   const k = next / cam.zoom;
   cam.panX = px - cx - (px - cx - cam.panX) * k;
   cam.panY = py - cy - (py - cy - cam.panY) * k;
