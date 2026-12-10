@@ -150,7 +150,46 @@ CREATE TABLE IF NOT EXISTS infernal_pacts (
     devil_faction_id INTEGER NOT NULL,
     signed_year INTEGER NOT NULL,
     broken_year INTEGER,
-    active INTEGER NOT NULL
+    active INTEGER NOT NULL,
+    lord_name TEXT
+);
+
+CREATE TABLE IF NOT EXISTS planar_lords (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    epithet TEXT NOT NULL,
+    plane TEXT NOT NULL,
+    lord_type TEXT NOT NULL,
+    faction_aspect TEXT NOT NULL,
+    rank_order INTEGER NOT NULL,
+    personality_traits_json TEXT NOT NULL DEFAULT '[]',
+    flaws_json TEXT NOT NULL DEFAULT '[]',
+    ambition TEXT NOT NULL DEFAULT '',
+    power REAL NOT NULL DEFAULT 65.0,
+    status TEXT NOT NULL DEFAULT 'RULING',
+    contracts_brokered INTEGER NOT NULL DEFAULT 0,
+    souls_claimed INTEGER NOT NULL DEFAULT 0,
+    rifts_or_descents_led INTEGER NOT NULL DEFAULT 0,
+    history_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS soul_contracts (
+    id INTEGER PRIMARY KEY,
+    character_id INTEGER NOT NULL,
+    character_name TEXT NOT NULL,
+    house TEXT NOT NULL,
+    settlement_id INTEGER,
+    lord_id INTEGER NOT NULL,
+    lord_name TEXT NOT NULL,
+    signed_year INTEGER NOT NULL,
+    due_year INTEGER NOT NULL,
+    boon_type TEXT NOT NULL,
+    boon_summary TEXT NOT NULL,
+    curse_summary TEXT NOT NULL,
+    loophole_difficulty REAL NOT NULL DEFAULT 0.58,
+    status TEXT NOT NULL DEFAULT 'ACTIVE',
+    resolved_year INTEGER,
+    resolution_note TEXT
 );
 
 CREATE TABLE IF NOT EXISTS artifacts (
@@ -177,7 +216,8 @@ CREATE TABLE IF NOT EXISTS artifacts (
     origin_ancient_civ_id TEXT,
     origin_ancient_settlement_id INTEGER,
     origin_ruin_id INTEGER,
-    canon_anchor_id TEXT
+    canon_anchor_id TEXT,
+    planar_origin TEXT
 );
 
 CREATE TABLE IF NOT EXISTS trade_routes (
@@ -511,7 +551,9 @@ CREATE TABLE IF NOT EXISTS characters (
     ambition_progress REAL NOT NULL DEFAULT 0.0,
     ambition_status TEXT NOT NULL DEFAULT 'NONE',
     ambition_history_json TEXT NOT NULL DEFAULT '[]',
-    completed_ambitions_json TEXT NOT NULL DEFAULT '[]'
+    completed_ambitions_json TEXT NOT NULL DEFAULT '[]',
+    planar_mark TEXT,
+    planar_patron_name TEXT
 );
 
 CREATE TABLE IF NOT EXISTS notables (
@@ -1826,8 +1868,8 @@ def save_simulation(
             conn.executemany(
                 """
                 INSERT INTO infernal_pacts (
-                    id, faction_id, devil_faction_id, signed_year, broken_year, active
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    id, faction_id, devil_faction_id, signed_year, broken_year, active, lord_name
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1837,10 +1879,75 @@ def save_simulation(
                         p.signed_year,
                         p.broken_year,
                         int(p.active),
+                        getattr(p, "lord_name", None),
                     )
                     for p in world.infernal_pacts.values()
                 ],
             )
+
+            if world.planar_lords:
+                conn.executemany(
+                    """
+                    INSERT INTO planar_lords (
+                        id, name, epithet, plane, lord_type, faction_aspect, rank_order,
+                        personality_traits_json, flaws_json, ambition, power, status,
+                        contracts_brokered, souls_claimed, rifts_or_descents_led, history_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            l.id,
+                            l.name,
+                            l.epithet,
+                            l.plane,
+                            l.lord_type,
+                            l.faction_aspect,
+                            l.rank_order,
+                            json.dumps(l.personality_traits),
+                            json.dumps(l.flaws),
+                            l.ambition,
+                            round(l.power, 1),
+                            l.status,
+                            l.contracts_brokered,
+                            l.souls_claimed,
+                            l.rifts_or_descents_led,
+                            json.dumps(l.history),
+                        )
+                        for l in sorted(world.planar_lords.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.soul_contracts:
+                conn.executemany(
+                    """
+                    INSERT INTO soul_contracts (
+                        id, character_id, character_name, house, settlement_id, lord_id, lord_name,
+                        signed_year, due_year, boon_type, boon_summary, curse_summary,
+                        loophole_difficulty, status, resolved_year, resolution_note
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            sc.id,
+                            sc.character_id,
+                            sc.character_name,
+                            sc.house,
+                            sc.settlement_id,
+                            sc.lord_id,
+                            sc.lord_name,
+                            sc.signed_year,
+                            sc.due_year,
+                            sc.boon_type,
+                            sc.boon_summary,
+                            sc.curse_summary,
+                            round(sc.loophole_difficulty, 2),
+                            sc.status,
+                            sc.resolved_year,
+                            sc.resolution_note,
+                        )
+                        for sc in sorted(world.soul_contracts.values(), key=lambda x: x.id)
+                    ],
+                )
 
             conn.executemany(
                 """
@@ -1849,8 +1956,8 @@ def save_simulation(
                     origin_deed, status, holder_settlement_id, buried_year, bonus_summary,
                     times_looted, times_buried, times_rediscovered, longest_burial_years, history_json,
                     properties_json, ownership_history_json, current_location,
-                    origin_ancient_civ_id, origin_ancient_settlement_id, origin_ruin_id, canon_anchor_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    origin_ancient_civ_id, origin_ancient_settlement_id, origin_ruin_id, canon_anchor_id, planar_origin
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1878,6 +1985,7 @@ def save_simulation(
                         a.origin_ancient_settlement_id,
                         a.origin_ruin_id,
                         a.canon_anchor_id,
+                        getattr(a, "planar_origin", None),
                     )
                     for a in sorted(world.artifacts.values(), key=lambda x: x.id)
                 ],
@@ -2470,8 +2578,9 @@ def save_simulation(
                     is_dragon_tamer, traits_json, personality, skills_json,
                     occupation, education, goals_json, religion, reputation, hereditary_traits_json,
                     epithet, personality_traits_json, flaws_json, ambition_id, ambition_stage,
-                    ambition_progress, ambition_status, ambition_history_json, completed_ambitions_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ambition_progress, ambition_status, ambition_history_json, completed_ambitions_json,
+                    planar_mark, planar_patron_name
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -2510,6 +2619,8 @@ def save_simulation(
                         c.ambition_status,
                         json.dumps(c.ambition_history),
                         json.dumps(c.completed_ambitions),
+                        c.planar_mark,
+                        c.planar_patron_name,
                     )
                     for c in world.characters.values()
                 ],
@@ -3837,6 +3948,10 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
         serialize_magical_discoveries,
         serialize_noble_houses,
         serialize_pantheon,
+        serialize_celestial_hosts,
+        serialize_infernal_pacts,
+        serialize_planar_lords,
+        serialize_soul_contracts,
         serialize_urban_districts,
         serialize_wars,
     )
@@ -3911,6 +4026,12 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "rulerAmbition": ss.ruler_ambition,
                 "rulerAmbitionProgress": ss.ruler_ambition_progress,
                 "rulerFlaws": list(ss.ruler_flaws),
+                "hasInfernalPact": ss.has_infernal_pact,
+                "divineTyranny": ss.divine_tyranny,
+                "divineTyrannyLord": ss.divine_tyranny_lord,
+                "angelicSanctuary": ss.angelic_sanctuary,
+                "rulerPlanarMark": ss.ruler_planar_mark,
+                "rulerPlanarPatron": ss.ruler_planar_patron,
             }
         )
 
@@ -3931,6 +4052,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                     "y": r.y,
                     "openedYear": r.opened_year,
                     "closedYear": r.closed_year,
+                    "lordName": getattr(r, "lord_name", None),
                 }
                 for r in world.abyssal_rifts.values()
             ],
@@ -3987,6 +4109,10 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
             "memories": serialize_historical_memories(world),
             "consequences": serialize_historical_consequences(world),
             "urbanDistricts": serialize_urban_districts(world),
+            "planarLords": serialize_planar_lords(world),
+            "soulContracts": serialize_soul_contracts(world),
+            "celestialHosts": serialize_celestial_hosts(world),
+            "infernalPacts": serialize_infernal_pacts(world),
             "cultures": serialize_cultures(world),
             "languages": serialize_languages(world),
             "socialNetwork": {

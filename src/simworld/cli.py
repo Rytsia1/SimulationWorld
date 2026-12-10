@@ -298,6 +298,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--save-db", type=str, default=None, help="Optional SessionStore SQLite DB path to save validated initial world state")
     p_gen.add_argument("--json", action="store_true", help="Emit JSON preview + validation report")
 
+    # 29. planar (Named Planar Lords, Personal Soul Contracts, Nine Hells, Abyss & Celestial Realms)
+    p_pln = sub.add_parser("planar", help="Inspect Named Planar Lords (Archdevils, Demon Lords, Archangels), Soul Contracts & Planar Artifacts.")
+    p_pln.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_pln.add_argument("--plane", type=str, default=None, choices=["NINE_HELLS", "THE_ABYSS", "CELESTIAL_REALMS"], help="Filter Planar Lords by plane")
+    p_pln.add_argument("--json", action="store_true", help="Emit JSON output")
+
     return parser
 
 
@@ -1047,6 +1053,68 @@ def main(argv: list[str] | None = None) -> int:
         if saved_meta is not None:
             print(f"\nSaved Initial World State: {saved_meta['world_id']} ('{saved_meta['name']}') -> {args.save_db}")
         return 0 if report.valid else 1
+
+    if args.command == "planar":
+        import sqlite3
+
+        conn = sqlite3.connect(args.db)
+        conn.row_factory = sqlite3.Row
+        try:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            lords: list[dict[str, object]] = []
+            if "planar_lords" in tables:
+                q = "SELECT * FROM planar_lords ORDER BY plane ASC, rank_order DESC, id ASC"
+                for row in conn.execute(q).fetchall():
+                    d = dict(row)
+                    if args.plane and d["plane"] != args.plane:
+                        continue
+                    d["personality_traits"] = json.loads(d.pop("personality_traits_json", "[]") or "[]")
+                    d["flaws"] = json.loads(d.pop("flaws_json", "[]") or "[]")
+                    d["history"] = json.loads(d.pop("history_json", "[]") or "[]")
+                    lords.append(d)
+            contracts: list[dict[str, object]] = []
+            if "soul_contracts" in tables:
+                contracts = [dict(r) for r in conn.execute("SELECT * FROM soul_contracts ORDER BY signed_year DESC, id ASC").fetchall()]
+            pacts = [dict(r) for r in conn.execute("SELECT * FROM infernal_pacts ORDER BY signed_year DESC").fetchall()] if "infernal_pacts" in tables else []
+            planar_arts: list[dict[str, object]] = []
+            if "artifacts" in tables:
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(artifacts)").fetchall()}
+                if "planar_origin" in cols:
+                    planar_arts = [
+                        dict(r)
+                        for r in conn.execute("SELECT id, name, archetype, planar_origin, creator_name, status FROM artifacts WHERE planar_origin IS NOT NULL").fetchall()
+                    ]
+        finally:
+            conn.close()
+
+        if args.json:
+            print(json.dumps({"planarLords": lords, "soulContracts": contracts, "infernalPacts": pacts, "planarArtifacts": planar_arts}, indent=2))
+            return 0
+
+        print(f"=== PLANAR REALMS ({len(lords)} Lords | {len(contracts)} Personal Soul Contracts | {len(pacts)} Faction Pacts | {len(planar_arts)} Planar Artifacts) ===")
+        for plane_key, title in (("NINE_HELLS", "NINE HELLS (Archdevils)"), ("THE_ABYSS", "THE ABYSS (Demon Lords)"), ("CELESTIAL_REALMS", "CELESTIAL REALMS (Archangels)")):
+            sub_lords = [l for l in lords if l["plane"] == plane_key]
+            if not sub_lords:
+                continue
+            print(f"\n[{title}]")
+            for l in sub_lords:
+                fl_s = ", ".join(str(x) for x in l["flaws"]) if l["flaws"] else "None"
+                print(
+                    f"  #{l['id']} {l['name']} ({l['epithet']}) | {l['faction_aspect']} | Power {l['power']} | {l['status']} | "
+                    f"Contracts:{l['contracts_brokered']} Souls:{l['souls_claimed']} Rifts/Descents:{l['rifts_or_descents_led']} | Flaws: {fl_s}"
+                )
+        if contracts:
+            print(f"\n[PERSONAL SOUL CONTRACTS ({len(contracts)})]")
+            for sc in contracts[:15]:
+                print(
+                    f"  #{sc['id']} {sc['character_name']} (House {sc['house']}) <-> {sc['lord_name']} | "
+                    f"Y{sc['signed_year']}..Y{sc['due_year']} | {sc['status']} | {sc['boon_summary']}"
+                )
+        if planar_arts:
+            print(f"\n[PLANAR ARTIFACTS ({len(planar_arts)})]")
+            for pa in planar_arts:
+                print(f"  #{pa['id']} {pa['name']} ({pa['archetype']} | {pa['planar_origin']} | {pa['status']}) — {pa['creator_name']}")
+        return 0
 
     return 1
 

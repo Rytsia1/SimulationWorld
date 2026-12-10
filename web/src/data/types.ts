@@ -114,6 +114,7 @@ export interface ArtifactBiography {
   timesBuried: number;
   timesRediscovered: number;
   longestBurialYears: number;
+  planarOrigin?: string | null;
   history: ArtifactHistoryEntry[];
 }
 
@@ -386,7 +387,75 @@ export interface NotableInfo {
   completedAmbitions?: string[];
   relicsCollected?: number;
   dragonsSlain?: number;
+  planarMark?: string | null;
+  planarPatron?: string | null;
   eventIds: number[];
+}
+
+export interface PlanarLordInfo {
+  id: number;
+  name: string;
+  epithet: string;
+  plane: 'NINE_HELLS' | 'THE_ABYSS' | 'CELESTIAL_REALMS' | string;
+  lordType: 'ARCHDEVIL' | 'DEMON_LORD' | 'ARCHANGEL' | string;
+  factionAspect: string;
+  rankOrder: number;
+  personalityTraits: string[];
+  flaws: string[];
+  ambition: string;
+  power: number;
+  status: string;
+  contractsBrokered: number;
+  soulsClaimed: number;
+  riftsOrDescentsLed: number;
+  history: string[];
+}
+
+export interface SoulContractInfo {
+  id: number;
+  characterId: number;
+  characterName: string;
+  house: string;
+  settlementId: number | null;
+  settlementName: string | null;
+  lordId: number;
+  lordName: string;
+  signedYear: number;
+  dueYear: number;
+  boonType: string;
+  boonSummary: string;
+  curseSummary: string;
+  loopholeDifficulty: number;
+  status: 'ACTIVE' | 'COLLECTED' | 'LOOPHOLE_BROKEN' | 'REDEEMED' | string;
+  resolvedYear: number | null;
+  resolutionNote: string | null;
+}
+
+export interface CelestialHostInfo {
+  id: number;
+  x: number;
+  y: number;
+  descendedYear: number;
+  expiresYear: number;
+  strength: number;
+  riftsClosed: number;
+  tilesPurified: number;
+  vassalsLiberated: number;
+  active: boolean;
+  lordId?: number | null;
+  lordName?: string | null;
+  aspect?: string;
+}
+
+export interface InfernalPactInfo {
+  id: number;
+  factionId: number;
+  factionName: string;
+  signedYear: number;
+  brokenYear: number | null;
+  active: boolean;
+  lordId?: number | null;
+  lordName?: string | null;
 }
 
 export interface NobleHouseSummary {
@@ -519,6 +588,10 @@ export interface WorldMetadata {
   memories?: HistoricalMemoryInfo[];
   consequences?: HistoricalConsequenceInfo[];
   urbanDistricts?: UrbanDistrictInfo[];
+  planarLords?: PlanarLordInfo[];
+  soulContracts?: SoulContractInfo[];
+  celestialHosts?: CelestialHostInfo[];
+  infernalPacts?: InfernalPactInfo[];
   cultures?: CultureProfile[];
   ages?: HistoricalAge[];
 }
@@ -709,6 +782,12 @@ export interface SettlementFrame {
   rulerAmbition?: string | null;
   rulerAmbitionProgress?: number;
   rulerFlaws?: string[];
+  hasInfernalPact?: boolean;
+  divineTyranny?: boolean;
+  divineTyrannyLord?: string | null;
+  angelicSanctuary?: boolean;
+  rulerPlanarMark?: string | null;
+  rulerPlanarPatron?: string | null;
 }
 
 export interface SnapshotFrame {
@@ -872,6 +951,15 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'AMBITIOUS_USURPATION' ||
     upper === 'FLAW_CRISIS' ||
     upper === 'AMBITION_BACKFIRE' ||
+    upper === 'ARCHDEVIL_COUP' ||
+    upper === 'ABYSSAL_CIVIL_WAR' ||
+    upper === 'ABYSSAL_MUTATION' ||
+    upper === 'DEMON_CULT_AWAKENED' ||
+    upper === 'CAMBION_WARLORD_BORN' ||
+    upper === 'DIVINE_TYRANNY_IMPOSED' ||
+    upper === 'FALLEN_ZEALOT_TYRANT' ||
+    upper === 'ARCHANGEL_FALLEN' ||
+    upper === 'SOUL_COLLECTED' ||
     upper === 'COURT_ASSASSINATION' ||
     upper === 'ASSASSINATION_FOILED' ||
     upper === 'HOUSE_RIVALRY' ||
@@ -934,6 +1022,11 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'AMBITION_MILESTONE' ||
     upper === 'DRAGON_SLAIN' ||
     upper === 'RELIC_HOARD_COMPLETED' ||
+    upper === 'PLANAR_ARTIFACT_FORGED' ||
+    upper === 'ANGELIC_CHAMPION_BLESSED' ||
+    upper === 'ANGELIC_SANCTUARY' ||
+    upper === 'SOUL_CONTRACT_LOOPHOLE' ||
+    upper === 'SOUL_CONTRACT_REDEEMED' ||
     upper === 'TRAIT_EVENT' ||
     upper === 'CHARACTER_CHANGED'
   ) {
@@ -945,6 +1038,7 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper.includes('COUP') ||
     upper === 'REALM_ELEVATED' ||
     upper === 'INFERNAL_PACT_SIGNED' ||
+    upper === 'SOUL_CONTRACT_SIGNED' ||
     upper === 'PACT_BROKEN' ||
     upper === 'LICH_ASCENDED' ||
     upper === 'LICH_REFORMED' ||

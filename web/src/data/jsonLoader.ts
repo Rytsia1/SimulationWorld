@@ -15,6 +15,7 @@ import {
   type ArtifactBadge,
   type ArtifactBiography,
   type BiomeGridData,
+  type CelestialHostInfo,
   type CultureProfile,
   type DeadMagicZoneSite,
   type DeitySummary,
@@ -24,6 +25,7 @@ import {
   type HistoricalConsequenceInfo,
   type HistoricalMemoryInfo,
   type HistoryEvent,
+  type InfernalPactInfo,
   type InstitutionInfo,
   type LeyLineData,
   type LeyNexusData,
@@ -31,7 +33,9 @@ import {
   type MagicalDiscoveryInfo,
   type NobleHouseSummary,
   type NotableInfo,
+  type PlanarLordInfo,
   type RegionSite,
+  type SoulContractInfo,
   type FactionInfo,
   type LanguageInfo,
   type RiftSite,
@@ -75,6 +79,10 @@ interface RawJsonBundle {
     memories?: HistoricalMemoryInfo[];
     consequences?: HistoricalConsequenceInfo[];
     urbanDistricts?: UrbanDistrictInfo[];
+    planarLords?: PlanarLordInfo[];
+    soulContracts?: SoulContractInfo[];
+    celestialHosts?: CelestialHostInfo[];
+    infernalPacts?: InfernalPactInfo[];
     cultures?: CultureProfile[];
     ages?: HistoricalAge[];
   };
@@ -486,6 +494,10 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       memories: meta.memories ?? [],
       consequences: meta.consequences ?? [],
       urbanDistricts: meta.urbanDistricts ?? [],
+      planarLords: meta.planarLords ?? [],
+      soulContracts: meta.soulContracts ?? [],
+      celestialHosts: meta.celestialHosts ?? [],
+      infernalPacts: meta.infernalPacts ?? [],
       cultures: meta.cultures ?? [],
       ages: meta.ages ?? [],
     },

@@ -107,6 +107,18 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
                   {n.personality}
                 </span>
               )}
+              {n.planarMark && (
+                <span
+                  className="rounded border px-1.5 py-px text-[11px] font-semibold"
+                  style={{
+                    borderColor: n.planarMark === 'ANGELIC_CHAMPION' ? 'var(--accent-teal)' : 'var(--accent-crimson)',
+                    color: n.planarMark === 'ANGELIC_CHAMPION' ? 'var(--accent-teal)' : 'var(--accent-crimson)',
+                  }}
+                >
+                  {n.planarMark.replace(/_/g, ' ')}
+                  {n.planarPatron ? ` · ${n.planarPatron}` : ''}
+                </span>
+              )}
             </div>
           </div>
         </header>

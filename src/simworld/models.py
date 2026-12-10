@@ -145,9 +145,58 @@ class Character:
     dragons_slain: int = 0
     ambition_cooldown_until: int = 0
     flaw_cooldown_until: int = 0
+    # Planar Temptation, Soul Contracts & Angelic Blessings
+    planar_mark: str | None = None  # SOUL_BOUND, ABYSSAL_CULTIST, ANGELIC_CHAMPION, FALLEN_ZEALOT, CAMBION
+    planar_patron_id: int | None = None
+    planar_patron_name: str | None = None
 
     def trait(self, key: str) -> float:
         return self.traits.get(key, 0.5)
+
+
+@dataclass(slots=True)
+class PlanarLord:
+    """Named Immortal Archdevil, Demon Lord, or Archangel with psychology and hierarchy rank."""
+
+    id: int
+    name: str
+    epithet: str
+    plane: str  # "NINE_HELLS", "THE_ABYSS", "CELESTIAL_REALMS"
+    lord_type: str  # "ARCHDEVIL", "DEMON_LORD", "ARCHANGEL"
+    faction_aspect: str  # Nine Hells circle name, Abyssal domain, or "MERCY" / "PURGE"
+    rank_order: int  # 1..9 for Nine Hells circles (9 = Supreme Overlord), 1..5 for Abyss/Celestials
+    personality_traits: list[str] = field(default_factory=list)
+    flaws: list[str] = field(default_factory=list)
+    ambition: str = ""
+    power: float = 65.0
+    status: str = "RULING"  # "RULING", "DEPOSED", "FALLEN", "BANISHED", "SLAIN"
+    contracts_brokered: int = 0
+    souls_claimed: int = 0
+    rifts_or_descents_led: int = 0
+    origin_year: int = 1
+    history: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class PersonalSoulContract:
+    """Character-level Infernal Soul Contract between a mortal and a Named Archdevil."""
+
+    id: int
+    character_id: int
+    character_name: str
+    house: str
+    settlement_id: int | None
+    lord_id: int
+    lord_name: str
+    signed_year: int
+    due_year: int
+    boon_type: str  # "POWER_COUP", "IMMORTAL_LORE", "GOLD_MONOPOLY", "WAR_MIGHT"
+    boon_summary: str
+    curse_summary: str
+    loophole_difficulty: float = 0.58
+    status: str = "ACTIVE"  # "ACTIVE", "COLLECTED", "LOOPHOLE_BROKEN", "REDEEMED"
+    resolved_year: int | None = None
+    resolution_note: str | None = None
 
 
 @dataclass(slots=True)
@@ -165,6 +214,8 @@ class AbyssalRift:
     active: bool = True
     closed_year: int | None = None
     closed_by: str | None = None
+    lord_id: int | None = None
+    lord_name: str | None = None
 
 
 @dataclass(slots=True)
@@ -180,6 +231,8 @@ class InfernalPact:
     soul_tax_active: bool = True
     active: bool = True
     broken_year: int | None = None
+    lord_id: int | None = None
+    lord_name: str | None = None
 
 
 @dataclass(slots=True)
@@ -530,6 +583,7 @@ class LegendaryArtifact:
     origin_ruin_id: int | None = None
     origin_event_id: int | None = None
     canon_anchor_id: str | None = None
+    planar_origin: str | None = None  # "NINE_HELLS", "THE_ABYSS", "CELESTIAL_REALMS"
 
 
 @dataclass(slots=True)
@@ -622,6 +676,9 @@ class CelestialHost:
     vassals_liberated: int = 0
     saved_settlement_ids: set[int] = field(default_factory=set)
     active: bool = True
+    lord_id: int | None = None
+    lord_name: str | None = None
+    aspect: str = "MERCY"  # "MERCY" or "PURGE"
 
 
 @dataclass(slots=True)
@@ -778,6 +835,10 @@ class Settlement:
     faith_level: float = 40.0
     zealotry: float = 0.0
     dominant_faith_id: str | None = None
+    divine_tyranny_until: int = 0
+    divine_tyranny_lord: str | None = None
+    angelic_sanctuary_until: int = 0
+    angelic_sanctuary_lord: str | None = None
     faith_sect: str | None = None  # None = Orthodox, else Schism sect name
     faith_devotion: float = 0.65  # 0.0..1.0
     is_apocalyptic_cult: bool = False
@@ -942,6 +1003,12 @@ class SettlementSnapshot:
     ruler_ambition: str | None = None
     ruler_ambition_progress: float = 0.0
     ruler_flaws: list[str] = field(default_factory=list)
+    has_infernal_pact: bool = False
+    divine_tyranny: bool = False
+    divine_tyranny_lord: str | None = None
+    angelic_sanctuary: bool = False
+    ruler_planar_mark: str | None = None
+    ruler_planar_patron: str | None = None
 
 
 @dataclass
@@ -1053,6 +1120,13 @@ class World:
     next_journey_id: int = 1
     journeys: dict[int, Journey] = field(default_factory=dict)
     thalassocracy_faction_id: int | None = None
+    planar_lords: dict[int, PlanarLord] = field(default_factory=dict)
+    soul_contracts: dict[int, PersonalSoulContract] = field(default_factory=dict)
+    planar_coups_count: int = 0
+    divine_tyrannies_count: int = 0
+    cambions_born: int = 0
+    next_planar_lord_id: int = 1
+    next_soul_contract_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         return [s for s in self.settlements.values() if s.alive]
@@ -1082,6 +1156,16 @@ class World:
         jid = self.next_journey_id
         self.next_journey_id += 1
         return jid
+
+    def allocate_planar_lord_id(self) -> int:
+        pid = self.next_planar_lord_id
+        self.next_planar_lord_id += 1
+        return pid
+
+    def allocate_soul_contract_id(self) -> int:
+        cid = self.next_soul_contract_id
+        self.next_soul_contract_id += 1
+        return cid
 
     def allocate_settlement_id(self) -> int:
         sid = self.next_settlement_id

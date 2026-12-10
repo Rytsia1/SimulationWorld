@@ -93,6 +93,8 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
         ("TRADE_SUPPLY_SHOCK", "FLED_CRISIS", 5, False),
     ),
     "PERSECUTION_EXODUS": (
+        ("DIVINE_TYRANNY_IMPOSED", "FLED_TYRANNY", 30, True),
+        ("FALLEN_ZEALOT_TYRANT", "FLED_TYRANNY", 30, True),
         ("REFUGEE_STRAIN", "BACKLASH_FROM", 15, False),
         ("APOCALYPTIC_CULT_BORN", "FLED_FANATICISM", 40, False),
         ("FAITH_SCHISM", "FLED_PERSECUTION", 30, False),
@@ -257,6 +259,39 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
     ),
     "RELIC_HOARD_COMPLETED": (
         ("AMBITION_MILESTONE", "CULMINATED_FROM", 60, True),
+    ),
+    "SOUL_COLLECTED": (
+        ("SOUL_CONTRACT_SIGNED", "COLLECTED_FROM", 60, True),
+    ),
+    "SOUL_CONTRACT_LOOPHOLE": (
+        ("ARCHDEVIL_COUP", "EXPLOITED_CHAOS_FROM", 25, False),
+        ("SOUL_CONTRACT_SIGNED", "VOIDED", 60, True),
+    ),
+    "SOUL_CONTRACT_REDEEMED": (
+        ("ANGELIC_SANCTUARY", "REDEEMED_AT", 30, True),
+        ("SOUL_CONTRACT_SIGNED", "LIBERATED_FROM", 60, True),
+    ),
+    "FALLEN_ZEALOT_TYRANT": (
+        ("ANGELIC_CHAMPION_BLESSED", "FALLEN_FROM", 100, True),
+    ),
+    "DIVINE_TYRANNY_IMPOSED": (
+        ("CELESTIAL_HOST_DESCENDED", "ESCALATED_FROM", 40, False),
+        ("ARCHANGEL_FALLEN", "SPARKED_BY", 40, False),
+    ),
+    "ARCHANGEL_FALLEN": (
+        ("DIVINE_TYRANNY_IMPOSED", "CORRUPTED_BY", 80, False),
+    ),
+    "ABYSSAL_CIVIL_WAR": (
+        ("ABYSSAL_RIFT_OPENED", "FOUGHT_OVER", 40, False),
+    ),
+    "CAMBION_WARLORD_BORN": (
+        ("ABYSSAL_RIFT_OPENED", "SPAWNED_FROM", 40, False),
+    ),
+    "PLANAR_ARTIFACT_FORGED": (
+        ("ARCHDEVIL_COUP", "FORGED_IN", 10, False),
+        ("ARCHANGEL_FALLEN", "SHATTERED_IN", 10, False),
+        ("ABYSSAL_RIFT_OPENED", "HURLED_FROM", 10, False),
+        ("ABYSSAL_RIFT_CLOSED", "BEQUEATHED_AFTER", 10, False),
     ),
     # --- Noble Houses, Court Intrigue & Festivals ---
     "ROYAL_WEDDING": (

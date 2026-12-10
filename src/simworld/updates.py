@@ -79,6 +79,12 @@ def serialize_settlement_snapshot(ss: SettlementSnapshot) -> dict[str, Any]:
         "rulerAmbition": ss.ruler_ambition,
         "rulerAmbitionProgress": ss.ruler_ambition_progress,
         "rulerFlaws": list(ss.ruler_flaws),
+        "hasInfernalPact": ss.has_infernal_pact,
+        "divineTyranny": ss.divine_tyranny,
+        "divineTyrannyLord": ss.divine_tyranny_lord,
+        "angelicSanctuary": ss.angelic_sanctuary,
+        "rulerPlanarMark": ss.ruler_planar_mark,
+        "rulerPlanarPatron": ss.ruler_planar_patron,
     }
 
 

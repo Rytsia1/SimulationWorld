@@ -22,6 +22,7 @@ const TABS = [
   'Culture & Faith',
   'Guilds & Orders',
   'Arcane & Lore',
+  'Planar Realms',
   'History & Memory',
   'Wars & Diplomacy',
 ] as const;
@@ -562,6 +563,158 @@ function Guilds(p: OverviewDrawerProps) {
   );
 }
 
+function PlanarRealms(p: OverviewDrawerProps) {
+  const meta = p.dataset.metadata;
+  const frame = frameAt(p.dataset, p.currentYear);
+  const lords = meta.planarLords ?? [];
+  const contracts = (meta.soulContracts ?? []).filter((sc) => sc.signedYear <= p.currentYear);
+  const pacts = (meta.infernalPacts ?? []).filter((ip) => ip.signedYear <= p.currentYear);
+  const hosts = (meta.celestialHosts ?? []).filter((h) => h.descendedYear <= p.currentYear);
+  const planarArts = (meta.artifacts ?? []).filter((a) => Boolean(a.planarOrigin) && a.originYear <= p.currentYear);
+  const tyrannies = (frame?.settlements ?? []).filter((s) => s.status === 'active' && s.divineTyranny);
+  const cults = (frame?.settlements ?? []).filter((s) => s.status === 'active' && s.isApocalypticCult);
+
+  const planes: Array<[string, string, string]> = [
+    ['NINE_HELLS', 'Nine Hells — Archdevils (Circles I–IX)', 'var(--accent-crimson)'],
+    ['THE_ABYSS', 'The Abyss — Rival Demon Lords', '#d946ef'],
+    ['CELESTIAL_REALMS', 'Celestial Realms — Archangels (Mercy vs Purge)', 'var(--accent-gold)'],
+  ];
+
+  return (
+    <div className="space-y-4">
+      {planes.map(([planeKey, title, accent]) => {
+        const group = lords.filter((l) => l.plane === planeKey);
+        return (
+          <Section key={planeKey} title={`${title} (${group.length})`}>
+            {group.length === 0 && <Empty>No planar lords recorded for this realm.</Empty>}
+            {group.map((l) => (
+              <div key={l.id} className="rounded border p-2 space-y-1" style={card}>
+                <div className="flex items-center justify-between gap-2 text-[12px] font-semibold">
+                  <span className="truncate" style={{ color: accent }}>
+                    {l.name} <span className="font-normal italic" style={secondary}>· {l.epithet}</span>
+                  </span>
+                  <span className="shrink-0 rounded border px-1 py-px text-[9px] uppercase" style={{ borderColor: l.status === 'FALLEN' ? 'var(--accent-crimson)' : 'var(--border-strong)', color: l.status === 'FALLEN' ? 'var(--accent-crimson)' : 'var(--text-secondary)' }}>
+                    {l.status} · Pwr {Math.round(l.power)}
+                  </span>
+                </div>
+                <div className="text-[10px]" style={secondary}>
+                  {l.factionAspect} · Ambition: {l.ambition}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {l.flaws.map((f) => (
+                    <span key={f} className="rounded border px-1 py-px text-[9px] font-semibold" style={{ borderColor: 'var(--accent-violet)', color: 'var(--accent-violet)' }}>
+                      {f}
+                    </span>
+                  ))}
+                  {l.personalityTraits.map((t) => (
+                    <span key={t} className="rounded border px-1 py-px text-[9px]" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
+                      {t}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-3 text-[10px]" style={muted}>
+                  {l.contractsBrokered > 0 && <span>Contracts: {l.contractsBrokered}</span>}
+                  {l.soulsClaimed > 0 && <span>Souls: {l.soulsClaimed}</span>}
+                  {l.riftsOrDescentsLed > 0 && <span>Rifts/Descents: {l.riftsOrDescentsLed}</span>}
+                </div>
+                {l.history.length > 0 && (
+                  <div className="truncate text-[10px]" style={muted} title={l.history[l.history.length - 1]}>
+                    Latest: {l.history[l.history.length - 1]}
+                  </div>
+                )}
+              </div>
+            ))}
+          </Section>
+        );
+      })}
+
+      <Section title={`Personal Soul Contracts (${contracts.length})`}>
+        {contracts.length === 0 && <Empty>No mortal soul contracts signed yet.</Empty>}
+        {contracts.slice(0, 15).map((sc) => (
+          <div key={sc.id} className="rounded border p-2 text-[11px]" style={card}>
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <span className="truncate">
+                {p.notableIds.has(sc.characterId) ? (
+                  <button type="button" onClick={() => p.onOpenPerson(sc.characterId)} className="underline decoration-dotted" style={{ color: 'var(--accent-gold)' }}>
+                    {sc.characterName}
+                  </button>
+                ) : (
+                  sc.characterName
+                )}{' '}
+                (House {sc.house}) ↔ {sc.lordName}
+              </span>
+              <span
+                className="shrink-0 rounded border px-1 py-px text-[9px] uppercase"
+                style={{
+                  borderColor: sc.status === 'ACTIVE' ? 'var(--accent-crimson)' : sc.status === 'LOOPHOLE_BROKEN' || sc.status === 'REDEEMED' ? 'var(--accent-teal)' : 'var(--border-strong)',
+                  color: sc.status === 'ACTIVE' ? 'var(--accent-crimson)' : sc.status === 'LOOPHOLE_BROKEN' || sc.status === 'REDEEMED' ? 'var(--accent-teal)' : 'var(--text-muted)',
+                }}
+              >
+                {sc.status}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[10px]" style={secondary}>
+              Yr {sc.signedYear}–{sc.resolvedYear ?? sc.dueYear}{sc.settlementName ? ` · ${sc.settlementName}` : ''} · {sc.boonSummary}
+            </div>
+            {sc.resolutionNote && <div className="text-[10px]" style={muted}>{sc.resolutionNote}</div>}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Celestial Hosts (${hosts.length}) & Active Divine Tyrannies (${tyrannies.length})`}>
+        {tyrannies.map((s) => (
+          <button key={`tyr-${s.id}`} type="button" onClick={() => p.onSelectSettlement(s.id)} className="w-full rounded border p-2 text-left text-[11px]" style={{ ...card, borderColor: 'var(--accent-gold)' }}>
+            <div className="font-semibold" style={{ color: 'var(--accent-gold)' }}>Divine Tyranny: {s.name}</div>
+            <div className="text-[10px]" style={secondary}>Enforced by {s.divineTyrannyLord ?? 'Purge Choir'}</div>
+          </button>
+        ))}
+        {cults.map((s) => (
+          <button key={`cult-${s.id}`} type="button" onClick={() => p.onSelectSettlement(s.id)} className="w-full rounded border p-2 text-left text-[11px]" style={{ ...card, borderColor: 'var(--accent-crimson)' }}>
+            <div className="font-semibold" style={{ color: 'var(--accent-crimson)' }}>Abyssal Cult: {s.apocalypticCultName ?? 'Cult'} ({s.name})</div>
+          </button>
+        ))}
+        {hosts.length === 0 && tyrannies.length === 0 && cults.length === 0 && <Empty>No celestial descents, divine tyrannies, or cults active yet.</Empty>}
+        {hosts.slice(0, 10).map((h) => (
+          <div key={h.id} className="rounded border p-2 text-[11px]" style={card}>
+            <div className="flex justify-between gap-2 font-semibold">
+              <span>{h.lordName ? `Archangel ${h.lordName}` : `Host #${h.id}`} ({h.aspect ?? 'MERCY'})</span>
+              <span className="text-[10px]" style={{ color: h.active ? 'var(--accent-teal)' : 'var(--text-muted)' }}>
+                {h.active ? 'DESCENDED' : `Yr ${h.descendedYear}–${h.expiresYear}`}
+              </span>
+            </div>
+            <div className="text-[10px]" style={muted}>
+              Rifts sealed: {h.riftsClosed} · Tiles purified: {h.tilesPurified} · Vassals freed: {h.vassalsLiberated}
+            </div>
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Faction Infernal Pacts (${pacts.length}) & Planar Artifacts (${planarArts.length})`}>
+        {pacts.map((ip) => (
+          <div key={`fp-${ip.id}`} className="flex justify-between gap-2 rounded border px-2 py-1.5 text-[11px]" style={card}>
+            <span className="truncate font-semibold">{ip.factionName}{ip.lordName ? ` · ${ip.lordName}` : ''}</span>
+            <span className="shrink-0 text-[10px]" style={{ color: ip.active ? 'var(--accent-crimson)' : 'var(--text-muted)' }}>
+              {ip.active ? `ACTIVE (Y${ip.signedYear})` : `Broken Y${ip.brokenYear ?? '?'}`}
+            </span>
+          </div>
+        ))}
+        {planarArts.map((a) => (
+          <div key={`pa-${a.id}`} className="rounded border p-2 text-[11px]" style={card}>
+            <div className="flex justify-between gap-2 font-semibold">
+              <span className="truncate">{a.name} ({a.archetype})</span>
+              <span className="shrink-0 text-[9px] uppercase" style={{ color: a.planarOrigin === 'CELESTIAL_REALMS' ? 'var(--accent-gold)' : 'var(--accent-crimson)' }}>
+                {a.planarOrigin?.replace(/_/g, ' ')}
+              </span>
+            </div>
+            <div className="text-[10px]" style={muted}>{a.creatorName} · {a.bonusSummary}</div>
+          </div>
+        ))}
+        {pacts.length === 0 && planarArts.length === 0 && <Empty>No faction infernal pacts or planar artifacts manifested yet.</Empty>}
+      </Section>
+    </div>
+  );
+}
+
 function Wars(p: OverviewDrawerProps) {
   const meta = p.dataset.metadata;
   const frame = frameAt(p.dataset, p.currentYear);
@@ -628,6 +781,7 @@ export function OverviewDrawer(props: OverviewDrawerProps) {
         {tab === 'Culture & Faith' && <Culture {...props} />}
         {tab === 'Guilds & Orders' && <Guilds {...props} />}
         {tab === 'Arcane & Lore' && <ArcaneLore {...props} />}
+        {tab === 'Planar Realms' && <PlanarRealms {...props} />}
         {tab === 'History & Memory' && <HistoryMemory {...props} />}
         {tab === 'Wars & Diplomacy' && <Wars {...props} />}
       </div>

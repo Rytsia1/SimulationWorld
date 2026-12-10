@@ -222,7 +222,7 @@ export function SettlementInspector({
                   Lv {settlement.rulerLevel ?? 3} {settlement.rulerClass}
                 </div>
               )}
-              {(settlement.rulerAmbition || (settlement.rulerFlaws && settlement.rulerFlaws.length > 0) || (settlement.rulerPersonalityTraits && settlement.rulerPersonalityTraits.length > 0)) && (
+              {(settlement.rulerAmbition || (settlement.rulerFlaws && settlement.rulerFlaws.length > 0) || (settlement.rulerPersonalityTraits && settlement.rulerPersonalityTraits.length > 0) || settlement.rulerPlanarMark) && (
                 <div className="mt-1 flex flex-wrap gap-1">
                   {settlement.rulerAmbition && (
                     <span
@@ -253,6 +253,38 @@ export function SettlementInspector({
                       {pt}
                     </span>
                   ))}
+                  {settlement.rulerPlanarMark && (
+                    <span
+                      className="rounded border px-1 py-px text-[9px] font-semibold"
+                      style={{
+                        borderColor: settlement.rulerPlanarMark === 'ANGELIC_CHAMPION' ? 'var(--accent-teal)' : 'var(--accent-crimson)',
+                        color: settlement.rulerPlanarMark === 'ANGELIC_CHAMPION' ? 'var(--accent-teal)' : 'var(--accent-crimson)',
+                      }}
+                      title={settlement.rulerPlanarPatron ?? undefined}
+                    >
+                      {settlement.rulerPlanarMark.replace(/_/g, ' ')}
+                      {settlement.rulerPlanarPatron ? ` · ${settlement.rulerPlanarPatron}` : ''}
+                    </span>
+                  )}
+                </div>
+              )}
+              {(settlement.hasInfernalPact || settlement.divineTyranny || settlement.angelicSanctuary) && (
+                <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-semibold">
+                  {settlement.hasInfernalPact && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      Infernal Vassal (Soul Tax)
+                    </span>
+                  )}
+                  {settlement.divineTyranny && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                      Divine Tyranny{settlement.divineTyrannyLord ? ` · ${settlement.divineTyrannyLord}` : ''}
+                    </span>
+                  )}
+                  {settlement.angelicSanctuary && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-teal)', color: 'var(--accent-teal)' }}>
+                      Angelic Sanctuary
+                    </span>
+                  )}
                 </div>
               )}
             </div>

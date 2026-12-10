@@ -210,6 +210,7 @@ def serialize_artifacts(world: World) -> list[dict[str, Any]]:
             "timesBuried": a.times_buried,
             "timesRediscovered": a.times_rediscovered,
             "longestBurialYears": a.longest_burial_years,
+            "planarOrigin": getattr(a, "planar_origin", None),
             "history": a.history,
         }
         for a in sorted(world.artifacts.values(), key=lambda x: x.id)
@@ -456,6 +457,108 @@ def serialize_urban_districts(world: World) -> list[dict[str, Any]]:
     return out
 
 
+def serialize_planar_lords(world: World) -> list[dict[str, Any]]:
+    from simworld.ambitions import FLAW_CATALOG, PERSONALITY_TRAIT_CATALOG
+
+    out: list[dict[str, Any]] = []
+    for l in sorted(world.planar_lords.values(), key=lambda x: (x.plane, -x.rank_order, x.id)):
+        out.append(
+            {
+                "id": l.id,
+                "name": l.name,
+                "epithet": l.epithet,
+                "plane": l.plane,
+                "lordType": l.lord_type,
+                "factionAspect": l.faction_aspect,
+                "rankOrder": l.rank_order,
+                "personalityTraits": [
+                    PERSONALITY_TRAIT_CATALOG[t].label if t in PERSONALITY_TRAIT_CATALOG else t
+                    for t in l.personality_traits
+                ],
+                "flaws": [
+                    FLAW_CATALOG[f].label if f in FLAW_CATALOG else f
+                    for f in l.flaws
+                ],
+                "ambition": l.ambition,
+                "power": round(l.power, 1),
+                "status": l.status,
+                "contractsBrokered": l.contracts_brokered,
+                "soulsClaimed": l.souls_claimed,
+                "riftsOrDescentsLed": l.rifts_or_descents_led,
+                "history": list(l.history),
+            }
+        )
+    return out
+
+
+def serialize_soul_contracts(world: World) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for sc in sorted(world.soul_contracts.values(), key=lambda x: (-x.signed_year, x.id)):
+        st = world.settlements.get(sc.settlement_id) if sc.settlement_id else None
+        out.append(
+            {
+                "id": sc.id,
+                "characterId": sc.character_id,
+                "characterName": sc.character_name,
+                "house": sc.house,
+                "settlementId": sc.settlement_id,
+                "settlementName": st.name if st else None,
+                "lordId": sc.lord_id,
+                "lordName": sc.lord_name,
+                "signedYear": sc.signed_year,
+                "dueYear": sc.due_year,
+                "boonType": sc.boon_type,
+                "boonSummary": sc.boon_summary,
+                "curseSummary": sc.curse_summary,
+                "loopholeDifficulty": round(sc.loophole_difficulty, 2),
+                "status": sc.status,
+                "resolvedYear": sc.resolved_year,
+                "resolutionNote": sc.resolution_note,
+            }
+        )
+    return out
+
+
+def serialize_celestial_hosts(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": h.id,
+            "x": h.x,
+            "y": h.y,
+            "descendedYear": h.descended_year,
+            "expiresYear": h.expires_year,
+            "strength": round(h.strength, 1),
+            "riftsClosed": h.rifts_closed,
+            "tilesPurified": h.tiles_purified,
+            "vassalsLiberated": h.vassals_liberated,
+            "active": h.active,
+            "lordId": getattr(h, "lord_id", None),
+            "lordName": getattr(h, "lord_name", None),
+            "aspect": getattr(h, "aspect", "MERCY"),
+        }
+        for h in sorted(world.celestial_hosts.values(), key=lambda x: (-x.descended_year, x.id))
+    ]
+
+
+def serialize_infernal_pacts(world: World) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for p in sorted(world.infernal_pacts.values(), key=lambda x: (-x.signed_year, x.id)):
+        fac = world.factions.get(p.faction_id)
+        out.append(
+            {
+                "id": p.id,
+                "factionId": p.faction_id,
+                "factionName": fac.name if fac else f"Faction #{p.faction_id}",
+                "signedYear": p.signed_year,
+                "brokenYear": p.broken_year,
+                "active": p.active,
+                "lordId": getattr(p, "lord_id", None),
+                "lordName": getattr(p, "lord_name", None),
+            }
+        )
+    return out
+
+
 def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
     """Everything the visualizer's Notables, Overview, Inspector, and Era panels need, as one JSON-ready dict."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -479,6 +582,10 @@ def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
         "memories": serialize_historical_memories(world),
         "consequences": serialize_historical_consequences(world),
         "urbanDistricts": serialize_urban_districts(world),
+        "planarLords": serialize_planar_lords(world),
+        "soulContracts": serialize_soul_contracts(world),
+        "celestialHosts": serialize_celestial_hosts(world),
+        "infernalPacts": serialize_infernal_pacts(world),
         "rifts": [
             {
                 "id": r.id,
@@ -486,6 +593,7 @@ def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
                 "y": r.y,
                 "openedYear": r.opened_year,
                 "closedYear": r.closed_year,
+                "lordName": getattr(r, "lord_name", None),
             }
             for r in world.abyssal_rifts.values()
         ],

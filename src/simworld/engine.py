@@ -151,6 +151,11 @@ from simworld.pantheon import (
     initialize_pantheon,
     update_pantheon_5y,
 )
+from simworld.planar import (
+    initialize_planar_lords,
+    settle_soul_contract_on_death,
+    update_planar_politics_and_temptations_5y,
+)
 from simworld.politics import (
     GovernmentForm,
     PoliticalProfile,
@@ -491,6 +496,7 @@ class SimulationEngine:
         if self._initialized:
             return
         self.world.year = 1
+        initialize_planar_lords(self.world)
         first_settlement = self.world.settlements[1]
         founder = self.world.characters[first_settlement.ruler_id]
         native_summary = ", ".join(
@@ -843,6 +849,11 @@ class SimulationEngine:
             "complexes_and_flaws_bearers": sum(
                 1 for c in self.world.characters.values() if c.flaws
             ),
+            "planar_lords_total": len(self.world.planar_lords),
+            "soul_contracts_total": len(self.world.soul_contracts),
+            "planar_coups_total": self.world.planar_coups_count,
+            "divine_tyrannies_total": self.world.divine_tyrannies_count,
+            "cambions_born": self.world.cambions_born,
             "government_form_counts": {
                 gf.value: sum(
                     1
@@ -1038,6 +1049,12 @@ class SimulationEngine:
                         if (s.alive and ruler)
                         else []
                     ),
+                    has_infernal_pact=bool(s.alive and s.has_infernal_pact),
+                    divine_tyranny=bool(s.alive and s.divine_tyranny_until >= yr),
+                    divine_tyranny_lord=s.divine_tyranny_lord if (s.alive and s.divine_tyranny_until >= yr) else None,
+                    angelic_sanctuary=bool(s.alive and s.angelic_sanctuary_until >= yr),
+                    ruler_planar_mark=ruler.planar_mark if (s.alive and ruler) else None,
+                    ruler_planar_patron=ruler.planar_patron_name if (s.alive and ruler) else None,
                 )
             )
 
@@ -1229,6 +1246,16 @@ class SimulationEngine:
             self._emit,
             self._kill_character,
             declare_war,
+        )
+
+        # Phase 2.10k3: Named Planar Lords, 9 Circles Politics, Abyssal Chaos, Celestial Schism & Soul Contracts (5y)
+        update_planar_politics_and_temptations_5y(
+            self.world,
+            self._living_char_ids,
+            self.rng,
+            self._emit,
+            self._kill_character,
+            self._spawn_and_register_char,
         )
 
         # Phase 2.10l: Political, Legal, Military & Economic Institutional Sync (5-year tick, Phase 8)
@@ -2698,6 +2725,8 @@ class SimulationEngine:
         c.death_year = self.world.year
         c.death_cause = cause
         self._living_char_ids.discard(c.id)
+        if c.planar_mark == "SOUL_BOUND":
+            settle_soul_contract_on_death(self.world, c, self._emit)
 
     def _destroy_settlement(self, s: Settlement, cause: str, impact_score: int) -> None:
         if not s.alive:

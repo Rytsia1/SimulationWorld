@@ -238,6 +238,9 @@ def sign_infernal_pact(
         devil_fac, _ = ensure_fiendish_factions(world)
         devil_id = devil_fac.id
 
+    from simworld.planar import pick_archdevil
+
+    archdevil = pick_archdevil(world, random.Random((world.seed ^ (world.year * 2654435761) ^ fac.id) & 0xFFFFFFFF))
     pid = world.allocate_pact_id()
     pact = InfernalPact(
         id=pid,
@@ -248,7 +251,14 @@ def sign_infernal_pact(
         military_boost_until=world.year + 15,
         soul_tax_active=True,
         active=True,
+        lord_id=archdevil.id if archdevil else None,
+        lord_name=f"{archdevil.name} ({archdevil.faction_aspect})" if archdevil else None,
     )
+    if archdevil is not None:
+        archdevil.contracts_brokered += 1
+        archdevil.history.append(f"Y{world.year}: Bound {fac.name} in Faction Infernal Pact")
+        if len(archdevil.history) > 6:
+            del archdevil.history[:-6]
     world.infernal_pacts[pid] = pact
     fac.has_infernal_pact = True
     fac.pact_years = 0
@@ -279,11 +289,12 @@ def sign_infernal_pact(
                 rel.status = DiplomacyStatus.NEUTRAL
 
     ruler_label = f"{ruler.name} of House {ruler.house}" if ruler else f"House {fac.ruling_house}"
+    devil_label = f"Archdevil {pact.lord_name}" if pact.lord_name else "the Infernal Dominion"
     emit(
         "INFERNAL_PACT_SIGNED",
         9,
-        f"INFERNAL PACT: Driven by {reason}, {ruler_label} ({fac.name}) signed a soul-contract with the "
-        f"Infernal Dominion (VASSAL +50), gaining dark power while alienating righteous realms (-60)!",
+        f"INFERNAL PACT: Driven by {reason}, {ruler_label} ({fac.name}) signed a soul-contract with {devil_label} "
+        f"(VASSAL +50), gaining dark power while alienating righteous realms (-60)!",
         [ruler.id] if ruler else [],
         fac.capital_settlement_id,
     )
@@ -362,6 +373,9 @@ def _open_abyssal_rift(
     pool = near_candidates if near_candidates else habitable
     tile = rng.choice(pool)
 
+    from simworld.planar import forge_planar_artifact, pick_demon_lord
+
+    demon_lord = pick_demon_lord(world, rng)
     rid = world.allocate_rift_id()
     strength = round(rng.uniform(480.0, 760.0), 1)
     rift = AbyssalRift(
@@ -373,7 +387,14 @@ def _open_abyssal_rift(
         max_strength=strength,
         radius=3,
         active=True,
+        lord_id=demon_lord.id if demon_lord else None,
+        lord_name=demon_lord.name if demon_lord else None,
     )
+    if demon_lord is not None:
+        demon_lord.rifts_or_descents_led += 1
+        demon_lord.history.append(f"Y{world.year}: Opened Abyssal Rift #{rid} at ({tile.x}, {tile.y})")
+        if len(demon_lord.history) > 6:
+            del demon_lord.history[:-6]
     world.abyssal_rifts[rid] = rift
 
     # Immediately scar tiles around the Rift into CORRUPTED_WASTELAND
@@ -382,14 +403,26 @@ def _open_abyssal_rift(
             if dx * dx + dy * dy <= 5:
                 _corrupt_tile(world, tile.x + dx, tile.y + dy, world.year + 55)
 
+    lord_clause = (
+        f" led by Demon Lord {demon_lord.name} ({demon_lord.epithet})"
+        if demon_lord is not None
+        else ""
+    )
     emit(
         "ABYSSAL_RIFT_OPENED",
         10,
-        f"ABYSSAL RIFT OPENED: {trigger_reason} tore open a demonic portal at ({tile.x}, {tile.y}), "
+        f"ABYSSAL RIFT OPENED: {trigger_reason} tore open a demonic portal{lord_clause} at ({tile.x}, {tile.y}), "
         f"corrupting the land into a wasteland!",
         [],
         None,
     )
+    if living and rng.random() < 0.25:
+        nearest_city = min(living, key=lambda s: (s.x - tile.x) ** 2 + (s.y - tile.y) ** 2)
+        forge_planar_artifact(
+            world, nearest_city, "THE_ABYSS", demon_lord,
+            f"hurled from Abyssal Rift #{rid} during {demon_lord.name if demon_lord else 'demonic'} invasion",
+            rng, emit,
+        )
     return rift
 
 

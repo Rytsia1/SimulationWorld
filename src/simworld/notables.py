@@ -56,6 +56,10 @@ def compute_renown(world: World, events: Iterable[EventLog]) -> tuple[dict[int, 
             r += 12.0 * c.dragons_slain
         if c.relics_collected > 0:
             r += 6.0 * c.relics_collected
+        if c.planar_mark in ("ANGELIC_CHAMPION", "FALLEN_ZEALOT", "CAMBION"):
+            r += 16.0
+        elif c.planar_mark in ("SOUL_BOUND", "ABYSSAL_CULTIST"):
+            r += 10.0
         out[cid] = round(r, 1)
     top = {cid: [eid for _, eid in sorted(v, key=lambda t: (-t[0], t[1]))[:12]] for cid, v in top_events.items()}
     return out, top
@@ -132,6 +136,8 @@ def build_notables(world: World, events: list[EventLog], limit: int = NOTABLE_LI
                 "completedAmbitions": psych["completedAmbitions"],
                 "relicsCollected": psych["relicsCollected"],
                 "dragonsSlain": psych["dragonsSlain"],
+                "planarMark": c.planar_mark,
+                "planarPatron": c.planar_patron_name,
                 "eventIds": ev_map.get(cid, []),
             }
         )

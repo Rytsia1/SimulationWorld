@@ -4,6 +4,7 @@ import type {
   ArcaneOrderSummary,
   ArtifactBiography,
   BiomeGridData,
+  CelestialHostInfo,
   CultureProfile,
   DeadMagicZoneSite,
   DeitySummary,
@@ -12,6 +13,7 @@ import type {
   HistoricalAge,
   HistoricalConsequenceInfo,
   HistoricalMemoryInfo,
+  InfernalPactInfo,
   InstitutionInfo,
   LanguageInfo,
   LeyLineData,
@@ -19,8 +21,10 @@ import type {
   MagicalDiscoveryInfo,
   NobleHouseSummary,
   NotableInfo,
+  PlanarLordInfo,
   RegionSite,
   RiftSite,
+  SoulContractInfo,
   UrbanDistrictInfo,
   WarInfo,
   WildMagicZoneSite,
@@ -206,6 +210,10 @@ export interface LiveOverviewPayload {
   memories?: HistoricalMemoryInfo[];
   consequences?: HistoricalConsequenceInfo[];
   urbanDistricts?: UrbanDistrictInfo[];
+  planarLords?: PlanarLordInfo[];
+  soulContracts?: SoulContractInfo[];
+  celestialHosts?: CelestialHostInfo[];
+  infernalPacts?: InfernalPactInfo[];
   rifts?: RiftSite[];
   deadMagicZones?: DeadMagicZoneSite[];
   leyLines?: LeyLineData[];

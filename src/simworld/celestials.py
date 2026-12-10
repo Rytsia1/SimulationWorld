@@ -386,9 +386,13 @@ def _try_spawn_celestial_host(world: World, rng: random.Random, emit: EmitFn) ->
     else:
         return None
 
+    from simworld.planar import pick_archangel
+
     hid = world.allocate_host_id()
     good_mult = get_good_divine_power_multiplier(world)
     purge_mode = is_celestial_purge_mode(world)
+    archangel = pick_archangel(world, rng, prefer_aspect=("PURGE" if purge_mode else None))
+    aspect = archangel.faction_aspect if archangel is not None else ("PURGE" if purge_mode else "MERCY")
     duration = max(4, int(round(rng.randint(8, 13) * clamp(good_mult, 0.50, 1.35))))
     host = CelestialHost(
         id=hid,
@@ -398,16 +402,25 @@ def _try_spawn_celestial_host(world: World, rng: random.Random, emit: EmitFn) ->
         expires_year=world.year + duration,
         strength=round(rng.uniform(650.0, 920.0) * good_mult, 1),
         active=True,
+        lord_id=archangel.id if archangel else None,
+        lord_name=archangel.name if archangel else None,
+        aspect=aspect,
     )
+    if archangel is not None:
+        archangel.rifts_or_descents_led += 1
+        archangel.history.append(f"Y{world.year}: Led Celestial Host ({aspect}) to {target_label}")
+        if len(archangel.history) > 6:
+            del archangel.history[:-6]
     world.celestial_hosts[hid] = host
 
     impact = 10 if world.fiend_threat >= 75.0 else 9
-    mode_tag = " [PURGE MODE — WRATHFUL CRUSADE]" if purge_mode else ""
+    mode_tag = f" [{aspect} CHOIR — WRATHFUL CRUSADE]" if aspect == "PURGE" else " [MERCY CHOIR]"
+    leader_str = f"led by Archangel {archangel.name} ({archangel.epithet}), " if archangel else ""
     emit(
         "CELESTIAL_HOST_DESCENDED",
         impact,
         f"CELESTIAL HOST DESCENDED{mode_tag}: With Fiendish Threat reaching {int(world.fiend_threat)}/100 "
-        f"(Divine Power {int(good_mult * 100)}%), Solars, Planetars, and Devas descended upon {target_label} "
+        f"(Divine Power {int(good_mult * 100)}%), {leader_str}Solars, Planetars, and Devas descended upon {target_label} "
         f"to purge fiendish corruption!",
         [],
         None,
@@ -428,19 +441,21 @@ def _step_celestial_hosts(world: World, rng: random.Random, emit: EmitFn) -> Non
         if active_rifts:
             target = min(active_rifts, key=lambda r: (r.x - host.x) ** 2 + (r.y - host.y) ** 2)
             host.x, host.y = float(target.x), float(target.y)
-            smite = rng.uniform(155.0, 235.0) * good_mult
+            aspect_smite = 1.20 if host.aspect == "PURGE" else 0.95
+            smite = rng.uniform(155.0, 235.0) * good_mult * aspect_smite
             target.strength -= smite
             target.casualties += int(smite * 1.5)
             did_battle = True
 
-            # Purify corrupted land around the Rift battleground
+            # Purify corrupted land around the Rift battleground (Mercy Choir cleanses wider!)
+            purify_rad = (6.5 if host.aspect == "MERCY" else 4.5) * (1.0 + get_nature_cleansing_bonus(world))
             purified = purify_tiles_around(
                 world,
                 host.x,
                 host.y,
-                radius=5.0 * (1.0 + get_nature_cleansing_bonus(world)),
+                radius=purify_rad,
                 emit=emit,
-                purifier_label="the Celestial Host",
+                purifier_label=(f"Archangel {host.lord_name}'s Celestial Host" if host.lord_name else "the Celestial Host"),
             )
             host.tiles_purified += purified
 
@@ -454,23 +469,34 @@ def _step_celestial_hosts(world: World, rng: random.Random, emit: EmitFn) -> Non
                         s.faith_level = round(min(100.0, s.faith_level + 18.0), 1)
                         if s.id not in host.saved_settlement_ids:
                             host.saved_settlement_ids.add(s.id)
-                            z_add = 72.0 if purge_mode else 42.0
+                            z_add = 72.0 if (purge_mode or host.aspect == "PURGE") else 32.0
                             s.zealotry = round(min(100.0, s.zealotry + z_add), 1)
 
             if target.strength <= 0.0:
                 target.strength = 0.0
                 target.active = False
                 target.closed_year = world.year
-                target.closed_by = "Celestial Host"
+                target.closed_by = f"Archangel {host.lord_name}" if host.lord_name else "Celestial Host"
                 host.rifts_closed += 1
+                cmd_label = f"Archangel {host.lord_name}'s Celestial Host" if host.lord_name else "The Celestial Host"
                 emit(
                     "ABYSSAL_RIFT_CLOSED",
                     10,
-                    f"ABYSSAL RIFT SEALED BY CELESTIALS: The Celestial Host banished the Abyssal Horde and "
+                    f"ABYSSAL RIFT SEALED BY CELESTIALS: {cmd_label} banished the Abyssal Horde and "
                     f"sealed Rift ({target.x}, {target.y}) in radiant fire!",
                     [],
                     None,
                 )
+                living = world.living_settlements()
+                if living and rng.random() < 0.35:
+                    from simworld.planar import forge_planar_artifact
+
+                    near = min(living, key=lambda s: (s.x - target.x) ** 2 + (s.y - target.y) ** 2)
+                    lord_obj = world.planar_lords.get(host.lord_id) if host.lord_id else None
+                    forge_planar_artifact(
+                        world, near, "CELESTIAL_REALMS", lord_obj,
+                        f"bequeathed after sealing Abyssal Rift #{target.id}", rng, emit,
+                    )
 
         elif vassal_towns:
             vt = min(vassal_towns, key=lambda s: (s.x - host.x) ** 2 + (s.y - host.y) ** 2)
