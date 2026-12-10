@@ -1,5 +1,6 @@
 import type { BiomeGridData, ThemeMode } from '../data/types';
 import { hash2, valueNoise } from './geometry';
+import { STAMPS, TERRAIN } from './terrainData';
 import { atlasPalette, rgb, type RGB } from './theme';
 
 /** Tiles of open sea drawn around the map so its rectangle edge disappears. */
@@ -11,6 +12,10 @@ export interface Basemap {
   ppt: number;
   /** Land alpha mask covering exactly the map (no padding), for clipping realm fills. */
   landMask: HTMLCanvasElement;
+  /** Volcano crater tops, in map units (screen = t.ox + x * t.scale), for ambient smoke and dragon circling. */
+  volcanoes: Array<[number, number]>;
+  /** Sea points just off the coast, in map units, for ambient wave glints. */
+  coast: Array<[number, number]>;
 }
 
 interface BasemapInput {
@@ -34,21 +39,38 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement {
   return c;
 }
 
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+const bayer = (x: number, y: number) => BAYER[((y & 3) << 2) | (x & 3)];
+
+/** 0..1 -> one of n flat colour bands; only a strip `w` (fraction of a band) around each band edge is dithered. */
+function band(v: number, n: number, x: number, y: number, w = 0.35): number {
+  const s = Math.max(0, Math.min(0.99999, v)) * n;
+  const k = Math.floor(s);
+  const f = s - k;
+  if (k > 0 && f < w / 2 && bayer(x, y) < 0.5 - f / w) return k - 1;
+  if (k < n - 1 && f > 1 - w / 2 && bayer(x, y) < 0.5 - (1 - f) / w) return k + 1;
+  return k;
+}
+
+const mix = (a: RGB, b: RGB, u: number): RGB => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+
 /**
- * Paint the static atlas once per dataset + theme: smooth coastlines, blended biomes, hillshade,
- * sea depth with coastal ripples, the Ash Corridor hatch (land only), rivers, lakes and relief glyphs.
+ * Paint the static pixel-art atlas once per dataset + theme: ragged pixel biome borders in flat hue-shifted bands,
+ * stepped sea depth, a sand rim with foam on the coast, the Ash Corridor hatch (land only), rivers, lakes and
+ * pixel stamps for trees, mountains, volcanoes and hills. One canvas pixel is one art pixel.
  */
 export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
   const grid = input.grid ?? fallbackGrid(input.width, input.height);
   const pal = atlasPalette(theme);
+  const T = TERRAIN[theme === 'dark' ? 'dark' : 'light'];
   const seed = input.seed | 0;
   const P = BASEMAP_PAD;
   const W = grid.width;
   const H = grid.height;
   const GW = W + P * 2;
   const GH = H + P * 2;
-  // High-resolution atlas canvas (up to ~2520px on 240x240, 24 ppt on 60x60) for crisp coastlines & rivers.
-  const ppt = Math.max(10, Math.min(24, Math.floor(2520 / Math.max(GW, GH))));
+  // 12 art pixels per tile (fewer on huge maps); the map canvas shows them unsmoothed when zoomed in.
+  const ppt = Math.max(8, Math.min(12, Math.floor(2520 / Math.max(GW, GH))));
   const CW = GW * ppt;
   const CH = GH * ppt;
 
@@ -56,21 +78,17 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
   const N = GW * GH;
   const land = new Float32Array(N);
   const elev = new Float32Array(N);
-  const col = new Float32Array(N * 3);
-  const fallback = pal.biome['.'];
+  const code: Array<string | null> = new Array(N).fill(null);
   for (let y = 0; y < H; y++) {
     const row = grid.rows[y] ?? '';
     const erow = grid.elevationRows?.[y];
     for (let x = 0; x < W; x++) {
       const i = (y + P) * GW + x + P;
-      const code = row[x] ?? '~';
-      if (code === '~') continue;
+      const c = row[x] ?? '~';
+      if (c === '~') continue;
       land[i] = 1;
+      code[i] = T.biome[c] ? c : '.';
       elev[i] = erow ? B36(erow[x]) / 35 : 0.4;
-      const c: RGB = pal.biome[code] ?? fallback;
-      col[i * 3] = c[0];
-      col[i * 3 + 1] = c[1];
-      col[i * 3 + 2] = c[2];
     }
   }
 
@@ -86,7 +104,7 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
     }
   }
 
-  // Chamfer distance (in tiles) from the nearest land tile, for sea depth and ripple bands.
+  // Chamfer distance (in tiles) from the nearest land tile, for sea depth.
   const dist = new Float32Array(N);
   for (let i = 0; i < N; i++) dist[i] = land[i] ? 0 : 1e9;
   const relax = (i: number, j: number, w: number) => {
@@ -116,27 +134,18 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
   }
   for (let i = 0; i < N; i++) if (dist[i] > 40) dist[i] = 40;
 
-  // Hillshade (light from the north-west) and paper stains, per tile, interpolated per pixel.
+  // Hillshade (light from the north-west), per tile, interpolated per pixel.
   const shade = new Float32Array(N);
-  const stain = new Float32Array(N);
-  for (let y = 0; y < GH; y++) {
-    for (let x = 0; x < GW; x++) {
+  for (let y = 1; y < GH - 1; y++) {
+    for (let x = 1; x < GW - 1; x++) {
       const i = y * GW + x;
-      stain[i] = valueNoise(x, y, 0.32, seed + 7);
-      if (!land[i] || x === 0 || y === 0 || x === GW - 1 || y === GH - 1) continue;
+      if (!land[i]) continue;
       const e = (j: number) => (land[j] ? elev[j] : elev[i]);
       const nw = e(i - GW - 1) + e(i - GW) + e(i - 1);
       const se = e(i + GW + 1) + e(i + GW) + e(i + 1);
       shade[i] = Math.max(-0.28, Math.min(0.22, (nw - se) * 0.9));
     }
   }
-
-  // ---- Pixel pass ---------------------------------------------------------------------------------
-  const canvas = makeCanvas(CW, CH);
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(CW, CH);
-  const px = img.data;
-  const isLandPx = new Uint8Array(CW * CH);
 
   // Bilinear lookup tables: tile-centre sampling per column / row.
   const i0x = new Int32Array(CW);
@@ -153,125 +162,105 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
     i0y[p] = Math.min(GH - 2, Math.floor(f));
     tys[p] = f - i0y[p];
   }
-
-  const corridorU = input.dangerCorridorX + P;
-  const rippleW = 0.75 / ppt;
-  const [sr, sg, sb] = pal.seaShallow;
-  const [dr, dg, db] = pal.seaDeep;
-  const [rr, rg, rb] = pal.ripple;
-  const [cr, cg, cb] = pal.corridor;
-
-  for (let py = 0; py < CH; py++) {
-    const y0 = i0y[py];
+  const lerp4 = (arr: Float32Array, px: number, py: number) => {
+    const a = i0y[py] * GW + i0x[px];
+    const tx = txs[px];
     const ty = tys[py];
+    return arr[a] * (1 - tx) * (1 - ty) + arr[a + 1] * tx * (1 - ty) + arr[a + GW] * (1 - tx) * ty + arr[a + GW + 1] * tx * ty;
+  };
+
+  // ---- Pass 1: land / sea per pixel (noisy 0.5 contour of the blurred land field) ------------------
+  const isLandPx = new Uint8Array(CW * CH);
+  for (let py = 0; py < CH; py++) {
     const v = (py + 0.5) / ppt;
-    const edgeY = Math.min(v, GH - v);
-    for (let pxl = 0; pxl < CW; pxl++) {
-      const x0 = i0x[pxl];
-      const tx = txs[pxl];
-      const a = y0 * GW + x0;
-      const b = a + 1;
-      const c = a + GW;
-      const d = c + 1;
-      const wa = (1 - tx) * (1 - ty);
-      const wb = tx * (1 - ty);
-      const wc = (1 - tx) * ty;
-      const wd = tx * ty;
-      const u = (pxl + 0.5) / ppt;
-
-      let m = mask[a] * wa + mask[b] * wb + mask[c] * wc + mask[d] * wd;
-      if (m > 0.15 && m < 0.85) {
-        m += (valueNoise(u, v, 1.7, seed) - 0.5) * 0.22 + (valueNoise(u, v, 4.1, seed + 1) - 0.5) * 0.08;
-      }
-      const st = stain[a] * wa + stain[b] * wb + stain[c] * wc + stain[d] * wd;
-      let R: number;
-      let G: number;
-      let Bc: number;
-      const o = (py * CW + pxl) * 4;
-
-      if (m >= 0.5) {
-        isLandPx[py * CW + pxl] = 1;
-        // Blend only land tiles so sea never muddies the coast colour.
-        const la = land[a] * wa;
-        const lb = land[b] * wb;
-        const lc = land[c] * wc;
-        const ld = land[d] * wd;
-        const lw = la + lb + lc + ld;
-        if (lw > 0) {
-          R = (col[a * 3] * la + col[b * 3] * lb + col[c * 3] * lc + col[d * 3] * ld) / lw;
-          G = (col[a * 3 + 1] * la + col[b * 3 + 1] * lb + col[c * 3 + 1] * lc + col[d * 3 + 1] * ld) / lw;
-          Bc = (col[a * 3 + 2] * la + col[b * 3 + 2] * lb + col[c * 3 + 2] * lc + col[d * 3 + 2] * ld) / lw;
-        } else {
-          [R, G, Bc] = fallback;
-        }
-        const sh = 1 + (shade[a] * wa + shade[b] * wb + shade[c] * wc + shade[d] * wd) + (st - 0.5) * 0.08;
-        R *= sh;
-        G *= sh;
-        Bc *= sh;
-        if (u >= corridorU) {
-          // Ash Corridor: faint tint + diagonal hatch, on land only.
-          const hatch = (((pxl - py) % 12) + 12) % 12 < 1.2 ? 0.26 : 0.05;
-          R += (cr - R) * hatch;
-          G += (cg - G) * hatch;
-          Bc += (cb - Bc) * hatch;
-        } else if (u > corridorU - 1 / ppt - 0.04 && py % 10 < 6) {
-          R += (cr - R) * 0.8;
-          G += (cg - G) * 0.8;
-          Bc += (cb - Bc) * 0.8;
-        }
-      } else {
-        const dd = dist[a] * wa + dist[b] * wb + dist[c] * wc + dist[d] * wd;
-        const edge = Math.min(u, GW - u, edgeY);
-        let t = Math.min(1, Math.max(0, (dd - 0.4) / 6.5));
-        t = t * t * (3 - 2 * t);
-        t = Math.max(t, 1 - Math.min(1, edge / 3));
-        R = sr + (dr - sr) * t;
-        G = sg + (dg - sg) * t;
-        Bc = sb + (db - sb) * t;
-        // Old-chart ripple bands hugging the coast.
-        for (let k = 1; k <= 3; k++) {
-          const level = 0.55 + k * 0.62;
-          if (Math.abs(dd - level) < rippleW * (1 + k * 0.3)) {
-            const al = 0.42 / k;
-            R += (rr - R) * al;
-            G += (rg - G) * al;
-            Bc += (rb - Bc) * al;
-          }
-        }
-        R *= 0.97 + st * 0.06;
-        G *= 0.97 + st * 0.06;
-        Bc *= 0.97 + st * 0.06;
-      }
-      const grain = (hash2(pxl, py, seed) - 0.5) * pal.grain;
-      px[o] = R + grain;
-      px[o + 1] = G + grain;
-      px[o + 2] = Bc + grain;
-      px[o + 3] = 255;
+    for (let px = 0; px < CW; px++) {
+      const u = (px + 0.5) / ppt;
+      let m = lerp4(mask, px, py);
+      if (m > 0.15 && m < 0.85) m += (valueNoise(u, v, 1.7, seed) - 0.5) * 0.22 + (valueNoise(u, v, 4.1, seed + 1) - 0.5) * 0.08;
+      isLandPx[py * CW + px] = m >= 0.5 ? 1 : 0;
     }
   }
 
-  // Ink coastline: land pixels within r pixels of the sea.
-  const r = ppt >= 18 ? 2 : 1;
-  const [kr, kg, kb] = pal.coast;
-  for (let py = r; py < CH - r; py++) {
-    for (let pxl = r; pxl < CW - r; pxl++) {
-      const i = py * CW + pxl;
-      if (!isLandPx[i]) continue;
-      let near = 0;
-      for (let k = 1; k <= r && !near; k++) {
-        if (!isLandPx[i - k] || !isLandPx[i + k] || !isLandPx[i - k * CW] || !isLandPx[i + k * CW]) near = k;
+  // Pixel distance (1..3) to the other side of the coast, 0 when farther: sand rim on land, foam at sea.
+  const coastD = new Uint8Array(CW * CH);
+  for (let py = 0; py < CH; py++) {
+    for (let px = 0; px < CW; px++) {
+      const i = py * CW + px;
+      const me = isLandPx[i];
+      for (let k = 1; k <= 3 && !coastD[i]; k++) {
+        if (
+          (px + k < CW && isLandPx[i + k] !== me) ||
+          (px - k >= 0 && isLandPx[i - k] !== me) ||
+          (py + k < CH && isLandPx[i + k * CW] !== me) ||
+          (py - k >= 0 && isLandPx[i - k * CW] !== me)
+        ) {
+          coastD[i] = k;
+        }
       }
-      if (!near) continue;
-      const al = near === 1 ? 0.9 : 0.35;
+    }
+  }
+
+  // ---- Pass 2: colour ----------------------------------------------------------------------------
+  const canvas = makeCanvas(CW, CH);
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(CW, CH);
+  const out = img.data;
+  const corridorU = input.dangerCorridorX + P;
+  const sandW = ppt >= 10 ? 2 : 1;
+  for (let py = 0; py < CH; py++) {
+    const v = (py + 0.5) / ppt;
+    for (let px = 0; px < CW; px++) {
+      const u = (px + 0.5) / ppt;
+      const i = py * CW + px;
+      const cd = coastD[i];
+      let col: RGB;
+      if (isLandPx[i]) {
+        // Biome of the tile under a noise-warped sample point, so borders are organic instead of tile squares.
+        const wu = u + (valueNoise(u, v, 0.9, seed + 31) - 0.5) * 1.2 + (valueNoise(u, v, 2.7, seed + 32) - 0.5) * 0.35;
+        const wv = v + (valueNoise(u, v, 0.9, seed + 33) - 0.5) * 1.2 + (valueNoise(u, v, 2.7, seed + 34) - 0.5) * 0.35;
+        const tx = Math.floor(wu);
+        const ty = Math.floor(wv);
+        const tj = ty * GW + tx;
+        let best = tx >= 0 && ty >= 0 && tx < GW && ty < GH && land[tj] ? code[tj] : null;
+        if (!best) {
+          // Warp landed on sea: take the heaviest land tile of the bilinear corners.
+          const a = i0y[py] * GW + i0x[px];
+          const fx = txs[px];
+          const fy = tys[py];
+          let bw = -1;
+          for (const [j, w] of [[a, (1 - fx) * (1 - fy)], [a + 1, fx * (1 - fy)], [a + GW, (1 - fx) * fy], [a + GW + 1, fx * fy]]) {
+            if (land[j] && w > bw) {
+              bw = w;
+              best = code[j];
+            }
+          }
+        }
+        const ramp = T.biome[best ?? '.'];
+        const val = 0.55 + lerp4(shade, px, py) * 1.7 + (valueNoise(u, v, 0.45, seed + 21) - 0.5) * 0.3 + (valueNoise(u, v, 1.6, seed + 22) - 0.5) * 0.1;
+        col = ramp[band(val, 4, px, py)];
+        if (cd && cd <= sandW && best !== 'T') col = T.sand[cd === 1 ? 0 : 1];
+        // Ash Corridor: a faint diagonal hatch on land only.
+        if (u >= corridorU && (((px - py) % 12) + 12) % 12 === 0) col = mix(col, pal.corridor, 0.26);
+      } else {
+        // Depth from coast distance, wobbled by noise so the bands read as seabed, not even rings.
+        const dd = lerp4(dist, px, py);
+        const edge = Math.min(u, GW - u, v, GH - v);
+        let t = Math.min(1, Math.max(0, (dd + (valueNoise(u, v, 0.55, seed + 41) - 0.5) * 1.6 - 0.3) / 4.5));
+        t = Math.max(t, 1 - Math.min(1, edge / 3));
+        col = T.water[band(t, 4, px, py)];
+        if (cd === 1) col = mix(col, T.foam, 0.8);
+        else if (cd === 2 && (px + py) % 2 === 0) col = mix(col, T.foam, 0.35);
+      }
       const o = i * 4;
-      px[o] += (kr - px[o]) * al;
-      px[o + 1] += (kg - px[o + 1]) * al;
-      px[o + 2] += (kb - px[o + 2]) * al;
+      out[o] = col[0];
+      out[o + 1] = col[1];
+      out[o + 2] = col[2];
+      out[o + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
 
-  // ---- Vector pass (tile units) -------------------------------------------------------------------
+  // ---- Vector pass (tile units): lakes and rivers -----------------------------------------------
   ctx.save();
   ctx.scale(ppt, ppt);
   ctx.translate(P, P);
@@ -297,9 +286,9 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
       ctx.quadraticCurveTo(pts[k][0], pts[k][1], m2[0], m2[1]);
     }
     ctx.closePath();
-    ctx.fillStyle = pal.lake;
+    ctx.fillStyle = rgb(T.water[1]);
     ctx.fill();
-    ctx.strokeStyle = pal.river;
+    ctx.strokeStyle = rgb(T.water[0]);
     ctx.lineWidth = px1 * 1.3;
     ctx.stroke();
   }
@@ -327,16 +316,18 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
     const maxW = Math.min(4.2, 1.4 + river.discharge * 0.14) * (ppt / 24);
     ctx.strokeStyle = pal.river;
     for (let k = 1; k < smooth.length; k++) {
-      ctx.lineWidth = (0.8 + (maxW - 0.8) * (k / smooth.length)) * px1;
+      ctx.lineWidth = Math.max(1, 0.8 + (maxW - 0.8) * (k / smooth.length)) * px1;
       ctx.beginPath();
       ctx.moveTo(smooth[k - 1][0], smooth[k - 1][1]);
       ctx.lineTo(smooth[k][0], smooth[k][1]);
       ctx.stroke();
     }
   }
+  ctx.restore();
 
-  // Relief and forest glyphs, thinned with a coarse occupancy grid, drawn back-to-front.
-  type Glyph = { kind: 'peak' | 'hill' | 'tree'; x: number; y: number; s: number };
+  // ---- Pixel stamps: trees, mountains, volcanoes, hills (thinned on a coarse grid, back to front) --
+  type StampId = keyof typeof STAMPS;
+  type Glyph = { id: StampId; x: number; y: number };
   const glyphs: Glyph[] = [];
   const buckets = new Map<number, Array<[number, number]>>();
   const fits = (x: number, y: number, minD: number) => {
@@ -361,11 +352,11 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
   const lf = grid.landformRows;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const kind = lf?.[y]?.[x];
-      if (kind !== 'M') continue;
+      if (lf?.[y]?.[x] !== 'M') continue;
       const gx = x + 0.5 + (hash2(x, y, seed + 3) - 0.5) * 0.4;
       const gy = y + 0.5 + (hash2(x, y, seed + 4) - 0.5) * 0.3;
-      if (fits(gx, gy, 1.15)) place({ kind: 'peak', x: gx, y: gy, s: 0.85 + hash2(x, y, seed + 5) * 0.35 });
+      const id: StampId = grid.rows[y]?.[x] === 'V' ? 'volcano' : hash2(x, y, seed + 5) < 0.6 ? 'mountainA' : 'mountainB';
+      if (fits(gx, gy, 1.15)) place({ id, x: gx, y: gy });
     }
   }
   for (let y = 0; y < H; y++) {
@@ -373,7 +364,7 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
       if (lf?.[y]?.[x] !== 'H') continue;
       const gx = x + 0.5 + (hash2(x, y, seed + 6) - 0.5) * 0.5;
       const gy = y + 0.5;
-      if (fits(gx, gy, 1.6)) place({ kind: 'hill', x: gx, y: gy, s: 1 });
+      if (fits(gx, gy, 1.6)) place({ id: 'hill', x: gx, y: gy });
     }
   }
   for (let y = 0; y < H; y++) {
@@ -382,63 +373,55 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
       for (let k = 0; k < 2; k++) {
         const gx = x + 0.2 + hash2(x * 3 + k, y, seed + 8) * 0.6;
         const gy = y + 0.25 + hash2(x, y * 3 + k, seed + 9) * 0.6;
-        if (fits(gx, gy, 0.85)) place({ kind: 'tree', x: gx, y: gy, s: 0.85 + hash2(x + k, y, seed) * 0.35 });
+        const r = hash2(x + k, y, seed);
+        if (fits(gx, gy, 0.85)) place({ id: r < 0.45 ? 'pineA' : r < 0.75 ? 'pineB' : 'oak', x: gx, y: gy });
       }
     }
   }
   glyphs.sort((a, b) => a.y - b.y);
+  const simg = ctx.getImageData(0, 0, CW, CH);
+  const sp = simg.data;
   for (const g of glyphs) {
-    if (g.kind === 'peak') {
-      const w = 0.55 * g.s;
-      const h = 0.8 * g.s;
-      const top: [number, number] = [g.x + 0.04, g.y - h * 0.62];
-      ctx.beginPath();
-      ctx.moveTo(g.x - w, g.y + h * 0.38);
-      ctx.lineTo(top[0], top[1]);
-      ctx.lineTo(g.x + w, g.y + h * 0.38);
-      ctx.closePath();
-      ctx.fillStyle = pal.glyphLight;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(top[0], top[1]);
-      ctx.lineTo(g.x + w, g.y + h * 0.38);
-      ctx.lineTo(g.x + w * 0.15, g.y + h * 0.38);
-      ctx.closePath();
-      ctx.fillStyle = pal.glyphShade;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(g.x - w, g.y + h * 0.38);
-      ctx.lineTo(top[0], top[1]);
-      ctx.lineTo(g.x + w, g.y + h * 0.38);
-      ctx.strokeStyle = pal.ink;
-      ctx.lineWidth = px1 * 1.2;
-      ctx.stroke();
-    } else if (g.kind === 'hill') {
-      ctx.beginPath();
-      ctx.arc(g.x, g.y + 0.3, 0.42, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.strokeStyle = pal.inkSoft;
-      ctx.lineWidth = px1 * 1.3;
-      ctx.stroke();
-    } else {
-      // Conifer: a small inked triangle on a short trunk.
-      const h = 0.5 * g.s;
-      const w = 0.2 * g.s;
-      ctx.beginPath();
-      ctx.moveTo(g.x, g.y - h * 0.6);
-      ctx.lineTo(g.x + w, g.y + h * 0.3);
-      ctx.lineTo(g.x - w, g.y + h * 0.3);
-      ctx.closePath();
-      ctx.fillStyle = pal.tree;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(g.x, g.y + h * 0.3);
-      ctx.lineTo(g.x, g.y + h * 0.5);
-      ctx.strokeStyle = pal.tree;
-      ctx.lineWidth = px1 * 1.2;
-      ctx.stroke();
+    const rows = STAMPS[g.id];
+    const h = rows.length;
+    const w = rows[0].length;
+    const ox = Math.round((g.x + P) * ppt - w / 2);
+    const oy = Math.round((g.y + P) * ppt - h * 0.75);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const ch = rows[y][x];
+        if (ch === '.') continue;
+        const X = ox + x;
+        const Y = oy + y;
+        if (X < 0 || Y < 0 || X >= CW || Y >= CH) continue;
+        const o = (Y * CW + X) * 4;
+        if (ch === 'L' || ch === 'D') {
+          const k = ch === 'L' ? 1.14 : 0.8;
+          sp[o] *= k;
+          sp[o + 1] *= k;
+          sp[o + 2] *= k;
+        } else {
+          const c = T.stamp[ch];
+          sp[o] = c[0];
+          sp[o + 1] = c[1];
+          sp[o + 2] = c[2];
+        }
+      }
     }
   }
-  ctx.restore();
+  ctx.putImageData(simg, 0, 0);
+
+  // Ambient anchors: crater tops (row 1 of the stamp) and a sparse sample of sea pixels 3 px off the coast.
+  const vh = STAMPS.volcano.length;
+  const volcanoes = glyphs.filter((g) => g.id === 'volcano').map((g) => [g.x, g.y - (vh * 0.75 - 1) / ppt] as [number, number]);
+  const coast: Array<[number, number]> = [];
+  for (let py = 0; py < CH; py++) {
+    for (let px = 0; px < CW; px++) {
+      const i = py * CW + px;
+      if (isLandPx[i] || coastD[i] !== 3 || hash2(px, py, seed + 51) > 0.6 / ppt) continue;
+      coast.push([(px + 0.5) / ppt - P, (py + 0.5) / ppt - P]);
+    }
+  }
 
   // Land mask (map area only) at 6 px per tile, for clipping political fills.
   const MS = 6;
@@ -454,10 +437,10 @@ export function buildBasemap(input: BasemapInput, theme: ThemeMode): Basemap {
   }
   mctx.putImageData(mimg, 0, 0);
 
-  return { canvas, ppt, landMask };
+  return { canvas, ppt, landMask, volcanoes, coast };
 }
 
-/** Screen-space backdrop under the basemap: deep sea plus a soft vignette. */
+/** Screen-space backdrop under the basemap: deep sea. */
 export function drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, theme: ThemeMode): void {
   const pal = atlasPalette(theme);
   ctx.fillStyle = rgb(pal.seaDeep);

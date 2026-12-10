@@ -4,20 +4,11 @@ export type RGB = [number, number, number];
 
 /** Canvas colours for the atlas. Parchment by day, night-ink in dark mode. */
 export interface AtlasPalette {
-  /** Biome fills keyed by biomeGrid legend code. */
-  biome: Record<string, RGB>;
-  seaShallow: RGB;
+  /** Open sea behind the basemap; matches the deepest band in terrainData. Terrain colours live there. */
   seaDeep: RGB;
-  ripple: RGB;
-  coast: RGB;
-  grain: number;
   ink: string;
   inkSoft: string;
-  glyphLight: string;
-  glyphShade: string;
-  tree: string;
   river: string;
-  lake: string;
   corridor: RGB;
   labelContinent: string;
   labelSea: string;
@@ -39,27 +30,10 @@ export interface AtlasPalette {
 }
 
 const PARCHMENT: AtlasPalette = {
-  biome: {
-    '.': [228, 214, 170],
-    F: [196, 199, 146],
-    V: [205, 170, 140],
-    T: [233, 230, 219],
-    C: [234, 219, 172],
-    U: [190, 176, 150],
-    X: [191, 160, 170],
-  },
-  seaShallow: [176, 200, 192],
-  seaDeep: [124, 160, 166],
-  ripple: [92, 124, 128],
-  coast: [74, 56, 38],
-  grain: 10,
+  seaDeep: [34, 96, 154],
   ink: '#3d2c1c',
   inkSoft: 'rgba(61, 44, 28, 0.55)',
-  glyphLight: '#efe3c4',
-  glyphShade: '#b49c76',
-  tree: '#5d6b3a',
-  river: '#5f8a95',
-  lake: '#a8c5c2',
+  river: '#3f9fc4',
   corridor: [150, 52, 38],
   labelContinent: '#4a3622',
   labelSea: '#3f6670',
@@ -81,27 +55,10 @@ const PARCHMENT: AtlasPalette = {
 };
 
 const NIGHT_INK: AtlasPalette = {
-  biome: {
-    '.': [52, 58, 44],
-    F: [38, 56, 42],
-    V: [70, 42, 38],
-    T: [64, 72, 82],
-    C: [60, 62, 48],
-    U: [52, 46, 56],
-    X: [62, 40, 66],
-  },
-  seaShallow: [22, 44, 60],
-  seaDeep: [9, 18, 30],
-  ripple: [70, 104, 124],
-  coast: [204, 180, 132],
-  grain: 7,
+  seaDeep: [12, 34, 62],
   ink: '#d8c49a',
   inkSoft: 'rgba(216, 196, 154, 0.5)',
-  glyphLight: '#7d7a68',
-  glyphShade: '#3b3a31',
-  tree: '#7f9a6a',
-  river: '#5f97b0',
-  lake: '#1f3e52',
+  river: '#3a8cab',
   corridor: [214, 92, 64],
   labelContinent: '#e8d7ad',
   labelSea: '#8fb8c8',

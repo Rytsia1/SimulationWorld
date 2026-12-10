@@ -4,6 +4,7 @@ import type { Insets } from '../map/geometry';
 import type { MapLayers, MapMode } from '../map/overlays';
 import { atlasPalette, rgb } from '../map/theme';
 import { CompassIcon } from './Icons';
+import { SpriteIcon } from './PixelPortrait';
 
 export interface RealmSwatch {
   name: string;
@@ -44,11 +45,13 @@ const MODES: Array<[MapMode, string]> = [
 ];
 
 const NOTABLES_TOGGLE: [keyof MapLayers, string] = ['notables', 'Notable people (shield badges)'];
+const ATMOSPHERE_TOGGLE: [keyof MapLayers, string] = ['atmosphere', 'Atmosphere & VFX (clouds, dragons, fires)'];
 
 const MODE_LAYERS: Partial<Record<MapMode, Array<[keyof MapLayers, string]>>> = {
-  political: [NOTABLES_TOGGLE],
-  diplomacy: [NOTABLES_TOGGLE],
+  political: [NOTABLES_TOGGLE, ATMOSPHERE_TOGGLE],
+  diplomacy: [NOTABLES_TOGGLE, ATMOSPHERE_TOGGLE],
   terrain: [
+    ATMOSPHERE_TOGGLE,
     ['arcane', 'Arcane (rifts, ley lines, zones)'],
     ['dungeons', 'Dungeons & lairs'],
     ['institutions', 'Ancient ruins & institutions'],
@@ -60,6 +63,7 @@ const MODE_LAYERS: Partial<Record<MapMode, Array<[keyof MapLayers, string]>>> = 
     ['ships', 'Ships & envoys'],
     ['migrations', 'Migrations'],
     NOTABLES_TOGGLE,
+    ATMOSPHERE_TOGGLE,
   ],
 };
 
@@ -91,7 +95,7 @@ function Legend({ mode, theme, realms }: { mode: MapMode; theme: ThemeMode; real
           </Row>
         ))}
         {realms.length === 0 && <li style={{ color: 'var(--text-muted)' }}>No realms hold land yet</li>}
-        <Row icon={<span style={{ color: pal.select }}>★</span>}>Capital</Row>
+        <Row icon={<SpriteIcon id="capital" banner={pal.select} />}>Capital</Row>
       </ul>
     );
   }
@@ -115,17 +119,19 @@ function Legend({ mode, theme, realms }: { mode: MapMode; theme: ThemeMode; real
         <Row icon={<Line color={pal.pact} dash="6 3" />}>Trade pact</Row>
         <Row icon={<Line color={pal.embassy} dash="1 3" />}>Embassy</Row>
         <Row icon={<span style={{ color: pal.war }}>✕</span>}>Embargo</Row>
-        <Row icon={<span style={{ color: '#e6b832' }}>◆</span>}>Envoy en route</Row>
+        <Row icon={<SpriteIcon id="caravan" banner="#e6b832" />}>Envoy en route</Row>
       </ul>
     );
   }
   return (
     <ul className="space-y-1">
-      <Row icon={<span style={{ color: pal.select }}>★</span>}>Capital</Row>
-      <Row icon={<span style={{ color: pal.ink }}>♜</span>}>City</Row>
-      <Row icon={<span className="block h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: pal.ink }} />}>Town</Row>
-      <Row icon={<span className="block h-1.5 w-1.5 rounded-full" style={{ background: pal.ink }} />}>Village</Row>
-      <Row icon={<span style={{ color: pal.danger }}>✕</span>}>Ruins</Row>
+      <Row icon={<SpriteIcon id="capital" banner={pal.select} />}>Capital (flies its realm's colours)</Row>
+      <Row icon={<SpriteIcon id="city_human" banner={pal.select} />}>City (styled by race)</Row>
+      <Row icon={<SpriteIcon id="town" banner={pal.select} />}>Town</Row>
+      <Row icon={<SpriteIcon id="village" />}>Village</Row>
+      <Row icon={<SpriteIcon id="ruin" />}>Ruins</Row>
+      <Row icon={<SpriteIcon id="dungeon" />}>Dungeon</Row>
+      <Row icon={<SpriteIcon id="rift" />}>Abyssal Rift</Row>
       <Row icon={<span className="block h-3 w-2.5 rounded-b-full border-2" style={{ borderColor: pal.ink, background: pal.select }} />}>Notable person</Row>
       <Row icon={<Line color={pal.river} width={2.5} />}>River</Row>
       <Row
@@ -279,7 +285,7 @@ export function MapHud({
             <span className="font-atlas text-[8px] font-bold leading-none" style={{ color: 'var(--accent-gold)' }}>
               N
             </span>
-            <CompassIcon className="h-5 w-5" style={{ color: 'var(--accent-gold)' }} />
+            <CompassIcon className="h-6 w-6" />
           </div>
           <div className="hud-glass flex items-center rounded-lg text-xs">
             <button type="button" onClick={() => onZoom(1 / 1.25)} aria-label="Zoom out" className="h-8 w-8 font-semibold">

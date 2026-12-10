@@ -1,16 +1,10 @@
-import type { SVGProps } from 'react';
+import type { ImgHTMLAttributes, SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
-export function CompassIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden="true" {...props}>
-      <circle cx="12" cy="12" r="9.5" />
-      <polygon points="12,5 14.3,12 12,19 9.7,12" fill="currentColor" fillOpacity="0.18" />
-      <path d="M12 5L14.3 12L12 19L9.7 12Z" />
-      <circle cx="12" cy="12" r="1.2" fill="currentColor" />
-    </svg>
-  );
+/** Pixel-art compass rose (24x24, art-preview/icons.js); show it at 24px or a multiple to keep pixels even. */
+export function CompassIcon({ style, ...props }: ImgHTMLAttributes<HTMLImageElement>) {
+  return <img src="assets/icons/compass.png" alt="" aria-hidden="true" {...props} style={{ ...style, imageRendering: 'pixelated' }} />;
 }
 
 export function PlayIcon(props: IconProps) {

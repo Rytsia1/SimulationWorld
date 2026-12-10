@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef } from 'react';
 import { ABILITIES, ABILITY_NAMES, SKILLS, modifier, saveBonus, signed, skillBonus } from '../data/dnd';
 import type { HistoryEvent, NotableInfo } from '../data/types';
 import { CloseIcon } from './Icons';
+import { PixelIcon, PixelPortrait, type BadgeId } from './PixelPortrait';
+
+/** Pixel badge shown in each notable-flag chip. */
+const FLAG_BADGE: Record<string, BadgeId> = { Chosen: 'crown', Lich: 'skull', Dragonbonded: 'dragon' };
 
 interface CharacterSheetProps {
   notable: NotableInfo;
@@ -63,38 +67,42 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
           <CloseIcon className="h-4 w-4" />
         </button>
 
-        <header className="pr-10">
-          <h2 id="sheet-name" className="font-atlas text-2xl font-bold" style={{ color: 'var(--accent-gold)' }}>
-            {n.name}
-          </h2>
-          <p className="mt-0.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
-            {n.title}
-          </p>
-          <p className="mt-1 text-sm font-semibold">
-            Level {n.level} {n.cls}
-            {n.subclass ? ` · ${n.subclass}` : ''}
-          </p>
-          <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-            {n.race} · House {n.house} · {lifespan}
-            {n.settlementName ? ` · ${n.settlementName}` : ''}
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {n.flags.map((f) => (
-              <span key={f} className="rounded border px-1.5 py-px text-[11px] font-semibold" style={{ borderColor: 'var(--accent-violet)', color: 'var(--accent-violet)' }}>
-                {f}
-              </span>
-            ))}
-            <span className="rounded border px-1.5 py-px text-[11px]" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
-              Renown {Math.round(n.renown)}
-            </span>
-            <span className="rounded border px-1.5 py-px text-[11px]" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
-              Proficiency {signed(n.profBonus)}
-            </span>
-            {n.personality && (
+        <header className="flex items-start gap-4 pr-10">
+          <PixelPortrait race={n.race} lich={n.flags.includes('Lich')} size={96} />
+          <div className="min-w-0">
+            <h2 id="sheet-name" className="font-atlas text-2xl font-bold" style={{ color: 'var(--accent-gold)' }}>
+              {n.name}
+            </h2>
+            <p className="mt-0.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
+              {n.title}
+            </p>
+            <p className="mt-1 text-sm font-semibold">
+              Level {n.level} {n.cls}
+              {n.subclass ? ` · ${n.subclass}` : ''}
+            </p>
+            <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+              {n.race} · House {n.house} · {lifespan}
+              {n.settlementName ? ` · ${n.settlementName}` : ''}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {n.flags.map((f) => (
+                <span key={f} className="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[11px] font-semibold" style={{ borderColor: 'var(--accent-violet)', color: 'var(--accent-violet)' }}>
+                  {FLAG_BADGE[f] && <PixelIcon name={FLAG_BADGE[f]} />}
+                  {f}
+                </span>
+              ))}
               <span className="rounded border px-1.5 py-px text-[11px]" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
-                {n.personality}
+                Renown {Math.round(n.renown)}
               </span>
-            )}
+              <span className="rounded border px-1.5 py-px text-[11px]" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
+                Proficiency {signed(n.profBonus)}
+              </span>
+              {n.personality && (
+                <span className="rounded border px-1.5 py-px text-[11px]" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
+                  {n.personality}
+                </span>
+              )}
+            </div>
           </div>
         </header>
 

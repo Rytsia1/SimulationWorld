@@ -15,6 +15,7 @@ import {
   type BiomeGridData,
 } from '../data/types';
 import { CloseIcon } from './Icons';
+import { BiomeBanner, PixelIcon, PixelPortrait } from './PixelPortrait';
 
 interface SettlementInspectorProps {
   settlement: SettlementFrame;
@@ -132,6 +133,7 @@ export function SettlementInspector({
         color: 'var(--text-primary)',
       }}
     >
+      <BiomeBanner biome={settlement.biome} />
       {/* Header */}
       <div
         className="flex items-start justify-between gap-2 border-b p-3.5"
@@ -189,7 +191,8 @@ export function SettlementInspector({
         </div>
         <div className="col-span-2 rounded p-2" style={{ backgroundColor: 'var(--bg-elevated)' }}>
           <div className="flex items-center justify-between gap-2">
-            <div>
+            <PixelPortrait race={settlement.race} lich={settlement.isLichRuled} size={64} />
+            <div className="min-w-0 flex-1">
               <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
                 Ruler and Bloodline
               </div>
@@ -234,13 +237,18 @@ export function SettlementInspector({
           </div>
           <div className="mt-1.5 flex flex-wrap gap-2 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
             {settlement.faction && (
-              <span>
+              <span className="inline-flex items-center gap-1">
+                <PixelIcon name="crown" />
                 Realm: <strong style={{ color: 'var(--text-primary)' }}>{settlement.faction}</strong>
               </span>
             )}
-            <span>Status: {settlement.status === 'active' ? 'Active' : 'Destroyed Ruins'}</span>
+            <span className="inline-flex items-center gap-1">
+              {settlement.status !== 'active' && <PixelIcon name="ruins" />}
+              Status: {settlement.status === 'active' ? 'Active' : 'Destroyed Ruins'}
+            </span>
             {settlement.isLichRuled && (
-              <span className="font-semibold" style={{ color: theme === 'dark' ? '#34d399' : '#047857' }}>
+              <span className="inline-flex items-center gap-1 font-semibold" style={{ color: theme === 'dark' ? '#34d399' : '#047857' }}>
+                <PixelIcon name="skull" />
                 Undying Lich Lord
                 {settlement.undeadRatio !== undefined && settlement.undeadRatio >= 0.5
                   ? ` · Necropolis (${Math.round(settlement.undeadRatio * 100)}% Undead)`
@@ -250,17 +258,20 @@ export function SettlementInspector({
               </span>
             )}
             {settlement.hasArchive && (
-              <span className="font-semibold" style={{ color: 'var(--accent-teal)' }}>
+              <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--accent-teal)' }}>
+                <PixelIcon name="crystal" />
                 Archive Active{settlement.knownTechsCount !== undefined ? ` (${settlement.knownTechsCount} techs)` : ''}
               </span>
             )}
             {settlement.shielded && (
-              <span className="font-semibold" style={{ color: 'var(--accent-gold)' }}>
+              <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--accent-gold)' }}>
+                <PixelIcon name="dragon" />
                 Dragonbond Shielded
               </span>
             )}
             {settlement.danger && !settlement.shielded && (
-              <span className="font-semibold" style={{ color: 'var(--accent-crimson)' }}>
+              <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--accent-crimson)' }}>
+                <PixelIcon name="swords" />
                 Exposed to Migration
               </span>
             )}

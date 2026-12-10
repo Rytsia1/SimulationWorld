@@ -1,8 +1,9 @@
 import { aliveIn } from '../data/dnd';
 import type { NotableInfo, SettlementFrame, SnapshotFrame, ThemeMode, WorldMetadata } from '../data/types';
-import { capitalIds, pointAlong, realmOf, settlementRadius, settlementTier, sx, sy, type MapTransform, type SettlementTier } from './geometry';
+import { capitalIds, hash2, pointAlong, realmOf, settlementRadius, settlementTier, sx, sy, type MapTransform, type SettlementTier } from './geometry';
 import type { LabelReq, Rect } from './labels';
 import { spaced } from './labels';
+import { drawPixelSprite, spriteFrames, spriteGrid, spritePx, type SpriteId } from './pixelSprites';
 import { ATLAS_FONT, UI_FONT, realmColor, type AtlasPalette } from './theme';
 
 export type MapMode = 'terrain' | 'political' | 'trade' | 'diplomacy';
@@ -16,9 +17,12 @@ export interface MapLayers {
   ships: boolean;
   migrations: boolean;
   notables: boolean;
+  /** Ambient world effects: clouds, dragons, battle fires, volcano smoke, coast glints. */
+  atmosphere: boolean;
 }
 
 export const DEFAULT_LAYERS: MapLayers = {
+  atmosphere: true,
   arcane: true,
   dungeons: true,
   institutions: true,
@@ -56,11 +60,64 @@ export interface Scene {
   layers: MapLayers;
   labels: LabelReq[];
   obstacles: Rect[];
+  ambient?: Ambient;
+}
+
+/** Inputs for the ambient effects layer. Positions are in map units: screen = t.ox + x * t.scale. */
+export interface Ambient {
+  /** Basemap art pixels per tile; effects are drawn on the same art-pixel grid as the terrain. */
+  ppt: number;
+  width: number;
+  height: number;
+  pad: number;
+  seed: number;
+  volcanoes: Array<[number, number]>;
+  coast: Array<[number, number]>;
+  /** Recent battles, sacks and dragon burns (tile coordinates) with their age in years. */
+  fires: Array<{ x: number; y: number; age: number }>;
 }
 
 const isDark = (s: Scene) => s.theme === 'dark';
 const wave = (s: Scene, speed: number, phase: number, amp: number) =>
   s.reducedMotion ? 1 : 1 - amp + amp * Math.sin(s.now * speed + phase);
+
+// ---- Pixel sprites ---------------------------------------------------------------------------------
+
+/** Same gentle zoom growth as settlement symbols. */
+const zoomK = (t: MapTransform) => Math.max(0.85, Math.min(1.9, Math.sqrt(t.scale / 14)));
+const screenDpr = () => Math.min(window.devicePixelRatio || 1, 2);
+/** Light rim around sprite outlines on the night map, where the dark outline alone disappears. */
+const nightHalo = (s: Scene) => (isDark(s) ? 'rgba(236, 224, 196, 0.45)' : null);
+/** Two-frame sprites alternate about twice a second, de-synced per entity. */
+const frameOf = (s: Scene, id: SpriteId, phase: number) => (s.reducedMotion ? 0 : Math.floor(s.now / 450 + phase) % spriteFrames(id));
+const NEUTRAL_BANNER = '#9a948a';
+
+/** Sprite size for a small map marker of `base` CSS px at zoom 14 (0 when too small to stay crisp). */
+const markerPx = (id: SpriteId, base: number, t: MapTransform) => spritePx(spriteGrid(id), base * zoomK(t), screenDpr());
+
+function settlementSpriteId(st: SettlementFrame, tier: SettlementTier): SpriteId {
+  if (tier === 'ruin') return 'ruin';
+  if (tier === 'capital') return 'capital';
+  if (tier !== 'city') return tier;
+  if (st.isLichRuled) return 'city_lich';
+  const race = (st.race ?? '').toLowerCase();
+  if (race.includes('elf')) return 'city_elf';
+  if (race.includes('dwarf')) return 'city_dwarf';
+  if (race.includes('dragonborn')) return 'city_dragonborn';
+  if (race.includes('orc')) return 'city_orc';
+  return 'city_human';
+}
+
+/** Screen size of a settlement sprite; 0 means it is too small to stay crisp and the plain symbol is drawn. */
+export function settlementSpritePx(tier: SettlementTier, t: MapTransform): number {
+  const grid = tier === 'city' || tier === 'capital' ? 24 : 16;
+  return spritePx(grid, settlementRadius(tier, t) * 3.2, screenDpr());
+}
+
+/** Radius of a settlement's visible mark (sprite or symbol): rings, badges, labels and hit-testing use it. */
+export function settlementMarkRadius(tier: SettlementTier, t: MapTransform): number {
+  return Math.max(settlementRadius(tier, t), settlementSpritePx(tier, t) * 0.42);
+}
 
 function cross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
   ctx.beginPath();
@@ -80,10 +137,15 @@ export function drawInstitutionsAndRuins(s: Scene): void {
   const insts = s.meta.institutions ?? [];
 
   ctx.save();
-  // 1. Pre-timeline Ancient Ruins (golden diamond monolith markers)
+  // 1. Pre-timeline Ancient Ruins (golden-rune monolith sprites; diamonds when zoomed far out)
+  const ruinPx = markerPx('ancient_ruin', 13, t);
   for (const r of ruins) {
     const px = sx(t, r.x);
     const py = sy(t, r.y);
+    if (ruinPx > 0) {
+      drawPixelSprite(ctx, 'ancient_ruin', px, py, ruinPx, { frame: frameOf(s, 'ancient_ruin', r.x * 0.31 + r.y * 0.17), halo: nightHalo(s) });
+      continue;
+    }
     const rad = Math.max(3.5, Math.min(6, t.scale * 0.42));
     ctx.beginPath();
     ctx.moveTo(px, py - rad);
@@ -116,7 +178,7 @@ export function drawInstitutionsAndRuins(s: Scene): void {
       if (!counts) continue;
       const px = sx(t, st.x);
       const py = sy(t, st.y);
-      const baseR = settlementRadius(settlementTier(st, caps.has(st.id)), t) + 4.5;
+      const baseR = settlementMarkRadius(settlementTier(st, caps.has(st.id)), t) + 4.5;
       if (counts.arcane > 0) {
         ctx.beginPath();
         ctx.arc(px, py, baseR, -Math.PI * 0.85, Math.PI * 0.15);
@@ -203,11 +265,16 @@ export function drawArcane(s: Scene): void {
     ctx.beginPath();
     ctx.arc(cx, cy, aura, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = dark ? '#e879f9' : '#86198f';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 5 * p, 0, Math.PI * 2);
-    ctx.stroke();
+    const riftPx = markerPx('rift', 14, t);
+    if (riftPx > 0) {
+      drawPixelSprite(ctx, 'rift', cx, cy, riftPx, { frame: frameOf(s, 'rift', rift.id * 0.53), halo: nightHalo(s) });
+    } else {
+      ctx.strokeStyle = dark ? '#e879f9' : '#86198f';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5 * p, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     s.labels.push({ text: 'Abyssal Rift', x: cx, y: cy, font: `italic 600 10px ${ATLAS_FONT}`, color: dark ? '#f5d0fe' : '#701a75', halo: s.pal.halo, priority: 50, offset: 6 });
   }
   ctx.restore();
@@ -303,6 +370,20 @@ export function drawJourneys(s: Scene, envoysOnly: boolean): void {
     const [wx, wy] = pointAlong(jn.waypoints, prog);
     const gx = sx(t, wx);
     const gy = sy(t, wy);
+    const id: SpriteId = jn.kind === 'ENVOY' ? 'caravan' : 'ship';
+    const jPx = markerPx(id, 13, t);
+    if (jPx > 0) {
+      // Face the way it travels: sprites are drawn heading right.
+      const [ax] = pointAlong(jn.waypoints, Math.max(0, Math.min(1, prog) - 0.02));
+      const [bx] = pointAlong(jn.waypoints, Math.min(1, Math.max(0, prog) + 0.02));
+      drawPixelSprite(ctx, id, gx, gy, jPx, {
+        frame: frameOf(s, id, jn.departYear * 0.29),
+        banner: JOURNEY_COLOR[jn.kind] ?? '#2f9fc4',
+        halo: nightHalo(s),
+        flip: bx < ax,
+      });
+      continue;
+    }
     ctx.fillStyle = JOURNEY_COLOR[jn.kind] ?? '#2f9fc4';
     ctx.beginPath();
     if (jn.kind === 'ENVOY') {
@@ -430,6 +511,23 @@ export function drawDungeons(s: Scene): void {
     const primordial = Boolean(d.isPrimordial);
     const sealed = Boolean(d.sealedThreat && !d.sealedThreatAwakened);
     const r = primordial ? 4.6 : depleted ? 3.4 : 4;
+    const dId: SpriteId = primordial ? 'ancient_ruin' : 'dungeon';
+    const dPx = markerPx(dId, 13, t);
+    if (dPx > 0) {
+      const dr = dPx * 0.42;
+      if (primordial || sealed) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, (dr + 3) * wave(s, primordial ? 0.004 : 0.005, d.id * (primordial ? 1.3 : 1), primordial ? 0.12 : 0.2), 0, Math.PI * 2);
+        ctx.strokeStyle = primordial ? (dark ? 'rgba(253,224,71,0.75)' : 'rgba(161,98,7,0.75)') : dark ? 'rgba(232,121,249,0.7)' : 'rgba(134,25,143,0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = depleted ? 0.5 : 1;
+      drawPixelSprite(ctx, dId, dx, dy, dPx, { frame: depleted ? 0 : frameOf(s, dId, d.id * 0.41), halo: nightHalo(s) });
+      ctx.globalAlpha = 1;
+      s.obstacles.push([dx - dr, dy - dr, dx + dr, dy + dr]);
+      continue;
+    }
     if (primordial) {
       const p = wave(s, 0.004, d.id * 1.3, 0.12);
       ctx.beginPath();
@@ -508,7 +606,19 @@ export function drawQuests(s: Scene): void {
     const qx = sx(t, q.x) + 7;
     const qy = sy(t, q.y) - 9;
     const open = q.status === 'OPEN';
-    ctx.globalAlpha = open ? 0.92 : 0.6;
+    ctx.globalAlpha = open ? 0.95 : 0.6;
+    const qPx = markerPx('quest', 11, t);
+    if (qPx > 0) {
+      drawPixelSprite(ctx, 'quest', qx, qy, qPx, { halo: nightHalo(s) });
+      if (q.failedAttempts > 0) {
+        ctx.beginPath();
+        ctx.arc(qx, qy, qPx * 0.42 + 1.5, 0, Math.PI * 2);
+        ctx.strokeStyle = s.pal.war;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      continue;
+    }
     ctx.beginPath();
     ctx.arc(qx, qy, 5.2, 0, Math.PI * 2);
     ctx.fillStyle = q.failedAttempts > 0 ? s.pal.war : open ? s.pal.trade : dark ? '#64748b' : '#78716c';
@@ -539,17 +649,22 @@ export function drawParties(s: Scene): void {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
-    ctx.beginPath();
-    ctx.moveTo(px, py - 4.5);
-    ctx.lineTo(px + 4.5, py);
-    ctx.lineTo(px, py + 4.5);
-    ctx.lineTo(px - 4.5, py);
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.lineWidth = 1.1;
-    ctx.strokeStyle = pal.halo;
-    ctx.stroke();
+    const pPx = markerPx('party', 13, t);
+    if (pPx > 0) {
+      drawPixelSprite(ctx, 'party', px, py, pPx, { frame: frameOf(s, 'party', party.x * 0.23), banner: color, halo: nightHalo(s) });
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(px, py - 4.5);
+      ctx.lineTo(px + 4.5, py);
+      ctx.lineTo(px, py + 4.5);
+      ctx.lineTo(px - 4.5, py);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = pal.halo;
+      ctx.stroke();
+    }
     s.labels.push({
       text: `${party.name} · Lv ${Math.round(party.avgLevel)}`,
       x: px,
@@ -608,7 +723,8 @@ export function drawSettlements(s: Scene): void {
     const tier = settlementTier(st, capitals.has(st.id));
     const x = sx(t, st.x);
     const y = sy(t, st.y);
-    const r = settlementRadius(tier, t);
+    const r = settlementMarkRadius(tier, t);
+    const spx = settlementSpritePx(tier, t);
     const houseMatch = s.selHouse !== null && st.house === s.selHouse;
     const dimmed = s.selHouse !== null && !houseMatch;
     const selected = s.selId === st.id;
@@ -616,7 +732,10 @@ export function drawSettlements(s: Scene): void {
     ctx.globalAlpha = dimmed ? 0.25 : 1;
     s.obstacles.push([x - r - 1, y - r - 1, x + r + 1, y + r + 1]);
 
-    if (tier === 'ruin') {
+    if (tier === 'ruin' && spx > 0) {
+      ctx.globalAlpha = dimmed ? 0.2 : 0.85;
+      drawPixelSprite(ctx, 'ruin', x, y, spx, { halo: nightHalo(s) });
+    } else if (tier === 'ruin') {
       ctx.strokeStyle = pal.danger;
       ctx.globalAlpha = dimmed ? 0.2 : 0.7;
       ctx.lineWidth = 1.5;
@@ -661,7 +780,14 @@ export function drawSettlements(s: Scene): void {
       ctx.lineWidth = 1.3;
       ctx.strokeStyle = pal.halo;
       ctx.fillStyle = fill;
-      if (tier === 'capital') {
+      if (spx > 0) {
+        const id = settlementSpriteId(st, tier);
+        drawPixelSprite(ctx, id, x, y, spx, {
+          frame: frameOf(s, id, st.id * 0.37),
+          banner: realm ? realmColor(realm, s.theme) : NEUTRAL_BANNER,
+          halo: nightHalo(s),
+        });
+      } else if (tier === 'capital') {
         star(ctx, x, y, r * 1.15);
         ctx.fillStyle = realmFill && realm ? fill : pal.select;
         ctx.fill();
@@ -832,7 +958,7 @@ export function notableBadges(t: MapTransform, frame: SnapshotFrame, notables: N
     const list = bySettlement.get(st.id);
     if (!list || st.status !== 'active') continue;
     list.sort((a, b) => b.renown - a.renown);
-    const r = settlementRadius(settlementTier(st, caps.has(st.id)), t);
+    const r = settlementMarkRadius(settlementTier(st, caps.has(st.id)), t);
     const shown = Math.min(BADGES_PER_SETTLEMENT, list.length);
     for (let i = 0; i < shown; i++) {
       out.push({
@@ -882,4 +1008,161 @@ export function drawNotables(s: Scene): void {
     s.obstacles.push([x - 6, y - 6, x + 6 + (b.more > 0 ? 14 : 0), y + 9]);
   }
   ctx.restore();
+}
+
+// ---- Ambient world effects (art-preview/effects.js draws the strips) ---------------------------------
+
+const FX = {
+  flame: { file: 'flame', w: 9, h: 14, n: 8, ms: 100 },
+  smoke: { file: 'smoke', w: 17, h: 30, n: 12, ms: 110 },
+  smokeNight: { file: 'smoke-night', w: 17, h: 30, n: 12, ms: 110 },
+  glint: { file: 'glint', w: 5, h: 5, n: 6, ms: 120 },
+} as const;
+const CLOUDS = [
+  { w: 34, h: 15 },
+  { w: 24, h: 12 },
+  { w: 42, h: 16 },
+];
+const fxImages = new Map<string, HTMLImageElement>();
+/** Lazily loaded effect image; null until it has finished loading. */
+function fxImage(name: string): HTMLImageElement | null {
+  let im = fxImages.get(name);
+  if (!im) {
+    im = new Image();
+    im.src = `assets/fx/${name}.png`;
+    fxImages.set(name, im);
+  }
+  return im.complete && im.naturalWidth > 0 ? im : null;
+}
+
+/** One frame of a strip, bottom-centre anchored at (x, y), `k` CSS px per art pixel, snapped to device pixels. */
+function drawStripFrame(ctx: CanvasRenderingContext2D, name: keyof typeof FX, frame: number, x: number, y: number, k: number): void {
+  const f = FX[name];
+  const img = fxImage(f.file);
+  if (!img) return;
+  const dpr = ctx.getTransform().a || 1;
+  const w = f.w * k;
+  const h = f.h * k;
+  ctx.drawImage(img, (frame % f.n) * f.w, 0, f.w, f.h, Math.round((x - w / 2) * dpr) / dpr, Math.round((y - h) * dpr) / dpr, w, h);
+}
+
+/**
+ * Ambient effects in three passes so they layer correctly: 'ground' (coast glints, volcano smoke) under the
+ * markers, 'fire' (burning sites, dragons) above settlements, 'air' (clouds) on top of everything but labels.
+ */
+export function drawAmbient(s: Scene, pass: 'ground' | 'fire' | 'air'): void {
+  const a = s.ambient;
+  if (!a) return;
+  const { ctx, t } = s;
+  const dpr = ctx.getTransform().a || 1;
+  const now = s.reducedMotion ? 0 : s.now;
+  // Terrain art pixel in CSS px, snapped to whole device pixels (at least one).
+  const artDev = (t.scale / a.ppt) * dpr;
+  const k = Math.max(1, Math.round(artDev)) / dpr;
+  const X = (mx: number) => t.ox + mx * t.scale;
+  const Y = (my: number) => t.oy + my * t.scale;
+  const vw = ctx.canvas.width / dpr;
+  const vh = ctx.canvas.height / dpr;
+  const onScreen = (x: number, y: number, m: number) => x > -m && y > -m && x < vw + m && y < vh + m;
+  const smokeStrip = isDark(s) ? 'smokeNight' : 'smoke';
+  const smoothing = ctx.imageSmoothingEnabled;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  if (pass === 'ground' && artDev >= 0.75) {
+    // Coast glints: each point sparkles for 6 frames out of its own 24-frame cycle.
+    a.coast.forEach(([mx, my], i) => {
+      const x = X(mx);
+      const y = Y(my);
+      if (!onScreen(x, y, 8)) return;
+      const f = Math.floor(now / FX.glint.ms + hash2(i, 7, a.seed) * 24) % 24;
+      if (f < FX.glint.n) drawStripFrame(ctx, 'glint', f, x, y + 2.5 * k, k);
+    });
+    // Volcano smoke, each plume on its own phase.
+    a.volcanoes.forEach(([mx, my], i) => {
+      const x = X(mx);
+      const y = Y(my);
+      if (!onScreen(x, y, 40 * k)) return;
+      ctx.globalAlpha = 0.95;
+      drawStripFrame(ctx, smokeStrip, Math.floor(now / FX.smoke.ms) + i * 5, x, y + 2 * k, k);
+    });
+  }
+
+  if (pass === 'fire') {
+    // Burning sites: smoke behind three flames, fading out over the four years after the event.
+    a.fires.forEach((fire, i) => {
+      const x = sx(t, fire.x);
+      const y = sy(t, fire.y);
+      if (!onScreen(x, y, 40 * k)) return;
+      ctx.globalAlpha = Math.max(0, 1 - fire.age / 4);
+      const fk = Math.max(k, 1 / dpr);
+      drawStripFrame(ctx, smokeStrip, Math.floor(now / FX.smoke.ms) + i * 3, x, y - 4 * fk, fk);
+      const tick = Math.floor(now / FX.flame.ms);
+      drawStripFrame(ctx, 'flame', tick + i, x - 5 * fk, y + 2 * fk, fk);
+      drawStripFrame(ctx, 'flame', tick + i + 3, x + 6 * fk, y + 5 * fk, fk);
+      drawStripFrame(ctx, 'flame', tick + i + 6, x + 1 * fk, y + 9 * fk, fk);
+    });
+    ctx.globalAlpha = 1;
+
+    // Dragons: wyrms circle the volcanoes (or the Ash Corridor) whenever dragons live; migration years add a
+    // flight sweeping down the corridor. Each casts a soft shadow on the ground below.
+    const dPx = markerPx('dragon', 15, t);
+    const dragons: Array<{ x: number; y: number; flip: boolean; phase: number }> = [];
+    const pop = s.frame.dragonPopulation ?? 0;
+    if (pop > 0) {
+      const centres = a.volcanoes.length ? a.volcanoes : [[s.meta.dangerCorridorX + 3, a.height / 2] as [number, number]];
+      const count = Math.min(3, 1 + Math.floor(pop / 40));
+      for (let i = 0; i < count; i++) {
+        const c = centres[(i * 7) % centres.length];
+        const ang = (now / 14000) * Math.PI * 2 + i * 2.1;
+        dragons.push({ x: c[0] + Math.cos(ang) * 3, y: c[1] - 1 + Math.sin(ang) * 1.8, flip: -Math.sin(ang) < 0, phase: i });
+      }
+    }
+    if (s.frame.migrationYear) {
+      for (let i = 0; i < 3; i++) {
+        const span = a.height + a.pad * 2;
+        dragons.push({ x: s.meta.dangerCorridorX + 2 + i * 3, y: ((now / 1000) * 1.6 + i * (span / 3)) % span - a.pad, flip: i % 2 === 1, phase: i + 3 });
+      }
+    }
+    for (const d of dragons) {
+      const x = X(d.x);
+      const y = Y(d.y);
+      if (!onScreen(x, y, dPx)) continue;
+      ctx.fillStyle = 'rgba(16, 22, 34, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + t.scale * 1.2, dPx * 0.38, dPx * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      drawPixelSprite(ctx, 'dragon', x, y, dPx, { frame: Math.floor(now / 300 + d.phase) % 2, halo: nightHalo(s), flip: d.flip });
+    }
+  }
+
+  if (pass === 'air') {
+    // Clouds drift west to east high above the map and fade out as you zoom in, so they never hide a city.
+    // Dimmer at night: moonlit clouds, not white stickers on a dark map.
+    const fade = Math.max(0, Math.min(1, (26 - t.scale) / 12)) * (isDark(s) ? 0.55 : 0.92);
+    if (fade > 0) {
+      const ck = Math.max(1, Math.round(artDev * 1.5)) / dpr;
+      const span = a.width + a.pad * 2 + 8;
+      const count = Math.max(4, Math.min(40, Math.round((a.width * a.height) / 300)));
+      for (let i = 0; i < count; i++) {
+        const kind = i % CLOUDS.length;
+        const cloud = fxImage(`cloud${kind}`);
+        const shadow = fxImage(`cloud${kind}-shadow`);
+        if (!cloud || !shadow) continue;
+        const speed = 0.5 + hash2(i, 3, a.seed) * 0.3; // tiles per second
+        const mx = ((hash2(i, 1, a.seed) * span + (now / 1000) * speed) % span) - a.pad - 4;
+        const my = hash2(i, 2, a.seed) * (a.height + 4) - 2;
+        const w = CLOUDS[kind].w * ck;
+        const h = CLOUDS[kind].h * ck;
+        const x = Math.round(X(mx) * dpr) / dpr;
+        const y = Math.round(Y(my) * dpr) / dpr;
+        if (!onScreen(x, y, w + t.scale * 2)) continue;
+        ctx.globalAlpha = fade;
+        ctx.drawImage(shadow, x + t.scale * 0.8, y + t.scale * 1.5, w, h);
+        ctx.drawImage(cloud, x, y, w, h);
+      }
+    }
+  }
+  ctx.restore();
+  ctx.imageSmoothingEnabled = smoothing;
 }

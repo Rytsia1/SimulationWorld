@@ -16,7 +16,6 @@ import {
   capitalIds,
   getTransform,
   maxZoomForMap,
-  settlementRadius,
   settlementTier,
   sx,
   sy,
@@ -26,6 +25,7 @@ import {
 import { placeLabels } from '../map/labels';
 import {
   DEFAULT_LAYERS,
+  drawAmbient,
   drawArcane,
   drawDiplomacy,
   drawDungeons,
@@ -41,6 +41,7 @@ import {
   drawSettlements,
   drawTrade,
   notableBadges,
+  settlementMarkRadius,
   queueAreaLabels,
   type MapLayers,
   type MapMode,
@@ -81,6 +82,9 @@ interface HoverDungeonInfo {
   screenY: number;
 }
 
+/** Events that leave a site burning on the ambient layer for a few years. */
+const FIRE_EVENTS = new Set(['MAJOR_BATTLE', 'CITY_SACKED', 'DRAGON_MIGRATION_BURN']);
+
 const mapSize = (ds: SimulationDataset) => ({
   W: ds.metadata.biomeGrid?.width ?? (ds.metadata.width || DEFAULT_MAP_SIZE),
   H: ds.metadata.biomeGrid?.height ?? (ds.metadata.height || DEFAULT_MAP_SIZE),
@@ -114,6 +118,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
   const cameraRef = useRef({ zoom: 1, panX: 0, panY: 0 });
   const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origPanX: 0, origPanY: 0 });
   const pulsesRef = useRef<PulseRing[]>([]);
+  const firesRef = useRef<Array<{ x: number; y: number; age: number }>>([]);
   const seenPulseIdsRef = useRef<Set<string>>(new Set());
   const lastYearRef = useRef<number>(currentYear);
   const hoveredIdRef = useRef<number | null>(null);
@@ -130,6 +135,14 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
     cameraRef.current = { zoom: 1, panX: 0, panY: 0 };
     setZoomPct(100);
   }, [dataset]);
+
+  // Ambient fires: battles, sacks and dragon burns from the last four years keep burning on the map.
+  useEffect(() => {
+    firesRef.current = getRecentEventsInWindow(dataset.events, currentYear, 4, 0)
+      .filter((e) => FIRE_EVENTS.has(e.eventType) && e.x !== undefined && e.y !== undefined)
+      .slice(0, 24)
+      .map((e) => ({ x: e.x as number, y: e.y as number, age: Math.max(0, currentYear - e.year) }));
+  }, [dataset, currentYear]);
 
   // Spawn pulse rings when the timeline crosses notable events.
   useEffect(() => {
@@ -215,7 +228,8 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
 
       const t = getTransform(width, height, W, H, cameraRef.current, P.insets);
       drawBackdrop(ctx, width, height, P.theme);
-      ctx.imageSmoothingEnabled = true;
+      // Pixel-art terrain: hard pixels when magnified, smoothed only when shrunk below one device px per art px.
+      ctx.imageSmoothingEnabled = t.scale * dpr < bm.map.ppt;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(
         bm.map.canvas,
@@ -243,6 +257,18 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
         layers: P.layers,
         labels: [],
         obstacles: [],
+        ambient: P.layers.atmosphere
+          ? {
+              ppt: bm.map.ppt,
+              width: W,
+              height: H,
+              pad: BASEMAP_PAD,
+              seed: meta.seed | 0,
+              volcanoes: bm.map.volcanoes,
+              coast: bm.map.coast,
+              fires: firesRef.current,
+            }
+          : undefined,
       };
 
       // Realms: political mode shows them fully, trade and diplomacy faintly underneath.
@@ -258,6 +284,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
         realmList = terr.realms;
         ctx.save();
         ctx.globalAlpha = P.mode === 'political' ? 0.34 : 0.13;
+        ctx.imageSmoothingEnabled = true; // realm fills are soft-edged by design, unlike the pixel terrain
         ctx.drawImage(terr.fill, t.ox, t.oy, W * t.scale, H * t.scale);
         ctx.restore();
         if (P.mode === 'political') {
@@ -280,6 +307,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
         }
       }
 
+      drawAmbient(scene, 'ground');
       if (P.mode === 'terrain') {
         if (P.layers.arcane) drawArcane(scene);
         if (P.layers.dungeons) drawDungeons(scene);
@@ -293,6 +321,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       }
       drawLineage(scene);
       drawSettlements(scene);
+      drawAmbient(scene, 'fire');
       if (P.layers.notables) drawNotables(scene);
       if (P.mode === 'trade' && P.layers.ships) drawJourneys(scene, false);
       if (P.mode === 'diplomacy') drawJourneys(scene, true);
@@ -300,6 +329,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
         drawQuests(scene);
         drawParties(scene);
       }
+      drawAmbient(scene, 'air');
       queueAreaLabels(scene, P.mode === 'political' ? realmList : []);
       placeLabels(ctx, scene.labels, scene.obstacles, width, height);
       pulsesRef.current = drawPulses(scene, pulsesRef.current);
@@ -352,7 +382,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       const x = sx(t, s.x);
       const y = sy(t, s.y);
       const d = Math.hypot(px - x, py - y);
-      const reach = Math.max(8, settlementRadius(settlementTier(s, caps.has(s.id)), t) + 4);
+      const reach = Math.max(8, settlementMarkRadius(settlementTier(s, caps.has(s.id)), t) + 4);
       if (d <= reach && (!best || d < best.d)) best = { settlement: s, screenX: x, screenY: y, d };
     }
     return best;
