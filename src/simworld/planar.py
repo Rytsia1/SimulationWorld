@@ -559,6 +559,20 @@ def _step_celestial_politics(world: World, rng: random.Random, emit: EmitFn) -> 
             [site.ruler_id] if site.ruler_id else [],
             site.id,
         )
+        from simworld.landmarks import apply_extreme_terrain_mutation
+
+        apply_extreme_terrain_mutation(
+            world,
+            "HELLFIRE_CHASM",
+            site.x,
+            site.y,
+            f"The celestial fall of Archangel {purge_lord.name} sundered the earth near {site.name} in hellfire.",
+            rng,
+            emit,
+            settlement_name=site.name,
+            actor_ids=[site.ruler_id] if site.ruler_id else [],
+            settlement_id=site.id,
+        )
         if rng.random() < 0.50:
             forge_planar_artifact(
                 world, site, "NINE_HELLS", purge_lord,

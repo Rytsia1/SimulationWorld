@@ -685,6 +685,19 @@ def step_fiends_year(
                 [],
                 None,
             )
+            if rift.casualties >= 400:
+                from simworld.landmarks import apply_extreme_terrain_mutation
+
+                apply_extreme_terrain_mutation(
+                    world,
+                    "HELLFIRE_CHASM",
+                    float(rift.x),
+                    float(rift.y),
+                    f"Infernal Legions and Abyssal hordes tore open a brimstone rift during the Blood War ({rift.casualties:,} casualties).",
+                    rng,
+                    emit,
+                    casualties=rift.casualties,
+                )
 
         # (c) Mortal Expeditionary/Crusade pressure against the Rift (grants +40 Blood War Devil bonus & clears Tiefling stigma!)
         crusade_power = 0.0

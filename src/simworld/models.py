@@ -410,6 +410,48 @@ class HunterOrder:
 
 
 @dataclass(slots=True)
+class TerrainScar:
+    """Physical terrain mutation carved into WorldMap tiles by an extreme battle or cataclysm."""
+
+    id: int
+    scar_type: str  # BONEFIELD, ARCANE_CRATER, DRAGONSCAR, HELLFIRE_CHASM, BLIGHTED_OSSUARY, SHATTERED_MONUMENT
+    name: str
+    x: float
+    y: float
+    radius: float
+    created_year: int
+    cause_summary: str
+    mutated_biome: str | None = None
+    tiles_mutated: int = 0
+    casualties: int = 0
+    healable: bool = True
+    healed_fraction: float = 0.0  # 0.0..1.0 partial soil recovery (never deletes the Landmark)
+    landmark_id: int | None = None
+
+
+@dataclass(slots=True)
+class MapLandmark:
+    """Permanent named geographic or historical landmark etched onto the continent map."""
+
+    id: int
+    kind: str  # NATURAL_PEAK, ANCIENT_GROVE, SUNKEN_ABYSS, TITAN_COAST, FROST_CROWN, or scar_type
+    origin: str  # "NATURAL" or "HISTORY"
+    name: str
+    x: float
+    y: float
+    created_year: int  # 0 for Natural Primordial Landmarks
+    biome: str
+    description: str
+    local_bonus_summary: str
+    ley_bonus: float = 0.0
+    mineral_bonus: float = 0.0
+    defense_bonus: float = 0.0
+    prestige_bonus: float = 0.0
+    scar_id: int | None = None
+    related_settlement_name: str | None = None
+
+
+@dataclass(slots=True)
 class AbyssalRift:
     """Chaotic Evil planar tear opened by Demon forces on the 60x60 map."""
 
@@ -1390,6 +1432,11 @@ class World:
     next_coven_id: int = 1
     next_pack_id: int = 1
     next_hunter_order_id: int = 1
+    terrain_scars: dict[int, TerrainScar] = field(default_factory=dict)
+    map_landmarks: dict[int, MapLandmark] = field(default_factory=dict)
+    terrain_mutations_total: int = 0
+    next_scar_id: int = 1
+    next_landmark_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         st_dict = self.settlements
@@ -1491,6 +1538,16 @@ class World:
         hid = self.next_hunter_order_id
         self.next_hunter_order_id += 1
         return hid
+
+    def allocate_scar_id(self) -> int:
+        sid = self.next_scar_id
+        self.next_scar_id += 1
+        return sid
+
+    def allocate_landmark_id(self) -> int:
+        lid = self.next_landmark_id
+        self.next_landmark_id += 1
+        return lid
 
     def allocate_settlement_id(self) -> int:
         sid = self.next_settlement_id

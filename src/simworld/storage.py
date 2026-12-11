@@ -370,6 +370,42 @@ CREATE TABLE IF NOT EXISTS hunter_orders (
     history_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS terrain_scars (
+    id INTEGER PRIMARY KEY,
+    scar_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    radius REAL NOT NULL,
+    created_year INTEGER NOT NULL,
+    cause_summary TEXT NOT NULL,
+    mutated_biome TEXT,
+    tiles_mutated INTEGER NOT NULL,
+    casualties INTEGER NOT NULL,
+    healable INTEGER NOT NULL,
+    healed_fraction REAL NOT NULL,
+    landmark_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS map_landmarks (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    name TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    created_year INTEGER NOT NULL,
+    biome TEXT NOT NULL,
+    description TEXT NOT NULL,
+    local_bonus_summary TEXT NOT NULL,
+    ley_bonus REAL NOT NULL,
+    mineral_bonus REAL NOT NULL,
+    defense_bonus REAL NOT NULL,
+    prestige_bonus REAL NOT NULL,
+    scar_id INTEGER,
+    related_settlement_name TEXT
+);
+
 CREATE TABLE IF NOT EXISTS artifacts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -2440,6 +2476,67 @@ def save_simulation(
                     ],
                 )
 
+            if world.terrain_scars:
+                conn.executemany(
+                    """
+                    INSERT INTO terrain_scars (
+                        id, scar_type, name, x, y, radius, created_year, cause_summary,
+                        mutated_biome, tiles_mutated, casualties, healable, healed_fraction, landmark_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            sc.id,
+                            sc.scar_type,
+                            sc.name,
+                            round(sc.x, 2),
+                            round(sc.y, 2),
+                            round(sc.radius, 2),
+                            sc.created_year,
+                            sc.cause_summary,
+                            sc.mutated_biome,
+                            sc.tiles_mutated,
+                            sc.casualties,
+                            int(sc.healable),
+                            round(sc.healed_fraction, 3),
+                            sc.landmark_id,
+                        )
+                        for sc in sorted(world.terrain_scars.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.map_landmarks:
+                conn.executemany(
+                    """
+                    INSERT INTO map_landmarks (
+                        id, kind, origin, name, x, y, created_year, biome, description,
+                        local_bonus_summary, ley_bonus, mineral_bonus, defense_bonus,
+                        prestige_bonus, scar_id, related_settlement_name
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            lm.id,
+                            lm.kind,
+                            lm.origin,
+                            lm.name,
+                            round(lm.x, 2),
+                            round(lm.y, 2),
+                            lm.created_year,
+                            lm.biome,
+                            lm.description,
+                            lm.local_bonus_summary,
+                            round(lm.ley_bonus, 3),
+                            round(lm.mineral_bonus, 3),
+                            round(lm.defense_bonus, 3),
+                            round(lm.prestige_bonus, 3),
+                            lm.scar_id,
+                            lm.related_settlement_name,
+                        )
+                        for lm in sorted(world.map_landmarks.values(), key=lambda x: x.id)
+                    ],
+                )
+
             conn.executemany(
                 """
                 INSERT INTO artifacts (
@@ -4439,6 +4536,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
         serialize_languages,
         serialize_lycan_packs,
         serialize_magical_discoveries,
+        serialize_map_landmarks,
         serialize_noble_houses,
         serialize_pantheon,
         serialize_celestial_hosts,
@@ -4449,6 +4547,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
         serialize_pirate_havens,
         serialize_planar_lords,
         serialize_soul_contracts,
+        serialize_terrain_scars,
         serialize_urban_districts,
         serialize_vampire_covens,
         serialize_wars,
@@ -4637,6 +4736,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
             "vampireCovens": serialize_vampire_covens(world),
             "lycanPacks": serialize_lycan_packs(world),
             "hunterOrders": serialize_hunter_orders(world),
+            "terrainScars": serialize_terrain_scars(world),
+            "mapLandmarks": serialize_map_landmarks(world),
             "cultures": serialize_cultures(world),
             "languages": serialize_languages(world),
             "socialNetwork": {

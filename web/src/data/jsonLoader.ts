@@ -34,6 +34,7 @@ import {
   type LivingDungeonFrame,
   type LycanPackInfo,
   type MagicalDiscoveryInfo,
+  type MapLandmarkInfo,
   type MercenaryCompanyInfo,
   type MultilateralTreatyInfo,
   type NobleHouseSummary,
@@ -42,6 +43,7 @@ import {
   type PlanarLordInfo,
   type RegionSite,
   type SoulContractInfo,
+  type TerrainScarInfo,
   type FactionInfo,
   type LanguageInfo,
   type RiftSite,
@@ -99,6 +101,8 @@ interface RawJsonBundle {
     vampireCovens?: VampireCovenInfo[];
     lycanPacks?: LycanPackInfo[];
     hunterOrders?: HunterOrderInfo[];
+    terrainScars?: TerrainScarInfo[];
+    mapLandmarks?: MapLandmarkInfo[];
     cultures?: CultureProfile[];
     ages?: HistoricalAge[];
   };
@@ -548,6 +552,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       vampireCovens: meta.vampireCovens ?? [],
       lycanPacks: meta.lycanPacks ?? [],
       hunterOrders: meta.hunterOrders ?? [],
+      terrainScars: meta.terrainScars ?? [],
+      mapLandmarks: meta.mapLandmarks ?? [],
       cultures: meta.cultures ?? [],
       ages: meta.ages ?? [],
     },

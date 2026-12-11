@@ -627,6 +627,23 @@ def step_war_resolution(
                 target_city.id,
             )
             trigger_fleshwart_bloom(world, target_city)
+            if (win_cas + lose_cas) >= 1000:
+                from simworld.landmarks import apply_extreme_terrain_mutation
+
+                apply_extreme_terrain_mutation(
+                    world,
+                    "BONEFIELD",
+                    target_city.x,
+                    target_city.y,
+                    f"A catastrophic battle outside {target_city.name} between {winner_faction.name} and "
+                    f"{loser_faction.name} left {win_cas + lose_cas:,} fallen across the earth.",
+                    rng,
+                    emit,
+                    settlement_name=target_city.name,
+                    casualties=win_cas + lose_cas,
+                    actor_ids=[cid for cid in (win_cmd.id if win_cmd else None, lose_cmd.id if lose_cmd else None) if cid],
+                    settlement_id=target_city.id,
+                )
 
         # Check Siege Breach -> CITY_SACKED + Archive Destruction check!
         city_fell = siege_attack_power > siege_defense_power * 1.18 and rng.random() < (0.48 if gate_betrayal else 0.36)
@@ -647,6 +664,23 @@ def step_war_resolution(
                 [cid for cid in (win_cmd.id if win_cmd else None, target_city.ruler_id) if cid],
                 target_city.id,
             )
+            if target_city.urban_tier == "City":
+                from simworld.landmarks import apply_extreme_terrain_mutation
+
+                apply_extreme_terrain_mutation(
+                    world,
+                    "BONEFIELD",
+                    target_city.x,
+                    target_city.y,
+                    f"The brutal sack of the great city of {target_city.name} by {winner_faction.name} "
+                    f"scarred the surrounding approaches with ash and graves.",
+                    rng,
+                    emit,
+                    settlement_name=target_city.name,
+                    casualties=win_cas + lose_cas,
+                    actor_ids=[cid for cid in (win_cmd.id if win_cmd else None, target_city.ruler_id) if cid],
+                    settlement_id=target_city.id,
+                )
             if win_cmd and win_cmd.alive and win_cmd.is_chosen and loser_faction.has_infernal_pact:
                 liberate_infernal_vassal(
                     world,

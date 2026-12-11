@@ -22,6 +22,7 @@ import type {
   LeyNexusData,
   LycanPackInfo,
   MagicalDiscoveryInfo,
+  MapLandmarkInfo,
   MercenaryCompanyInfo,
   MultilateralTreatyInfo,
   NobleHouseSummary,
@@ -31,6 +32,7 @@ import type {
   RegionSite,
   RiftSite,
   SoulContractInfo,
+  TerrainScarInfo,
   UrbanDistrictInfo,
   VampireCovenInfo,
   WarInfo,
@@ -230,6 +232,8 @@ export interface LiveOverviewPayload {
   vampireCovens?: VampireCovenInfo[];
   lycanPacks?: LycanPackInfo[];
   hunterOrders?: HunterOrderInfo[];
+  terrainScars?: TerrainScarInfo[];
+  mapLandmarks?: MapLandmarkInfo[];
   rifts?: RiftSite[];
   deadMagicZones?: DeadMagicZoneSite[];
   leyLines?: LeyLineData[];

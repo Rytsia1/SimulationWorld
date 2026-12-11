@@ -19,6 +19,7 @@ const TABS = [
   'Peoples',
   'Realms',
   'Great Wonders',
+  'Landmarks & Scars',
   'Houses',
   'Culture & Faith',
   'Guilds & Orders',
@@ -1210,6 +1211,146 @@ function CouncilsTreatiesTab(p: OverviewDrawerProps) {
   );
 }
 
+function LandmarksScarsTab(p: OverviewDrawerProps) {
+  const [filter, setFilter] = useState<'ALL' | 'HISTORY' | 'NATURAL'>('ALL');
+  const scars = (p.dataset.metadata.terrainScars ?? []).filter((sc) => sc.createdYear <= p.currentYear);
+  const landmarks = (p.dataset.metadata.mapLandmarks ?? []).filter((lm) => lm.createdYear <= p.currentYear);
+  const naturalLms = landmarks.filter((lm) => lm.origin === 'NATURAL');
+  const historyLms = landmarks.filter((lm) => lm.origin === 'HISTORY');
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-1">
+        {(['ALL', 'HISTORY', 'NATURAL'] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={() => setFilter(mode)}
+            className="rounded border px-2 py-0.5 text-[10px] font-semibold"
+            style={{
+              borderColor: filter === mode ? 'var(--accent-gold)' : 'var(--border-subtle)',
+              backgroundColor: filter === mode ? 'var(--accent-gold-bg)' : 'transparent',
+              color: filter === mode ? 'var(--accent-gold)' : 'var(--text-secondary)',
+            }}
+          >
+            {mode === 'ALL'
+              ? `All (${landmarks.length})`
+              : mode === 'HISTORY'
+                ? `Battle & Cataclysm (${historyLms.length})`
+                : `Natural (${naturalLms.length})`}
+          </button>
+        ))}
+      </div>
+
+      {filter !== 'NATURAL' && (
+        <Section title={`Terrain Mutation Scars (${scars.length})`}>
+          {scars.length === 0 && (
+            <Empty>No extreme battle or cataclysm terrain scars carved onto the map yet.</Empty>
+          )}
+          {scars.map((sc) => {
+            const healPct = Math.round(sc.healedFraction * 100);
+            const scarAccent =
+              sc.scarType === 'ARCANE_CRATER'
+                ? '#a78bfa'
+                : sc.scarType === 'DRAGONSCAR'
+                  ? '#f97316'
+                  : sc.scarType === 'HELLFIRE_CHASM'
+                    ? '#ef4444'
+                    : sc.scarType === 'BLIGHTED_OSSUARY'
+                      ? '#2dd4bf'
+                      : sc.scarType === 'SHATTERED_MONUMENT'
+                        ? '#eab308'
+                        : 'var(--text-secondary)';
+            return (
+              <div key={sc.id} className="rounded border p-2 text-[11px]" style={{ ...card, borderColor: scarAccent }}>
+                <div className="flex items-center justify-between gap-2 font-semibold">
+                  <span className="truncate" style={{ color: scarAccent }}>
+                    {sc.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => p.onSeekYear(sc.createdYear)}
+                    className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] tabular-nums"
+                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent-gold)' }}
+                    title="Jump timeline to when this scar formed"
+                  >
+                    Y{sc.createdYear}
+                  </button>
+                </div>
+                <div className="mt-0.5 text-[10px]" style={secondary}>
+                  {sc.scarType.replace(/_/g, ' ')}
+                  {sc.mutatedBiome ? ` → ${sc.mutatedBiome.replace(/_/g, ' ')}` : ''} · {sc.tilesMutated} tiles
+                  {sc.casualties > 0 ? ` · ${fmt(sc.casualties)} casualties` : ''}
+                </div>
+                <div className="mt-0.5 text-[10px]" style={muted}>
+                  {sc.causeSummary}
+                </div>
+                <div className="mt-1 flex items-center justify-between text-[10px]" style={muted}>
+                  <span>({Math.round(sc.x)}, {Math.round(sc.y)}) · r={sc.radius}</span>
+                  <span>{sc.healable ? `Soil Recovery: ${healPct}%` : 'Permanent Scar'}</span>
+                </div>
+              </div>
+            );
+          })}
+        </Section>
+      )}
+
+      {filter !== 'NATURAL' && historyLms.length > 0 && (
+        <Section title={`Permanent History-Forged Landmarks (${historyLms.length})`}>
+          {historyLms.map((lm) => (
+            <div key={lm.id} className="rounded border p-2 text-[11px]" style={card}>
+              <div className="flex items-center justify-between gap-2 font-semibold">
+                <span className="truncate">{lm.name}</span>
+                <button
+                  type="button"
+                  onClick={() => p.onSeekYear(lm.createdYear)}
+                  className="shrink-0 text-[10px] underline decoration-dotted tabular-nums"
+                  style={{ color: 'var(--accent-gold)' }}
+                >
+                  Y{lm.createdYear}
+                </button>
+              </div>
+              <div className="text-[10px]" style={secondary}>
+                {lm.kind.replace(/_/g, ' ')} · {lm.biome.replace(/_/g, ' ')} · ({Math.round(lm.x)}, {Math.round(lm.y)})
+              </div>
+              <div className="mt-0.5 text-[10px]" style={{ color: 'var(--accent-teal)' }}>
+                {lm.localBonusSummary}
+              </div>
+            </div>
+          ))}
+        </Section>
+      )}
+
+      {filter !== 'HISTORY' && (
+        <Section title={`Primordial Natural Landmarks (${naturalLms.length})`}>
+          {naturalLms.length === 0 && <Empty>No natural landmarks recorded.</Empty>}
+          {naturalLms.map((lm) => (
+            <div key={lm.id} className="rounded border p-2 text-[11px]" style={{ ...card, borderColor: 'var(--accent-gold)' }}>
+              <div className="flex items-center justify-between gap-2 font-semibold">
+                <span className="truncate" style={{ color: 'var(--accent-gold)' }}>
+                  ✦ {lm.name}
+                </span>
+                <span className="shrink-0 text-[10px]" style={muted}>
+                  Year 0 · ({Math.round(lm.x)}, {Math.round(lm.y)})
+                </span>
+              </div>
+              <div className="text-[10px]" style={secondary}>
+                {lm.kind.replace(/_/g, ' ')} · {lm.biome.replace(/_/g, ' ')}
+              </div>
+              <div className="mt-0.5 text-[10px]" style={muted}>
+                {lm.description}
+              </div>
+              <div className="mt-0.5 text-[10px]" style={{ color: 'var(--accent-teal)' }}>
+                {lm.localBonusSummary}
+              </div>
+            </div>
+          ))}
+        </Section>
+      )}
+    </div>
+  );
+}
+
 export function OverviewDrawer(props: OverviewDrawerProps) {
   const [tab, setTab] = useState<Tab>('Peoples');
   return (
@@ -1228,6 +1369,7 @@ export function OverviewDrawer(props: OverviewDrawerProps) {
         {tab === 'Peoples' && <Peoples {...props} />}
         {tab === 'Realms' && <Realms {...props} />}
         {tab === 'Great Wonders' && <GreatWondersTab {...props} />}
+        {tab === 'Landmarks & Scars' && <LandmarksScarsTab {...props} />}
         {tab === 'Houses' && <Houses {...props} />}
         {tab === 'Culture & Faith' && <Culture {...props} />}
         {tab === 'Guilds & Orders' && <Guilds {...props} />}

@@ -415,6 +415,22 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
         ("NIGHT_COURT_PROCLAIMED", "MOBILIZED_AGAINST", 60, False),
         ("LYCANTHROPE_OUTBREAK", "MOBILIZED_AGAINST", 60, False),
     ),
+    "TERRAIN_MUTATED": (
+        ("MAJOR_BATTLE", "SCARRED_BY", 2, True),
+        ("CITY_SACKED", "SCARRED_BY", 2, True),
+        ("SPELLPLAGUE_TRIGGERED", "VITRIFIED_BY", 2, True),
+        ("MYTHAL_SHATTERED", "VITRIFIED_BY", 2, True),
+        ("DRAGON_MIGRATION_BURN", "SCORCHED_BY", 2, True),
+        ("ELDER_WYRM_SURGE", "SCORCHED_BY", 2, False),
+        ("BLOOD_WAR_CLASH", "SUNDERED_BY", 2, False),
+        ("ARCHANGEL_FALLEN", "SUNDERED_BY", 2, True),
+        ("LICH_DESTROYED", "BLIGHTED_BY", 2, True),
+        ("WONDER_RAZED", "SHATTERED_BY", 2, True),
+        ("SUPERNATURAL_CLASH", "SHATTERED_BY", 2, True),
+    ),
+    "LANDMARK_FORGED": (
+        ("TERRAIN_MUTATED", "ETCHED_FROM", 2, True),
+    ),
     # --- Noble Houses, Court Intrigue & Festivals ---
     "ROYAL_WEDDING": (
         ("MARRIAGE_ALLIANCE", "CELEBRATED", 1, True),

@@ -42,6 +42,7 @@ import {
   drawSeaLanes,
   drawSettlements,
   drawSupernaturalAfflictions,
+  drawTerrainScarsAndLandmarks,
   drawTrade,
   drawWorldCouncils,
   notableBadges,
@@ -312,6 +313,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       }
 
       drawAmbient(scene, 'ground');
+      drawTerrainScarsAndLandmarks(scene);
       if (P.mode === 'terrain') {
         if (P.layers.arcane) drawArcane(scene);
         if (P.layers.dungeons) drawDungeons(scene);

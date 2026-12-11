@@ -1492,3 +1492,165 @@ export function drawSupernaturalAfflictions(s: Scene): void {
   }
   ctx.restore();
 }
+
+// ---- Extreme Terrain Mutation Scars & Permanent Map Landmarks --------------------------------------
+
+export function drawTerrainScarsAndLandmarks(s: Scene): void {
+  const scars = s.meta.terrainScars ?? [];
+  const landmarks = s.meta.mapLandmarks ?? [];
+  if (scars.length === 0 && landmarks.length === 0) return;
+
+  const { ctx, t, year } = s;
+  const dark = isDark(s);
+
+  ctx.save();
+
+  // 1. Dynamic Terrain Mutation Scars (timeline-synced via createdYear <= year)
+  for (const sc of scars) {
+    if (sc.createdYear > year) continue;
+    const px = sx(t, sc.x);
+    const py = sy(t, sc.y);
+    const rad = Math.max(9, sc.radius * t.scale);
+    const alphaScale = sc.healable ? Math.max(0.48, 1 - sc.healedFraction * 0.45) : 1.0;
+
+    if (sc.scarType === 'ARCANE_CRATER') {
+      const grad = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+      grad.addColorStop(0, `rgba(167, 139, 250, ${0.46 * alphaScale})`);
+      grad.addColorStop(0.55, `rgba(56, 189, 248, ${0.26 * alphaScale})`);
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(196, 181, 253, ${0.72 * alphaScale})`;
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(px, py, rad * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (sc.scarType === 'DRAGONSCAR') {
+      const grad = ctx.createRadialGradient(px, py, rad * 0.12, px, py, rad);
+      grad.addColorStop(0, `rgba(239, 68, 68, ${0.48 * alphaScale})`);
+      grad.addColorStop(0.5, `rgba(234, 88, 12, ${0.30 * alphaScale})`);
+      grad.addColorStop(1, 'rgba(28, 25, 23, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Jagged volcanic fissure veins
+      ctx.strokeStyle = `rgba(251, 146, 60, ${0.78 * alphaScale})`;
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2 + 0.4;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + Math.cos(ang) * rad * 0.42, py + Math.sin(ang) * rad * 0.42);
+        ctx.lineTo(px + Math.cos(ang + 0.25) * rad * 0.72, py + Math.sin(ang + 0.25) * rad * 0.72);
+        ctx.stroke();
+      }
+    } else if (sc.scarType === 'HELLFIRE_CHASM') {
+      const grad = ctx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
+      grad.addColorStop(0, `rgba(127, 29, 29, ${0.58 * alphaScale})`);
+      grad.addColorStop(0.5, `rgba(220, 38, 38, ${0.28 * alphaScale})`);
+      grad.addColorStop(1, 'rgba(127, 29, 29, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Brimstone chasm cleft
+      ctx.strokeStyle = `rgba(248, 113, 113, ${0.82 * alphaScale})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px - rad * 0.55, py - rad * 0.22);
+      ctx.lineTo(px - rad * 0.08, py + rad * 0.06);
+      ctx.lineTo(px + rad * 0.55, py + rad * 0.24);
+      ctx.stroke();
+    } else if (sc.scarType === 'BLIGHTED_OSSUARY') {
+      const grad = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+      grad.addColorStop(0, `rgba(45, 212, 191, ${0.34 * alphaScale})`);
+      grad.addColorStop(0.6, `rgba(71, 85, 105, ${0.24 * alphaScale})`);
+      grad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (sc.scarType === 'SHATTERED_MONUMENT') {
+      const grad = ctx.createRadialGradient(px, py, rad * 0.12, px, py, rad);
+      grad.addColorStop(0, `rgba(217, 119, 6, ${0.32 * alphaScale})`);
+      grad.addColorStop(0.65, `rgba(120, 113, 108, ${0.22 * alphaScale})`);
+      grad.addColorStop(1, 'rgba(120, 113, 108, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // BONEFIELD: ashen memorial haze + subtle crossed spears
+      const grad = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+      grad.addColorStop(0, `rgba(148, 163, 184, ${0.34 * alphaScale})`);
+      grad.addColorStop(0.6, `rgba(100, 116, 139, ${0.18 * alphaScale})`);
+      grad.addColorStop(1, 'rgba(100, 116, 139, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 2. Permanent Map Landmarks (Natural Year 0 + History-Forged when createdYear <= year)
+  for (const lm of landmarks) {
+    if (lm.createdYear > year) continue;
+    const px = sx(t, lm.x);
+    const py = sy(t, lm.y);
+    const isNat = lm.origin === 'NATURAL';
+    const r = Math.max(3.6, Math.min(6.4, t.scale * (isNat ? 0.36 : 0.32)));
+
+    let stroke = '#d4a24c';
+    let fill = dark ? '#1f2937' : '#fef3c7';
+    let glyph = '✦';
+    if (isNat) {
+      if (lm.kind === 'ANCIENT_GROVE') { stroke = '#34d399'; fill = dark ? '#064e3b' : '#d1fae5'; glyph = '❖'; }
+      else if (lm.kind === 'FROST_CROWN' || lm.kind === 'TITAN_COAST') { stroke = '#38bdf8'; fill = dark ? '#0c4a6e' : '#e0f2fe'; glyph = '▲'; }
+      else if (lm.kind === 'SUNKEN_ABYSS') { stroke = '#a78bfa'; fill = dark ? '#2e1065' : '#ede9fe'; glyph = '◈'; }
+      else { stroke = '#f59e0b'; fill = dark ? '#451a03' : '#fef3c7'; glyph = '▲'; }
+    } else {
+      if (lm.kind === 'ARCANE_CRATER') { stroke = '#a78bfa'; fill = '#1e1b4b'; glyph = '✧'; }
+      else if (lm.kind === 'DRAGONSCAR') { stroke = '#f97316'; fill = '#431407'; glyph = '◆'; }
+      else if (lm.kind === 'HELLFIRE_CHASM') { stroke = '#ef4444'; fill = '#450a0a'; glyph = '◆'; }
+      else if (lm.kind === 'BLIGHTED_OSSUARY') { stroke = '#2dd4bf'; fill = '#134e4a'; glyph = '❖'; }
+      else if (lm.kind === 'SHATTERED_MONUMENT') { stroke = '#eab308'; fill = '#422006'; glyph = '◈'; }
+      else { stroke = '#cbd5e1'; fill = '#1e293b'; glyph = '✕'; }
+    }
+
+    // Diamond compass pin for Natural Landmarks, subtle obelisk/diamond for History Landmarks
+    ctx.beginPath();
+    ctx.moveTo(px, py - r);
+    ctx.lineTo(px + r * 0.85, py);
+    ctx.lineTo(px, py + r);
+    ctx.lineTo(px - r * 0.85, py);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = isNat ? 1.5 : 1.25;
+    ctx.stroke();
+
+    if ((isNat && t.scale >= 8.5) || (!isNat && t.scale >= 10.5)) {
+      s.labels.push({
+        text: `${glyph} ${lm.name}`,
+        x: px,
+        y: py,
+        font: `${isNat ? '600' : '500'} 10px ${UI_FONT}`,
+        color: dark ? stroke : '#1e293b',
+        halo: s.pal.halo,
+        priority: isNat ? 36 : 30,
+        offset: r + 3,
+      });
+    }
+  }
+
+  ctx.restore();
+}

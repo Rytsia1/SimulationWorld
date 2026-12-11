@@ -1137,6 +1137,21 @@ def handle_wonder_on_city_sack(
                 [winner_cmd.id] if winner_cmd else [],
                 city.id,
             )
+            from simworld.landmarks import apply_extreme_terrain_mutation
+
+            apply_extreme_terrain_mutation(
+                world,
+                "SHATTERED_MONUMENT",
+                city.x,
+                city.y,
+                f"The razing of the Great Wonder {w.name} during the sack of {city.name} by {winner_faction.name} "
+                f"left colossal stone ruins upon the land.",
+                rng,
+                emit,
+                settlement_name=city.name,
+                actor_ids=[winner_cmd.id] if winner_cmd else [],
+                settlement_id=city.id,
+            )
         else:
             prev_owner = w.faction_name
             w.faction_id = winner_faction.id
@@ -1190,4 +1205,18 @@ def handle_wonder_on_city_destroyed(
             f"enduring Wonder Ruin!",
             [],
             city.id,
+        )
+        from simworld.landmarks import apply_extreme_terrain_mutation
+
+        local_rng = random.Random((world.seed ^ (w.id * 7919) ^ (world.year * 17)) & 0xFFFFFFFF)
+        apply_extreme_terrain_mutation(
+            world,
+            "SHATTERED_MONUMENT",
+            city.x,
+            city.y,
+            f"The collapse of {w.name} amidst the fall of {city.name} ({cause}) carved enduring monumental ruins.",
+            local_rng,
+            emit,
+            settlement_name=city.name,
+            settlement_id=city.id,
         )

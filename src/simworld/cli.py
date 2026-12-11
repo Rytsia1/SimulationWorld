@@ -332,6 +332,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_aff.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_aff.add_argument("--json", action="store_true", help="Emit JSON output")
 
+    # 34. landmarks (Natural Primordial Landmarks & Extreme Terrain Scars)
+    p_lm = sub.add_parser("landmarks", help="Inspect Permanent Map Landmarks & Extreme Terrain Mutation Scars.")
+    p_lm.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_lm.add_argument("--origin", choices=["NATURAL", "HISTORY"], default=None, help="Filter landmarks by origin")
+    p_lm.add_argument("--json", action="store_true", help="Emit JSON output")
+
     return parser
 
 
@@ -1372,6 +1378,59 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"  #{ho['id']} {ho['name']} ({st}) @ {ho['headquarters_name']} | {ho['grandmaster_name']} | "
                     f"Zeal {ho['zeal']} | Vampires Slain: {ho['vampires_slain']} | Lycans Slain: {ho['lycans_slain']} | Cures: {ho['cures_performed']}"
+                )
+        return 0
+
+    if args.command == "landmarks":
+        import sqlite3
+
+        conn = sqlite3.connect(args.db)
+        conn.row_factory = sqlite3.Row
+        try:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            scars: list[dict[str, object]] = []
+            if "terrain_scars" in tables:
+                for row in conn.execute("SELECT * FROM terrain_scars ORDER BY created_year ASC, id ASC").fetchall():
+                    d = dict(row)
+                    d["healable"] = bool(d["healable"])
+                    scars.append(d)
+            landmarks: list[dict[str, object]] = []
+            if "map_landmarks" in tables:
+                sql = "SELECT * FROM map_landmarks"
+                params: tuple[object, ...] = ()
+                if args.origin:
+                    sql += " WHERE origin = ?"
+                    params = (args.origin,)
+                sql += " ORDER BY origin DESC, created_year ASC, id ASC"
+                for row in conn.execute(sql, params).fetchall():
+                    landmarks.append(dict(row))
+        finally:
+            conn.close()
+
+        if args.json:
+            print(json.dumps({"terrainScars": scars, "mapLandmarks": landmarks}, indent=2))
+            return 0
+
+        nat_count = sum(1 for lm in landmarks if lm["origin"] == "NATURAL")
+        hist_count = sum(1 for lm in landmarks if lm["origin"] == "HISTORY")
+        print(f"=== PERMANENT LANDMARKS & TERRAIN SCARS ({nat_count} Natural | {hist_count} History | {len(scars)} Scars) ===")
+        if landmarks:
+            print("\n[MAP LANDMARKS]")
+            for lm in landmarks:
+                yr_str = "Year 0 (Primordial)" if int(lm["created_year"]) == 0 else f"Year {lm['created_year']}"
+                print(
+                    f"  #{lm['id']} {lm['name']} [{lm['origin']} / {lm['kind']}] @ ({lm['x']}, {lm['y']}) — {yr_str} | "
+                    f"Biome: {lm['biome']} | {lm['local_bonus_summary']}"
+                )
+        if scars and args.origin != "NATURAL":
+            print("\n[TERRAIN MUTATION SCARS]")
+            for sc in scars:
+                heal_pct = int(round(float(sc["healed_fraction"]) * 100))
+                heal_str = f"Soil Healed {heal_pct}%" if sc["healable"] else "Permanent Scar"
+                biome_str = f" -> {sc['mutated_biome']}" if sc.get("mutated_biome") else ""
+                print(
+                    f"  #{sc['id']} {sc['name']} [{sc['scar_type']}{biome_str}] @ ({sc['x']}, {sc['y']}) Y{sc['created_year']} | "
+                    f"Radius {sc['radius']} ({sc['tiles_mutated']} tiles) | {heal_str}"
                 )
         return 0
 

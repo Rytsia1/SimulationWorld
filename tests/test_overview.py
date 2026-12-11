@@ -45,6 +45,8 @@ KEYS = {
     "vampireCovens",
     "lycanPacks",
     "hunterOrders",
+    "terrainScars",
+    "mapLandmarks",
     "rifts",
     "deadMagicZones",
     "leyLines",

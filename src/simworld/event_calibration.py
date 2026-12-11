@@ -183,6 +183,8 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "VAMPIRE_EXPOSED": (7, 8, 0),
     "NIGHT_COURT_PROCLAIMED": (7, 8, 0),
     "LYCAN_HOLD_CLAIMED": (7, 8, 0),
+    "TERRAIN_MUTATED": (7, 9, 0),
+    "LANDMARK_FORGED": (6, 8, 0),
     "SUPERNATURAL_CLASH": (6, 8, 0),
     "VAMPIRE_SLAIN": (7, 8, 0),
     "LYCAN_PACK_PURGED": (6, 7, 0),

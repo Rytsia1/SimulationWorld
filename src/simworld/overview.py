@@ -825,6 +825,52 @@ def serialize_hunter_orders(world: World) -> list[dict[str, Any]]:
     ]
 
 
+def serialize_terrain_scars(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": sc.id,
+            "scarType": sc.scar_type,
+            "name": sc.name,
+            "x": round(sc.x, 2),
+            "y": round(sc.y, 2),
+            "radius": round(sc.radius, 2),
+            "createdYear": sc.created_year,
+            "causeSummary": sc.cause_summary,
+            "mutatedBiome": sc.mutated_biome,
+            "tilesMutated": sc.tiles_mutated,
+            "casualties": sc.casualties,
+            "healable": sc.healable,
+            "healedFraction": round(sc.healed_fraction, 3),
+            "landmarkId": sc.landmark_id,
+        }
+        for sc in sorted(world.terrain_scars.values(), key=lambda x: (x.created_year, x.id))
+    ]
+
+
+def serialize_map_landmarks(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": lm.id,
+            "kind": lm.kind,
+            "origin": lm.origin,
+            "name": lm.name,
+            "x": round(lm.x, 2),
+            "y": round(lm.y, 2),
+            "createdYear": lm.created_year,
+            "biome": lm.biome,
+            "description": lm.description,
+            "localBonusSummary": lm.local_bonus_summary,
+            "leyBonus": round(lm.ley_bonus, 3),
+            "mineralBonus": round(lm.mineral_bonus, 3),
+            "defenseBonus": round(lm.defense_bonus, 3),
+            "prestigeBonus": round(lm.prestige_bonus, 3),
+            "scarId": lm.scar_id,
+            "relatedSettlementName": lm.related_settlement_name,
+        }
+        for lm in sorted(world.map_landmarks.values(), key=lambda x: (x.origin != "NATURAL", x.created_year, x.id))
+    ]
+
+
 def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
     """Everything the visualizer's Notables, Overview, Inspector, and Era panels need, as one JSON-ready dict."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -860,6 +906,8 @@ def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
         "vampireCovens": serialize_vampire_covens(world),
         "lycanPacks": serialize_lycan_packs(world),
         "hunterOrders": serialize_hunter_orders(world),
+        "terrainScars": serialize_terrain_scars(world),
+        "mapLandmarks": serialize_map_landmarks(world),
         "rifts": [
             {
                 "id": r.id,

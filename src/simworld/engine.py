@@ -199,6 +199,11 @@ from simworld.history import (
     update_historical_consequences_10y,
     update_historical_memory_20y,
 )
+from simworld.landmarks import (
+    apply_extreme_terrain_mutation,
+    initialize_natural_landmarks,
+    update_terrain_scars_5y,
+)
 from simworld.quests import generate_world_quests, serialize_active_quests
 from simworld.models import (
     Biome,
@@ -341,6 +346,7 @@ class SimulationEngine:
             },
         )
         self.generator_registry.run_pipeline(gen_ctx)
+        initialize_natural_landmarks(self.world)
         self.worldgen_fingerprint: str = self.seed_manager.compute_fingerprint(
             self.generator_registry.version_manifest()
         )
@@ -795,6 +801,8 @@ class SimulationEngine:
             "vampires_turned": self.world.vampires_turned_total,
             "lycans_cursed": self.world.lycans_cursed_total,
             "afflictions_cured": self.world.afflictions_cured_total,
+            "terrain_scars_total": len(self.world.terrain_scars),
+            "map_landmarks_total": len(self.world.map_landmarks),
             "noble_houses_total": len(self.world.noble_houses),
             "marriages_forged": sum(1 for e in self.events if e.event_type == "MARRIAGE_ALLIANCE"),
             "regencies_begun": sum(1 for e in self.events if e.event_type == "REGENCY_BEGUN"),
@@ -1361,6 +1369,10 @@ class SimulationEngine:
         if self.world.year % 5 == 0:
             update_supernatural_afflictions_5y(self.world, self.rng, self._emit, self._kill_character)
 
+        # Phase 2.10k8: Terrain Scars partial soil recovery (landmarks remain permanent, 5y)
+        if self.world.year % 5 == 0:
+            update_terrain_scars_5y(self.world, self.rng, self._emit)
+
         # Phase 2.10l: Political, Legal, Military & Economic Institutional Sync (5-year tick, Phase 8)
         update_politics_5y(self.world, self._emit)
 
@@ -1768,6 +1780,20 @@ class SimulationEngine:
                     severity=0.88,
                 )
                 self._destroy_settlement(s, cause_label, impact_score=9)
+                if casualties >= 250 or elder_surge:
+                    apply_extreme_terrain_mutation(
+                        self.world,
+                        "DRAGONSCAR",
+                        s.x,
+                        s.y,
+                        f"Dragonfire from {cause_label} reduced {s.name} to ash ({casualties:,} casualties) and scorched the land.",
+                        self.rng,
+                        self._emit,
+                        settlement_name=s.name,
+                        casualties=casualties,
+                        actor_ids=[ruler.id] if ruler else [],
+                        settlement_id=s.id,
+                    )
             else:
                 scorched += 1
                 ruler_died = False
@@ -1784,6 +1810,20 @@ class SimulationEngine:
                         + (f" including ruler {ruler.name} of House {ruler.house}." if ruler_died and ruler else ".")
                     ),
                 )
+                if casualties >= 300 or elder_surge:
+                    apply_extreme_terrain_mutation(
+                        self.world,
+                        "DRAGONSCAR",
+                        s.x,
+                        s.y,
+                        f"Catastrophic dragonfire from {cause_label} scorched the countryside around {s.name} ({casualties:,} casualties).",
+                        self.rng,
+                        self._emit,
+                        settlement_name=s.name,
+                        casualties=casualties,
+                        actor_ids=[ruler.id] if ruler else [],
+                        settlement_id=s.id,
+                    )
                 # Dragonfire can burn local archives even when the city survives (and >40% casualties can birth a Cult!)
                 burn_archive_and_check_loss(
                     self.world,

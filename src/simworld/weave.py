@@ -179,6 +179,21 @@ def trigger_spellplague(
         [caster.id] if caster else [],
         epicenter.id,
     )
+    from simworld.landmarks import apply_extreme_terrain_mutation
+
+    apply_extreme_terrain_mutation(
+        world,
+        "ARCANE_CRATER",
+        epicenter.x,
+        epicenter.y,
+        f"The Spellplague unleashed by {cause_label} at {epicenter.name} vitrified the ground into an arcane glass crater.",
+        rng,
+        emit,
+        settlement_name=epicenter.name,
+        radius=2.6,
+        actor_ids=[caster.id] if caster else [],
+        settlement_id=epicenter.id,
+    )
 
     # Catastrophic backlash on the caster and epicenter city (floating spires crash!)
     if caster and caster.alive:

@@ -687,6 +687,8 @@ export function App() {
             cultures={dataset.metadata.cultures}
             urbanDistricts={dataset.metadata.urbanDistricts}
             greatWonders={dataset.metadata.greatWonders}
+            mapLandmarks={dataset.metadata.mapLandmarks}
+            terrainScars={dataset.metadata.terrainScars}
             institutions={dataset.metadata.institutions}
             memories={dataset.metadata.memories}
             biomeGrid={dataset.metadata.biomeGrid}

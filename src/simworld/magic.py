@@ -292,6 +292,21 @@ def shatter_mythals_on_spellplague(world: World, rng: random.Random, emit: EmitF
                 [s.ruler_id] if s.ruler_id else [],
                 s.id,
             )
+            from simworld.landmarks import apply_extreme_terrain_mutation
+
+            apply_extreme_terrain_mutation(
+                world,
+                "ARCANE_CRATER",
+                s.x,
+                s.y,
+                f"The shattering of the {old_name} over {s.name} blasted a vitrified arcane basin into the earth.",
+                rng,
+                emit,
+                settlement_name=s.name,
+                radius=2.2,
+                actor_ids=[s.ruler_id] if s.ruler_id else [],
+                settlement_id=s.id,
+            )
         else:
             sync_settlement_ley_and_mythal(world, s)
     return shattered

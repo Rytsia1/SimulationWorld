@@ -733,8 +733,36 @@ def update_supernatural_afflictions_5y(
                     )
                     if pk.strength <= 14.0:
                         purge_pack_by_heroes(world, pk.id, cv.name, emit)
+                        from simworld.landmarks import apply_extreme_terrain_mutation
+
+                        apply_extreme_terrain_mutation(
+                            world,
+                            "SHATTERED_MONUMENT",
+                            cv.x,
+                            cv.y,
+                            f"A cataclysmic blood-moon clash between {cv.name} and {pk.name} shattered the grounds near {cv.settlement_name}.",
+                            rng,
+                            emit,
+                            settlement_name=cv.settlement_name,
+                            actor_ids=[cv.lord_character_id],
+                            settlement_id=cv.settlement_id,
+                        )
                     elif cv.power <= 14.0:
                         purge_coven_by_heroes(world, cv.id, pk.name, emit, kill_char_fn)
+                        from simworld.landmarks import apply_extreme_terrain_mutation
+
+                        apply_extreme_terrain_mutation(
+                            world,
+                            "SHATTERED_MONUMENT",
+                            cv.x,
+                            cv.y,
+                            f"A cataclysmic blood-moon clash between {pk.name} and {cv.name} left scarred ruins outside {cv.settlement_name}.",
+                            rng,
+                            emit,
+                            settlement_name=cv.settlement_name,
+                            actor_ids=[cv.lord_character_id],
+                            settlement_id=cv.settlement_id,
+                        )
                     break
 
     # --------------------------------------------------------------

@@ -10,7 +10,9 @@ import {
   type HistoricalMemoryInfo,
   type HistoryEvent,
   type InstitutionInfo,
+  type MapLandmarkInfo,
   type SettlementFrame,
+  type TerrainScarInfo,
   type ThemeMode,
   type UrbanDistrictInfo,
   type BiomeGridData,
@@ -28,6 +30,8 @@ interface SettlementInspectorProps {
   cultures?: CultureProfile[];
   urbanDistricts?: UrbanDistrictInfo[];
   greatWonders?: GreatWonderInfo[];
+  mapLandmarks?: MapLandmarkInfo[];
+  terrainScars?: TerrainScarInfo[];
   institutions?: InstitutionInfo[];
   memories?: HistoricalMemoryInfo[];
   biomeGrid?: BiomeGridData | null;
@@ -52,6 +56,8 @@ export function SettlementInspector({
   cultures = [],
   urbanDistricts = [],
   greatWonders = [],
+  mapLandmarks = [],
+  terrainScars = [],
   institutions = [],
   memories = [],
   biomeGrid = null,
@@ -89,6 +95,20 @@ export function SettlementInspector({
     for (const cu of cultures) map.set(cu.id, cu);
     return map;
   }, [cultures]);
+
+  const nearbyLandmarks = useMemo(() => {
+    const scarById = new Map<number, TerrainScarInfo>();
+    for (const sc of terrainScars) scarById.set(sc.id, sc);
+    return mapLandmarks
+      .filter((lm) => lm.createdYear <= currentYear)
+      .map((lm) => ({
+        lm,
+        dist: Math.hypot(lm.x - settlement.x, lm.y - settlement.y),
+        scar: lm.scarId != null ? scarById.get(lm.scarId) ?? null : null,
+      }))
+      .filter((entry) => entry.dist <= 10.0)
+      .sort((a, b) => a.dist - b.dist);
+  }, [mapLandmarks, terrainScars, settlement.x, settlement.y, currentYear]);
 
   const cityCulture = settlement.cultureId ? cultureById.get(settlement.cultureId) : undefined;
 
@@ -576,6 +596,42 @@ export function SettlementInspector({
                     <p className="mt-0.5 leading-snug" style={{ color: 'var(--text-secondary)' }}>
                       {m.distorted && m.misinterpretedVersion ? m.misinterpretedVersion : m.narrative}
                     </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {nearbyLandmarks.length > 0 && (
+            <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
+                Nearby Landmarks &amp; Terrain Scars ({nearbyLandmarks.length})
+              </div>
+              <div className="mt-1 space-y-1">
+                {nearbyLandmarks.slice(0, 5).map(({ lm, dist, scar }) => (
+                  <div
+                    key={lm.id}
+                    className="rounded border px-2 py-1 text-[10px]"
+                    style={{
+                      borderColor: lm.origin === 'NATURAL' ? 'var(--accent-gold)' : 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-panel)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-1 font-semibold">
+                      <span className="truncate" style={{ color: lm.origin === 'NATURAL' ? 'var(--accent-gold)' : 'var(--text-primary)' }}>
+                        {lm.origin === 'NATURAL' ? '✦ ' : '◆ '}
+                        {lm.name}
+                      </span>
+                      <span className="shrink-0 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                        {dist.toFixed(1)}t · {lm.createdYear === 0 ? 'Y0' : `Y${lm.createdYear}`}
+                      </span>
+                    </div>
+                    <div style={{ color: 'var(--accent-teal)' }}>{lm.localBonusSummary}</div>
+                    {scar && (
+                      <div style={{ color: 'var(--text-muted)' }}>
+                        {scar.scarType.replace(/_/g, ' ')} ({scar.tilesMutated} tiles)
+                        {scar.healable ? ` · Soil ${Math.round(scar.healedFraction * 100)}% healed` : ' · Permanent'}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

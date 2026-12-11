@@ -645,6 +645,42 @@ export interface HunterOrderInfo {
   history: string[];
 }
 
+export interface TerrainScarInfo {
+  id: number;
+  scarType: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  createdYear: number;
+  causeSummary: string;
+  mutatedBiome: string | null;
+  tilesMutated: number;
+  casualties: number;
+  healable: boolean;
+  healedFraction: number;
+  landmarkId: number | null;
+}
+
+export interface MapLandmarkInfo {
+  id: number;
+  kind: string;
+  origin: 'NATURAL' | 'HISTORY' | string;
+  name: string;
+  x: number;
+  y: number;
+  createdYear: number;
+  biome: string;
+  description: string;
+  localBonusSummary: string;
+  leyBonus: number;
+  mineralBonus: number;
+  defenseBonus: number;
+  prestigeBonus: number;
+  scarId: number | null;
+  relatedSettlementName: string | null;
+}
+
 export interface NobleHouseSummary {
   name: string;
   race: string;
@@ -787,6 +823,8 @@ export interface WorldMetadata {
   vampireCovens?: VampireCovenInfo[];
   lycanPacks?: LycanPackInfo[];
   hunterOrders?: HunterOrderInfo[];
+  terrainScars?: TerrainScarInfo[];
+  mapLandmarks?: MapLandmarkInfo[];
   cultures?: CultureProfile[];
   ages?: HistoricalAge[];
 }
@@ -1142,7 +1180,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'LUNAR_RAMPAGE' ||
     upper === 'LYCANTHROPE_OUTBREAK' ||
     upper === 'LYCAN_HOLD_CLAIMED' ||
-    upper === 'NIGHT_COURT_PROCLAIMED'
+    upper === 'NIGHT_COURT_PROCLAIMED' ||
+    upper === 'TERRAIN_MUTATED'
   ) {
     return 'CATASTROPHE';
   }
@@ -1271,6 +1310,7 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'PARTITION_STATE_LIBERATED' ||
     upper === 'AFFLICTION_CURED' ||
     upper === 'HUNTER_ORDER_FOUNDED' ||
+    upper === 'LANDMARK_FORGED' ||
     upper === 'TRAIT_EVENT' ||
     upper === 'CHARACTER_CHANGED'
   ) {

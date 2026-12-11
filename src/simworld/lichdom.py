@@ -275,6 +275,23 @@ def destroy_lich_permanently(
         actors,
         phy_sid,
     )
+    if reign_years >= 60 and s is not None:
+        from simworld.landmarks import apply_extreme_terrain_mutation
+
+        local_rng = random.Random((world.seed ^ (lich.id * 9187) ^ (world.year * 31)) & 0xFFFFFFFF)
+        apply_extreme_terrain_mutation(
+            world,
+            "BLIGHTED_OSSUARY",
+            s.x,
+            s.y,
+            f"The shattering of Lich Lord {lich.name}'s phylactery after {reign_years:,} years of dread rule "
+            f"tainted the earth outside {s.name}.",
+            local_rng,
+            emit,
+            settlement_name=s.name,
+            actor_ids=actors,
+            settlement_id=phy_sid,
+        )
 
 
 def _step_lich_hunts_and_crusades(
