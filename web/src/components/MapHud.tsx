@@ -132,6 +132,10 @@ function Legend({ mode, theme, realms }: { mode: MapMode; theme: ThemeMode; real
       <Row icon={<SpriteIcon id="ruin" />}>Ruins</Row>
       <Row icon={<SpriteIcon id="dungeon" />}>Dungeon</Row>
       <Row icon={<SpriteIcon id="rift" />}>Abyssal Rift</Row>
+      <Row icon={<SpriteIcon id="lm_peak" />}>Natural landmark</Row>
+      <Row icon={<SpriteIcon id="scar_arcane_crater" />}>Terrain scar (battle, cataclysm)</Row>
+      <Row icon={<SpriteIcon id="celestial_host" />}>Celestial Host</Row>
+      <Row icon={<SpriteIcon id="ship_corsair" />}>Pirate haven</Row>
       <Row icon={<span className="block h-3 w-2.5 rounded-b-full border-2" style={{ borderColor: pal.ink, background: pal.select }} />}>Notable person</Row>
       <Row icon={<Line color={pal.river} width={2.5} />}>River</Row>
       <Row

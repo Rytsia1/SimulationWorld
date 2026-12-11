@@ -198,6 +198,30 @@ export function drawInstitutionsAndRuins(s: Scene): void {
   ctx.restore();
 }
 
+/**
+ * Arcane sprites that sit on a settlement in the data (magic zones and descended hosts are centred on cities), so
+ * they are drawn after the settlements, hovering just above them instead of hidden underneath.
+ */
+export function drawArcaneSky(s: Scene): void {
+  const { ctx, t, year } = s;
+  const dark = isDark(s);
+  ctx.save();
+  const hover = (sprite: SpriteId, x: number, y: number, id: number, base: number) => {
+    const px = markerPx(sprite, base, t);
+    if (px <= 0) return 0;
+    drawPixelSprite(ctx, sprite, sx(t, x), sy(t, y) - px * 0.95, px, { frame: frameOf(s, sprite, id * 0.43), halo: nightHalo(s) });
+    return px;
+  };
+  for (const z of s.meta.deadMagicZones ?? []) if (year >= z.createdYear && year < z.expiresYear) hover('vortex_dead', z.x, z.y, z.id, 14);
+  for (const z of s.meta.wildMagicZones ?? []) if (year >= z.createdYear && year < z.expiresYear) hover('vortex_wild', z.x, z.y, z.id, 14);
+  for (const h of s.meta.celestialHosts ?? []) {
+    if (year < h.descendedYear || year > h.expiresYear) continue;
+    const px = hover('celestial_host', h.x, h.y, h.id, 16);
+    s.labels.push({ text: h.lordName ?? 'Celestial Host', x: sx(t, h.x), y: sy(t, h.y) - px * 0.95, font: `italic 600 10px ${ATLAS_FONT}`, color: dark ? '#fde68a' : '#92400e', halo: s.pal.halo, priority: 50, offset: Math.max(8, px * 0.5) });
+  }
+  ctx.restore();
+}
+
 export function drawArcane(s: Scene): void {
   const { ctx, t, year } = s;
   const dark = isDark(s);
@@ -276,6 +300,21 @@ export function drawArcane(s: Scene): void {
       ctx.stroke();
     }
     s.labels.push({ text: 'Abyssal Rift', x: cx, y: cy, font: `italic 600 10px ${ATLAS_FONT}`, color: dark ? '#f5d0fe' : '#701a75', halo: s.pal.halo, priority: 50, offset: 6 });
+  }
+  // Descended celestial hosts: a pulsing golden aura on the ground (the host itself hovers in drawArcaneSky).
+  for (const h of s.meta.celestialHosts ?? []) {
+    if (year < h.descendedYear || year > h.expiresYear) continue;
+    const hx = sx(t, h.x);
+    const hy = sy(t, h.y);
+    const p = wave(s, 0.004, h.id * 0.7, 0.12);
+    const aura = Math.max(16, 2.2 * t.scale) * p;
+    const g = ctx.createRadialGradient(hx, hy, 1, hx, hy, aura);
+    g.addColorStop(0, dark ? 'rgba(253, 224, 71, 0.45)' : 'rgba(234, 179, 8, 0.38)');
+    g.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(hx, hy, aura, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -370,7 +409,7 @@ export function drawJourneys(s: Scene, envoysOnly: boolean): void {
     const [wx, wy] = pointAlong(jn.waypoints, prog);
     const gx = sx(t, wx);
     const gy = sy(t, wy);
-    const id: SpriteId = jn.kind === 'ENVOY' ? 'caravan' : 'ship';
+    const id: SpriteId = jn.kind === 'ENVOY' ? 'caravan' : jn.kind === 'COLONISTS' ? 'ship_war' : 'ship';
     const jPx = markerPx(id, 13, t);
     if (jPx > 0) {
       // Face the way it travels: sprites are drawn heading right.
@@ -1185,7 +1224,20 @@ export function drawPirateHavens(s: Scene): void {
     const py = sy(t, h.y);
     const r = Math.max(4.5, Math.min(8.5, t.scale * 0.45));
     const isPrivateer = h.status === 'PRIVATEER';
-
+    const cPx = markerPx('ship_corsair', 14, t);
+    if (cPx > 0) {
+      // Black-sailed corsair ship; a privateer (state-sponsored) haven gets a dashed gold sponsor ring.
+      if (isPrivateer) {
+        ctx.beginPath();
+        ctx.arc(px, py, cPx * 0.5 + 2, 0, Math.PI * 2);
+        ctx.strokeStyle = dark ? 'rgba(245, 158, 11, 0.85)' : 'rgba(180, 83, 9, 0.85)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 2]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      drawPixelSprite(ctx, 'ship_corsair', px, py, cPx, { frame: frameOf(s, 'ship_corsair', h.x * 0.37 + h.y * 0.11), halo: nightHalo(s) });
+    } else {
     // Outer corsair ring
     ctx.beginPath();
     ctx.arc(px, py, r + 2.5, 0, Math.PI * 2);
@@ -1209,6 +1261,7 @@ export function drawPirateHavens(s: Scene): void {
     ctx.strokeStyle = '#fafafa';
     ctx.lineWidth = 1.3;
     cross(ctx, px, py, r * 0.52);
+    }
 
     if (t.scale >= 9) {
       s.labels.push({
@@ -1219,7 +1272,7 @@ export function drawPirateHavens(s: Scene): void {
         color: isPrivateer ? (dark ? '#fbbf24' : '#92400e') : (dark ? '#fca5a5' : '#991b1b'),
         halo: s.pal.halo,
         priority: 45,
-        offset: r + 3,
+        offset: cPx > 0 ? cPx * 0.45 + 2 : r + 3,
       });
     }
   }
@@ -1495,6 +1548,21 @@ export function drawSupernaturalAfflictions(s: Scene): void {
 
 // ---- Extreme Terrain Mutation Scars & Permanent Map Landmarks --------------------------------------
 
+const SCAR_SPRITE: Record<string, SpriteId> = {
+  ARCANE_CRATER: 'scar_arcane_crater',
+  DRAGONSCAR: 'scar_dragonscar',
+  HELLFIRE_CHASM: 'scar_hellfire_chasm',
+  BLIGHTED_OSSUARY: 'scar_ossuary',
+  SHATTERED_MONUMENT: 'scar_monument',
+  BONEFIELD: 'scar_bonefield',
+};
+const LANDMARK_SPRITE: Record<string, SpriteId> = {
+  ANCIENT_GROVE: 'lm_grove',
+  FROST_CROWN: 'lm_frost',
+  TITAN_COAST: 'lm_coast',
+  SUNKEN_ABYSS: 'lm_abyss',
+};
+
 export function drawTerrainScarsAndLandmarks(s: Scene): void {
   const scars = s.meta.terrainScars ?? [];
   const landmarks = s.meta.mapLandmarks ?? [];
@@ -1598,6 +1666,13 @@ export function drawTerrainScarsAndLandmarks(s: Scene): void {
       ctx.arc(px, py, rad, 0, Math.PI * 2);
       ctx.fill();
     }
+    const scPx = markerPx(SCAR_SPRITE[sc.scarType] ?? 'scar_bonefield', 15, t);
+    if (scPx > 0) {
+      const id = SCAR_SPRITE[sc.scarType] ?? 'scar_bonefield';
+      ctx.globalAlpha = alphaScale;
+      drawPixelSprite(ctx, id, px, py, scPx, { frame: frameOf(s, id, sc.id * 0.53), halo: nightHalo(s) });
+      ctx.globalAlpha = 1;
+    }
   }
 
   // 2. Permanent Map Landmarks (Natural Year 0 + History-Forged when createdYear <= year)
@@ -1625,7 +1700,14 @@ export function drawTerrainScarsAndLandmarks(s: Scene): void {
       else { stroke = '#cbd5e1'; fill = '#1e293b'; glyph = '✕'; }
     }
 
-    // Diamond compass pin for Natural Landmarks, subtle obelisk/diamond for History Landmarks
+    const lmId: SpriteId = isNat ? (LANDMARK_SPRITE[lm.kind] ?? 'lm_peak') : (SCAR_SPRITE[lm.kind] ?? 'scar_bonefield');
+    const lmPx = markerPx(lmId, 15, t);
+    const onScar = !isNat && lm.scarId !== null && scars.some((sc) => sc.id === lm.scarId && sc.createdYear <= year);
+    const markR = lmPx > 0 ? lmPx * 0.42 : r;
+    if (lmPx > 0) {
+      if (!onScar) drawPixelSprite(ctx, lmId, px, py, lmPx, { frame: frameOf(s, lmId, lm.id * 0.47), halo: nightHalo(s) });
+    } else {
+    // Diamond compass pin for Natural Landmarks, subtle obelisk/diamond for History Landmarks (far zoom)
     ctx.beginPath();
     ctx.moveTo(px, py - r);
     ctx.lineTo(px + r * 0.85, py);
@@ -1637,6 +1719,7 @@ export function drawTerrainScarsAndLandmarks(s: Scene): void {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = isNat ? 1.5 : 1.25;
     ctx.stroke();
+    }
 
     if ((isNat && t.scale >= 8.5) || (!isNat && t.scale >= 10.5)) {
       s.labels.push({
@@ -1647,7 +1730,7 @@ export function drawTerrainScarsAndLandmarks(s: Scene): void {
         color: dark ? stroke : '#1e293b',
         halo: s.pal.halo,
         priority: isNat ? 36 : 30,
-        offset: r + 3,
+        offset: markR + 3,
       });
     }
   }

@@ -5,7 +5,20 @@ import { CloseIcon } from './Icons';
 import { PixelIcon, PixelPortrait, type BadgeId } from './PixelPortrait';
 
 /** Pixel badge shown in each notable-flag chip. */
-const FLAG_BADGE: Record<string, BadgeId> = { Chosen: 'crown', Lich: 'skull', Dragonbonded: 'dragon' };
+const FLAG_BADGE: Record<string, BadgeId> = { Chosen: 'halo', Ascended: 'halo', Lich: 'skull', Dragonbonded: 'dragon' };
+/** Pixel badge for an ambition id (active arc title and completed-ambition chips). */
+const AMBITION_BADGE: Record<string, BadgeId> = {
+  MORTAL_ASCENSION: 'halo',
+  RELIC_COLLECTOR: 'relic',
+  ARCANE_SUPREMACY: 'relic',
+  USURP_POWER: 'dagger',
+  SHADOW_MASTERMIND: 'dagger',
+  DRAGON_SLAYER: 'dragon',
+  DRAGON_FRIEND: 'dragon',
+  GRAND_CONQUEROR: 'swords',
+};
+/** Complexes and deep flaws wear the mask, except the two with an obvious emblem of their own. */
+const flawBadge = (id: string): BadgeId => (id === 'MESSIAH_COMPLEX' ? 'halo' : id === 'BLOODLUST' ? 'horns' : 'mask');
 
 interface CharacterSheetProps {
   notable: NotableInfo;
@@ -68,7 +81,13 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
         </button>
 
         <header className="flex items-start gap-4 pr-10">
-          <PixelPortrait race={n.race} lich={n.flags.includes('Lich')} size={96} />
+          <PixelPortrait
+            race={n.race}
+            lich={n.flags.includes('Lich')}
+            ascended={n.flags.includes('Ascended') || (n.completedAmbitions ?? []).includes('MORTAL_ASCENSION')}
+            affliction={n.afflictionHidden ? null : n.affliction}
+            size={96}
+          />
           <div className="min-w-0">
             <h2 id="sheet-name" className="font-atlas text-2xl font-bold" style={{ color: 'var(--accent-gold)' }}>
               {n.name}
@@ -109,26 +128,28 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
               )}
               {n.planarMark && (
                 <span
-                  className="rounded border px-1.5 py-px text-[11px] font-semibold"
+                  className="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[11px] font-semibold"
                   style={{
                     borderColor: n.planarMark === 'ANGELIC_CHAMPION' ? 'var(--accent-teal)' : 'var(--accent-crimson)',
                     color: n.planarMark === 'ANGELIC_CHAMPION' ? 'var(--accent-teal)' : 'var(--accent-crimson)',
                   }}
                 >
+                  <PixelIcon name={n.planarMark === 'ANGELIC_CHAMPION' ? 'halo' : 'horns'} />
                   {n.planarMark.replace(/_/g, ' ')}
                   {n.planarPatron ? ` · ${n.planarPatron}` : ''}
                 </span>
               )}
               {n.affliction && (
                 <span
-                  className="rounded border px-1.5 py-px text-[11px] font-semibold"
+                  className="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[11px] font-semibold"
                   style={{
                     borderColor: n.affliction === 'VAMPIRE' ? 'var(--accent-crimson)' : 'var(--accent-gold)',
                     color: n.affliction === 'VAMPIRE' ? 'var(--accent-crimson)' : 'var(--accent-gold)',
                   }}
                 >
+                  <PixelIcon name="moon" />
                   {n.affliction === 'VAMPIRE'
-                    ? `☽ ${n.afflictionHidden ? 'Secret Vampire' : 'Vampire'}${n.afflictionSire ? ` · Sire: ${n.afflictionSire}` : ''}`
+                    ? `${n.afflictionHidden ? 'Secret Vampire' : 'Vampire'}${n.afflictionSire ? ` · Sire: ${n.afflictionSire}` : ''}`
                     : `${n.afflictionVariant ?? 'Lycanthrope'}${n.afflictionSire ? ` · Bitten by ${n.afflictionSire}` : ''}`}
                 </span>
               )}
@@ -168,7 +189,10 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
               </div>
               {n.ambition ? (
                 <div className="mt-1.5 space-y-1.5 text-xs">
-                  <div className="font-semibold">{n.ambition.label}</div>
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    {AMBITION_BADGE[n.ambition.id] && <PixelIcon name={AMBITION_BADGE[n.ambition.id]} />}
+                    {n.ambition.label}
+                  </div>
                   <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
                     {n.ambition.stageLabel} — {n.ambition.description}
                   </p>
@@ -198,10 +222,10 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
                       {n.completedAmbitions.map((ca) => (
                         <span
                           key={ca}
-                          className="rounded border px-1.5 py-px text-[10px] font-semibold"
+                          className="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[10px] font-semibold"
                           style={{ borderColor: 'var(--accent-teal)', color: 'var(--accent-teal)' }}
                         >
-                          ✓ {ca}
+                          {AMBITION_BADGE[ca] ? <PixelIcon name={AMBITION_BADGE[ca]} /> : '✓'} {ca}
                         </span>
                       ))}
                     </div>
@@ -262,9 +286,10 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
                         <span
                           key={fl.id}
                           title={fl.description}
-                          className="cursor-help rounded border px-1.5 py-0.5 text-[11px] font-semibold"
+                          className="inline-flex cursor-help items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-semibold"
                           style={{ borderColor: col, color: col }}
                         >
+                          <PixelIcon name={flawBadge(fl.id)} />
                           {fl.label}
                         </span>
                       );

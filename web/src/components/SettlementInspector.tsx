@@ -223,7 +223,12 @@ export function SettlementInspector({
         </div>
         <div className="col-span-2 rounded p-2" style={{ backgroundColor: 'var(--bg-elevated)' }}>
           <div className="flex items-center justify-between gap-2">
-            <PixelPortrait race={settlement.race} lich={settlement.isLichRuled} size={64} />
+            <PixelPortrait
+              race={settlement.race}
+              lich={settlement.isLichRuled}
+              affliction={settlement.isNightCourt ? 'VAMPIRE' : settlement.isLycanHold ? 'LYCANTHROPE' : null}
+              size={64}
+            />
             <div className="min-w-0 flex-1">
               <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>
                 Ruler and Bloodline
@@ -287,13 +292,14 @@ export function SettlementInspector({
                   ))}
                   {settlement.rulerPlanarMark && (
                     <span
-                      className="rounded border px-1 py-px text-[9px] font-semibold"
+                      className="inline-flex items-center gap-1 rounded border px-1 py-px text-[9px] font-semibold"
                       style={{
                         borderColor: settlement.rulerPlanarMark === 'ANGELIC_CHAMPION' ? 'var(--accent-teal)' : 'var(--accent-crimson)',
                         color: settlement.rulerPlanarMark === 'ANGELIC_CHAMPION' ? 'var(--accent-teal)' : 'var(--accent-crimson)',
                       }}
                       title={settlement.rulerPlanarPatron ?? undefined}
                     >
+                      <PixelIcon name={settlement.rulerPlanarMark === 'ANGELIC_CHAMPION' ? 'halo' : 'horns'} />
                       {settlement.rulerPlanarMark.replace(/_/g, ' ')}
                       {settlement.rulerPlanarPatron ? ` · ${settlement.rulerPlanarPatron}` : ''}
                     </span>
@@ -303,17 +309,20 @@ export function SettlementInspector({
               {(settlement.hasInfernalPact || settlement.divineTyranny || settlement.angelicSanctuary || settlement.isPirateRepublic || settlement.isMercenaryPrincipality || settlement.pirateThreat || settlement.hiredMercenaryName || settlement.isRogueState || (settlement.activeTreatiesCount ?? 0) > 0 || settlement.hostedCouncilName || settlement.isNightCourt || settlement.lycanOutbreak || settlement.isLycanHold || settlement.hunterOrderName || settlement.rulerAffliction) && (
                 <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-semibold">
                   {settlement.hasInfernalPact && (
-                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                    <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      <PixelIcon name="horns" />
                       Infernal Vassal (Soul Tax)
                     </span>
                   )}
                   {settlement.divineTyranny && (
-                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                    <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                      <PixelIcon name="halo" />
                       Divine Tyranny{settlement.divineTyrannyLord ? ` · ${settlement.divineTyrannyLord}` : ''}
                     </span>
                   )}
                   {settlement.angelicSanctuary && (
-                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-teal)', color: 'var(--accent-teal)' }}>
+                    <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-teal)', color: 'var(--accent-teal)' }}>
+                      <PixelIcon name="halo" />
                       Angelic Sanctuary
                     </span>
                   )}
@@ -338,32 +347,38 @@ export function SettlementInspector({
                     </span>
                   )}
                   {settlement.isRogueState && (
-                    <span className="rounded border px-1.5 py-px font-bold" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                    <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px font-bold" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      <PixelIcon name="dagger" />
                       Rogue / Pariah State
                     </span>
                   )}
                   {(settlement.activeTreatiesCount ?? 0) > 0 && (
-                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-teal)', color: 'var(--accent-teal)' }}>
-                      ⚖ {settlement.activeTreatiesCount} World {settlement.activeTreatiesCount === 1 ? 'Treaty' : 'Treaties'}
+                    <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-teal)', color: 'var(--accent-teal)' }}>
+                      <PixelIcon name="scale" />
+                      {settlement.activeTreatiesCount} World {settlement.activeTreatiesCount === 1 ? 'Treaty' : 'Treaties'}
                     </span>
                   )}
                   {settlement.hostedCouncilName && (
-                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                    <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                      <PixelIcon name="scale" />
                       Host: {settlement.hostedCouncilName}
                     </span>
                   )}
                   {settlement.isNightCourt && (
-                    <span className="rounded border px-1.5 py-px font-bold" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
-                      ☽ Vampire Night Court
+                    <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px font-bold" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      <PixelIcon name="moon" />
+                      Vampire Night Court
                     </span>
                   )}
                   {settlement.isLycanHold && (
-                    <span className="rounded border px-1.5 py-px font-bold" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                    <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px font-bold" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                      <PixelIcon name="moon" />
                       Lycanthrope Hold
                     </span>
                   )}
                   {settlement.lycanOutbreak && !settlement.isLycanHold && (
-                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                    <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      <PixelIcon name="moon" />
                       Lycan Outbreak
                     </span>
                   )}
@@ -452,8 +467,9 @@ export function SettlementInspector({
               }}
             >
               <div className="flex items-center justify-between gap-2 font-semibold">
-                <span style={{ color: localWonder?.isForbidden ? 'var(--accent-violet)' : 'var(--accent-gold)' }}>
-                  ★ {localWonder?.name ?? settlement.wonderName}
+                <span className="inline-flex items-center gap-1" style={{ color: localWonder?.isForbidden ? 'var(--accent-violet)' : 'var(--accent-gold)' }}>
+                  <PixelIcon name="relic" />
+                  {localWonder?.name ?? settlement.wonderName}
                 </span>
                 <span className="shrink-0 text-[10px]" style={{ color: 'var(--text-secondary)' }}>
                   {(localWonder?.status ?? settlement.wonderStatus) === 'UNDER_CONSTRUCTION'

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { frameAt, racePopulationAt, racePopulationSeries, realmRows, relationsFor, type RealmRow } from '../data/overview';
-import type { FactionInfo, SimulationDataset, ThemeMode, WarInfo } from '../data/types';
+import type { FactionInfo, PlanarLordInfo, SimulationDataset, ThemeMode, WarInfo } from '../data/types';
+import { PixelIcon, PixelPortrait, type BadgeId, type PortraitId } from './PixelPortrait';
 
 interface OverviewDrawerProps {
   dataset: SimulationDataset;
@@ -32,6 +33,11 @@ const TABS = [
   'Wars & Diplomacy',
 ] as const;
 type Tab = (typeof TABS)[number];
+/** Pixel badge shown before a tab's name. */
+const TAB_BADGE: Partial<Record<Tab, BadgeId>> = { 'Great Wonders': 'relic', 'Night & Wilds': 'moon', 'Councils & Treaties': 'scale' };
+/** Portrait for a planar lord: an archangel who has fallen is shown as a devil. */
+const lordPortrait = (l: PlanarLordInfo): PortraitId =>
+  l.plane === 'NINE_HELLS' ? 'devil' : l.plane === 'THE_ABYSS' ? 'demon' : l.status === 'FALLEN' ? 'devil' : 'angel';
 
 const RACE_COLORS: Record<string, string> = {
   Human: '#d4a24c', Elf: '#48b39a', Dwarf: '#c0623d', Halfling: '#8fb04a', Gnome: '#6f9fd8',
@@ -712,7 +718,9 @@ function PlanarRealms(p: OverviewDrawerProps) {
           <Section key={planeKey} title={`${title} (${group.length})`}>
             {group.length === 0 && <Empty>No planar lords recorded for this realm.</Empty>}
             {group.map((l) => (
-              <div key={l.id} className="rounded border p-2 space-y-1" style={card}>
+              <div key={l.id} className="flex items-start gap-2 rounded border p-2" style={card}>
+                <PixelPortrait race={null} portraitOverride={lordPortrait(l)} size={32} />
+                <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center justify-between gap-2 text-[12px] font-semibold">
                   <span className="truncate" style={{ color: accent }}>
                     {l.name} <span className="font-normal italic" style={secondary}>· {l.epithet}</span>
@@ -746,6 +754,7 @@ function PlanarRealms(p: OverviewDrawerProps) {
                     Latest: {l.history[l.history.length - 1]}
                   </div>
                 )}
+                </div>
               </div>
             ))}
           </Section>
@@ -1359,7 +1368,8 @@ export function OverviewDrawer(props: OverviewDrawerProps) {
         <h2 className="font-atlas text-sm font-bold tracking-wider" style={{ color: 'var(--accent-gold)' }}>OVERVIEW</h2>
         <div role="tablist" aria-label="Overview sections" className="atlas-scroll -mx-1 mt-2 flex gap-1 overflow-x-auto pb-2">
           {TABS.map((t) => (
-            <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} className="shrink-0 rounded border px-2 py-1 text-[11px] font-semibold" style={{ borderColor: tab === t ? 'var(--accent-gold)' : 'var(--border-subtle)', backgroundColor: tab === t ? 'var(--accent-gold-bg)' : 'transparent', color: tab === t ? 'var(--accent-gold)' : 'var(--text-secondary)' }}>
+            <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} className="inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold" style={{ borderColor: tab === t ? 'var(--accent-gold)' : 'var(--border-subtle)', backgroundColor: tab === t ? 'var(--accent-gold-bg)' : 'transparent', color: tab === t ? 'var(--accent-gold)' : 'var(--text-secondary)' }}>
+              {TAB_BADGE[t] && <PixelIcon name={TAB_BADGE[t]} />}
               {t}
             </button>
           ))}

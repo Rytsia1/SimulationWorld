@@ -27,6 +27,7 @@ import {
   DEFAULT_LAYERS,
   drawAmbient,
   drawArcane,
+  drawArcaneSky,
   drawDiplomacy,
   drawDungeons,
   drawGreatWonders,
@@ -329,6 +330,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       }
       drawLineage(scene);
       drawSettlements(scene);
+      if (P.mode === 'terrain' && P.layers.arcane) drawArcaneSky(scene);
       drawGreatWonders(scene);
       if (P.mode === 'terrain' || P.mode === 'political') drawSupernaturalAfflictions(scene);
       if (P.mode === 'diplomacy' || P.mode === 'political') drawWorldCouncils(scene);

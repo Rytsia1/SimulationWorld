@@ -294,9 +294,185 @@ S.quest = frames(() => {
   return g;
 });
 
-module.exports = { S, PAL };
+// ---- Expansion: terrain scars, natural landmarks, planar FX, ship variants -------------------------
+const NEW = [];
+const add = (name, make, n = 1) => { S[name] = frames(make, n); NEW.push(name); };
+const RIFT_APPROVED = S.rift;
+const ellipse = (g, cx, cy, rx, ry, pick) => { for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) { const dx = (x - cx) / rx, dy = (y - cy) / ry; if (dx * dx + dy * dy <= 1) set(g, x, y, pick(dx, dy, x, y)); } };
+const swirl = (g, f, nFrames, cx, cy, rx, ry, rim, armA, armB, core) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const dx = (x - cx) / rx, dy = (y - cy) / ry, d = Math.hypot(dx, dy);
+    if (d > 1) continue;
+    const a = Math.atan2(dy, dx) + d * 3.2 + (f * Math.PI) / nFrames;
+    set(g, x, y, d < 0.26 ? core : d > 0.8 ? rim : Math.cos(a * 2) > 0.2 ? armA : armB);
+  }
+};
+
+// Battle / cataclysm scars (history landmarks)
+add("scar_bonefield", () => {
+  const g = G(16);
+  ellipse(g, 7.5, 12.5, 7, 2.6, (dx, dy) => (dx + dy < -0.3 ? "2" : "3"));
+  [[9, 5], [9, 6], [8, 7], [8, 8], [8, 9], [7, 10], [7, 11]].forEach(([x, y], i) => set(g, x, y, i < 4 ? "o" : "1"));
+  fill(g, 8, 4, 10, 4, "G"); set(g, 8, 4, "g"); set(g, 9, 3, "W"); set(g, 9, 2, "g");
+  ellipse(g, 4, 10.5, 2, 2, (dx, dy) => (dx + dy < 0 ? "r" : "R")); set(g, 4, 10, "g"); set(g, 3, 11, "X"); set(g, 4, 12, "X");
+  fill(g, 11, 11, 12, 12, "o"); set(g, 12, 12, "1"); set(g, 11, 11, "X");
+  return g;
+});
+add("scar_arcane_crater", (f) => {
+  const g = G(16);
+  ellipse(g, 7.5, 11.5, 7, 3.2, (dx, dy) => { const d = Math.hypot(dx, dy); return d > 0.72 ? (dy < 0 ? "2" : "3") : dx + dy < -0.2 ? "p" : "P"; });
+  set(g, 5, 11, "c"); set(g, 9, 12, "c");
+  for (const [x, y] of [[4, 5], [10, 3], [12, 7]]) { const yy = y + (f ? 1 : 0); set(g, x, yy, "c"); set(g, x, yy + 1, "p"); }
+  return g;
+}, 2);
+add("scar_dragonscar", (f) => {
+  const g = G(16);
+  ellipse(g, 7.5, 10.5, 7, 4.2, (dx, dy) => (Math.hypot(dx, dy) > 0.78 ? "x" : "X"));
+  const hot = f ? "f" : "F";
+  for (const [x, y] of [[7, 10], [8, 10], [6, 9], [5, 8], [9, 11], [10, 12], [8, 9], [11, 9], [4, 11]]) set(g, x, y, hot);
+  set(g, 7, 10, f ? "y" : "f"); set(g, 8, 10, "f");
+  return g;
+}, 2);
+add("scar_hellfire_chasm", (f) => {
+  const g = G(16);
+  // Flat scorched ground patch, then a jagged fissure: dark core, glowing seam, red-lit lips, embers rising.
+  ellipse(g, 7.5, 10.5, 7.4, 3.6, (dx, dy) => (dx + dy < -0.3 ? "2" : "3"));
+  const path = [[1, 12], [4, 10], [6, 11], [9, 9], [11, 10], [14, 8]];
+  for (let k = 1; k < path.length; k++) {
+    const [x0, y0] = path[k - 1], [x1, y1] = path[k], n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    for (let j = 0; j <= n; j++) { const x = Math.round(x0 + ((x1 - x0) * j) / n), y = Math.round(y0 + ((y1 - y0) * j) / n); set(g, x, y - 1, "R"); set(g, x, y, (x + f) % 3 === 0 ? "y" : "F"); set(g, x, y + 1, "X"); }
+  }
+  for (const [x, y] of f ? [[5, 7], [10, 5], [12, 6]] : [[4, 6], [9, 6], [13, 5]]) set(g, x, y, f ? "f" : "F");
+  return g;
+}, 2);
+add("scar_ossuary", (f) => {
+  const g = G(16);
+  ellipse(g, 7.5, 12.5, 7, 2.8, (dx, dy) => (dx + dy < -0.2 ? "1" : "2"));
+  for (const x0 of [3, 10]) { wall(g, x0, 7, x0 + 2, 11, "3", "x"); set(g, x0 + 1, 6, "3"); }
+  for (const [x, y] of [[6, 11], [8, 12], [7, 10]]) set(g, x, y, "o");
+  const fire = f ? [[4, 5, "e"], [4, 4, "E"], [11, 5, "e"], [11, 3, "e"], [11, 4, "E"]] : [[4, 5, "e"], [4, 3, "e"], [4, 4, "E"], [11, 5, "e"], [11, 4, "E"]];
+  for (const [x, y, c] of fire) set(g, x, y, c);
+  return g;
+}, 2);
+add("scar_monument", () => {
+  const g = G(16);
+  wall(g, 3, 4, 6, 13, "1", "2"); fill(g, 3, 7, 4, 7, "g"); fill(g, 5, 7, 6, 7, "G"); set(g, 6, 3, "1"); set(g, 5, 3, "1");
+  wall(g, 9, 6, 12, 13, "1", "2"); fill(g, 9, 9, 10, 9, "g"); fill(g, 11, 9, 12, 9, "G"); set(g, 9, 5, "2");
+  fill(g, 2, 14, 13, 14, "3"); set(g, 7, 13, "2"); set(g, 8, 13, "3"); set(g, 14, 13, "2");
+  return g;
+});
+
+// Natural primordial landmarks
+add("lm_peak", (f) => {
+  const g = G(16);
+  tri(g, 7.5, 2, 14, 0.58, "2", "3", 0.3);
+  tri(g, 7.5, 2, 5, 0.58, "o", "1", 0.3);
+  set(g, 7, 0, f ? "y" : "."); set(g, 8, 1, f ? "." : "y");
+  return g;
+}, 2);
+add("lm_grove", (f) => {
+  const g = G(16);
+  fill(g, 6, 9, 9, 14, "W"); fill(g, 6, 9, 7, 14, "w"); set(g, 5, 14, "W"); set(g, 10, 14, "W");
+  disc(g, 7.5, 6, 5.6, "l", "L", "m");
+  for (const [x, y] of f ? [[2, 4], [12, 9], [9, 2]] : [[13, 4], [3, 10], [5, 1]]) set(g, x, y, "y");
+  return g;
+}, 2);
+add("lm_abyss", (f) => {
+  const g = G(16);
+  ellipse(g, 7.5, 9.5, 7, 5.5, (dx, dy) => (dx + dy < -0.3 ? "2" : "3"));
+  ellipse(g, 7.5, 10.5, 4, 3.2, (dx, dy) => (Math.hypot(dx, dy) > 0.75 ? "x" : "X"));
+  for (const [x, y, c] of [[2, 8, "c"], [13, 10, "p"], [4, 5, "p"], [11, 5, "c"]]) set(g, x, y, c);
+  set(g, 7, 11, f ? "c" : "p"); set(g, 9, 10, f ? "p" : "c");
+  return g;
+}, 2);
+add("lm_coast", (f) => {
+  const g = G(16);
+  wall(g, 2, 4, 5, 12, "1", "2"); wall(g, 10, 5, 13, 12, "1", "2");
+  fill(g, 2, 3, 13, 4, "1"); fill(g, 9, 3, 13, 4, "2"); set(g, 2, 3, "1");
+  for (let x = 0; x < 16; x++) for (let y = 12; y < 15; y++) set(g, x, y, y === 12 ? "a" : "A");
+  for (const x of f ? [1, 7, 12] : [4, 9, 14]) set(g, x, 12, "o");
+  return g;
+}, 2);
+add("lm_frost", (f) => {
+  const g = G(16);
+  for (const [cx, top, hw] of [[7.5, 1, 2.2], [3.5, 6, 1.6], [11.5, 5, 1.8]]) for (let y = top; y <= 14; y++) { const w = Math.min(hw, (y - top) * 0.6 + 0.3); for (let x = Math.round(cx - w); x <= Math.round(cx + w); x++) set(g, x, y, x <= cx ? (y < top + 2 ? "o" : "c") : "a"); }
+  fill(g, 1, 14, 14, 14, "A");
+  set(g, 7, 1, f ? "o" : "c"); set(g, f ? 5 : 10, 3, "o");
+  return g;
+}, 2);
+
+// Planar FX
+S.rift = frames((f) => {
+  const g = G(16);
+  swirl(g, f, 4, 7.5, 7.5, 5.4, 6.6, "R", "p", "P", "X");
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot((x - 7.5) / 5.4, (y - 7.5) / 6.6); if (d > 0.8 && d <= 1 && (x + y + f) % 4 === 0) set(g, x, y, "F"); }
+  const sparks = [[[13, 2], [2, 13]], [[14, 7], [1, 8]], [[13, 13], [2, 2]], [[8, 15], [7, 0]]][f];
+  for (const [x, y] of sparks) set(g, x, y, f % 2 ? "c" : "f");
+  return g;
+}, 4);
+NEW.push("rift");
+add("celestial_host", (f) => {
+  const g = G(16);
+  // Wings first (behind): two big feathered fans from the shoulders, raised in frame 1, swept down in frame 2.
+  const wing = (side) => {
+    const sx = side < 0 ? 6 : 9;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const dx = (x - sx) * side, dy = y - 6;
+      if (dx < 1 || dx > 6) continue;
+      const up = f === 0 ? -dx * 0.75 : dx * 0.15;
+      if (dy < up - 1.2 || dy > up + 2.2 - dx * 0.1) continue;
+      set(g, x, y, (dy - up) > 1 ? "S" : side < 0 ? "o" : "1");
+    }
+  };
+  wing(-1); wing(1);
+  for (let y = 6; y <= 13; y++) { const hw = Math.floor((y - 6) / 3) + 1; for (let x = 8 - hw; x <= 7 + hw; x++) set(g, x, y, x < 8 ? "o" : "1"); }
+  fill(g, 7, 9, 8, 9, "g");
+  fill(g, 7, 3, 8, 4, "y"); set(g, 8, 4, "t");
+  fill(g, 6, 1, 9, 1, "g"); set(g, 6, 1, "y");
+  return g;
+}, 2);
+add("vortex_wild", (f) => {
+  const g = G(16);
+  swirl(g, f, 2, 7.5, 7.5, 6, 6, "P", "p", "g", "y");
+  for (const [x, y] of f ? [[1, 3], [14, 12]] : [[14, 3], [1, 12]]) set(g, x, y, "g");
+  return g;
+}, 2);
+add("vortex_dead", (f) => {
+  const g = G(16);
+  ellipse(g, 7.5, 7.5, 6.2, 6.2, (dx, dy) => { const d = Math.hypot(dx, dy); return d < 0.55 ? "X" : d > 0.85 ? "3" : dx + dy < 0 ? "a" : "A"; });
+  for (const [x, y] of [[4, 6], [5, 5], [10, 9], [11, 10], [9, 4]]) set(g, x, y, "X");
+  set(g, f ? 4 : 11, f ? 4 : 5, "o");
+  return g;
+}, 2);
+
+// Ship variants
+add("ship_war", (f) => {
+  const g = G(16);
+  fill(g, 7, 1, 7, 9, "W");
+  for (let y = 3; y <= 8; y++) for (let x = 3; x <= 11; x++) { if (x === 7) continue; if ((x === 3 || x === 11) && (y === 3 || y === 8)) continue; set(g, x, y, y === 5 || y === 6 ? (x > 8 ? "b" : "B") : x > 8 || y === 8 ? "S" : "s"); }
+  set(g, 8, 1, "B"); set(g, 9, 1 + f, "B"); set(g, 8, 2, "b");
+  fill(g, 1, 10, 13, 10, "x"); fill(g, 2, 11, 12, 11, "X"); fill(g, 3, 12, 11, 12, "X");
+  for (const x of [3, 6, 9]) set(g, x, 10, "g");
+  set(g, 14, 10, "3"); set(g, 15, 11, "3"); set(g, 1, 9, "x");
+  for (const x of f ? [1, 5, 10, 14] : [0, 3, 8, 12]) set(g, x, 13, "a");
+  return g;
+}, 2);
+add("ship_corsair", (f) => {
+  const g = G(16);
+  fill(g, 7, 1, 7, 9, "W");
+  for (let y = 3; y <= 8; y++) for (let x = 3; x <= 11; x++) { if (x === 7) continue; if ((x === 3 || x === 11) && (y === 3 || y === 8)) continue; set(g, x, y, x > 8 || y === 8 ? "X" : "x"); }
+  fill(g, 4, 4, 5, 5, "o"); set(g, 4, 5, "X"); set(g, 5, 6, "o"); set(g, 4, 6, "o");
+  set(g, 8, 1, "r"); set(g, 9, 1 + f, "r"); set(g, 8, 2, "R");
+  fill(g, 2, 10, 13, 10, "W"); fill(g, 3, 11, 12, 11, "X"); fill(g, 4, 12, 11, 12, "X");
+  set(g, 2, 9, "W"); set(g, 13, 9, "W");
+  for (const x of f ? [1, 5, 10, 14] : [0, 3, 8, 12]) set(g, x, 13, "a");
+  return g;
+}, 2);
+
+module.exports = { S, PAL, NEW };
 
 if (require.main === module) {
+  const EMIT = process.argv.includes("--emit");
   const toBuf = (grid, banner) => {
     const dark = [banner[0] * 0.55, banner[1] * 0.55, banner[2] * 0.62 + 10];
     const b = new P.Buf(grid[0].length, grid.length);
@@ -305,33 +481,29 @@ if (require.main === module) {
   };
   const BANNERS = [[70, 120, 220], [214, 64, 64], [72, 176, 96]];
   const names = Object.keys(S);
-  // Zoomed atlas: every frame of every sprite.
+  // Preview of this expansion: every frame of every new sprite, the approved rift next to the upgrade.
   const items = [];
-  for (const n of names) S[n].forEach((fr, i) => items.push({ buf: toBuf(fr, BANNERS[0]), label: `${n.replace(/_/g, "-")}${S[n].length > 1 ? " " + (i + 1) : ""}`, scale: fr.length > 16 ? 4 : 6 }));
-  // Faction colour check on the capital.
-  BANNERS.forEach((bn, i) => items.push({ buf: toBuf(S.capital[0], bn), label: `faction ${i + 1}`, scale: 4 }));
-  // 1x scene: land sprites on grass in two rows, ship and dragon over the sea; then the same at 3x.
-  const scene = new P.Buf(330, 60);
-  scene.rect(0, 0, 330, 60, [98, 170, 84]);
-  scene.rect(292, 0, 330, 60, [60, 140, 190]);
-  scene.rect(288, 0, 292, 60, [232, 210, 150]);
-  const land = names.filter((n) => n !== "ship" && n !== "dragon");
-  land.forEach((n, i) => {
-    const fr = S[n][0], row = i % 2, col = Math.floor(i / 2);
-    scene.sprite(toBuf(fr, BANNERS[i % 3]), 4 + col * 26, row ? 32 : 4 + (fr.length > 16 ? 0 : 4));
-  });
-  scene.sprite(toBuf(S.ship[0], BANNERS[1]), 302, 36);
-  scene.sprite(toBuf(S.dragon[0], BANNERS[0]), 302, 6);
+  RIFT_APPROVED.forEach((fr, i) => items.push({ buf: toBuf(fr, BANNERS[0]), label: `rift approved ${i + 1}`, scale: 6 }));
+  for (const n of NEW) S[n].forEach((fr, i) => items.push({ buf: toBuf(fr, BANNERS[0]), label: `${n.replace(/_/g, "-")}${S[n].length > 1 ? " " + (i + 1) : ""}`, scale: 6 }));
+  // 1x scene: new sprites on grass among approved ones (city, village, dungeon) and ships on the sea; then at 3x.
+  const scene = new P.Buf(300, 44);
+  scene.rect(0, 0, 300, 44, [98, 170, 84]);
+  scene.rect(232, 0, 300, 44, [60, 140, 190]);
+  scene.rect(228, 0, 232, 44, [232, 210, 150]);
+  const land = ["city_human", ...NEW.filter((n) => !n.startsWith("ship")), "village", "dungeon"];
+  land.forEach((n, i) => scene.sprite(toBuf(S[n][0], BANNERS[i % 3]), 4 + Math.floor(i / 2) * 22, i % 2 ? 24 : 2));
+  ["ship", "ship_war", "ship_corsair"].forEach((n, i) => scene.sprite(toBuf(S[n][0], BANNERS[1]), 236 + i * 20, i % 2 ? 24 : 6));
   const scenes = P.sheet([{ buf: scene, label: "1x on terrain", scale: 1 }, { buf: scene, label: "same at 3x", scale: 3 }], { cols: 1 });
-  P.save(P.sheet([P.sheet(items, { cols: 8 }), scenes], { cols: 1, scale: 1 }), path.join(__dirname, "atlas.png"));
-  // Animation GIF: all two-frame sprites side by side.
-  const anim = names.filter((n) => S[n].length > 1);
-  const gifFrames = [0, 1].map((fi) => {
-    const b = new P.Buf(anim.length * 26, 26); b.rect(0, 0, b.w, b.h, [98, 170, 84]);
-    anim.forEach((n, i) => b.sprite(toBuf(S[n][fi], BANNERS[0]), i * 26 + 1, 1));
+  P.save(P.sheet([P.sheet(items, { cols: 10 }), scenes], { cols: 1, scale: 1 }), path.join(__dirname, "atlas.png"));
+  // Animation GIF: the animated new sprites, 4 steps so the 4-frame rift completes one turn.
+  const anim = NEW.filter((n) => S[n].length > 1);
+  const gifFrames = [0, 1, 2, 3].map((fi) => {
+    const b = new P.Buf(anim.length * 20, 20); b.rect(0, 0, b.w, b.h, [98, 170, 84]);
+    anim.forEach((n, i) => b.sprite(toBuf(S[n][fi % S[n].length], BANNERS[0]), i * 20 + 2, 2));
     return b.scaled(3);
   });
   require("fs").writeFileSync(path.join(__dirname, "atlas.gif"), P.gif(gifFrames, { delay: 350 }));
+  if (!EMIT) { console.log("preview only (new sprites:", NEW.length, ") - run with --emit to write web/src/map/pixelSpritesData.ts"); return; }
   // The web app's copy of the grids.
   const pal = Object.entries(PAL).map(([k, v]) => `  ${/^\d/.test(k) ? JSON.stringify(k) : k}: [${v.join(", ")}],`).join("\n");
   const spr = Object.entries(S).map(([n, fs]) => `  ${n}: [\n${fs.map((f) => `    [\n${f.map((r) => `      ${JSON.stringify(r)},`).join("\n")}\n    ],`).join("\n")}\n  ],`).join("\n");
@@ -340,5 +512,5 @@ if (require.main === module) {
     `// One char per pixel: "." is clear, "B"/"b" take the faction banner colour, other chars come from PAL.\n\n` +
     `export const PAL: Record<string, [number, number, number]> = {\n${pal}\n};\n\n` +
     `export const SPRITES = {\n${spr}\n} satisfies Record<string, string[][]>;\n`);
-  console.log("sprites:", names.length, "frames:", items.length - 5);
+  console.log("emitted sprites:", names.length);
 }

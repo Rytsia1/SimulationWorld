@@ -3,7 +3,9 @@
 
 import { spriteDataUrl, spriteGrid, type SpriteId } from '../map/pixelSprites';
 
-export type BadgeId = 'crown' | 'swords' | 'crystal' | 'dragon' | 'ruins' | 'skull';
+export type BadgeId =
+  | 'crown' | 'swords' | 'crystal' | 'dragon' | 'ruins' | 'skull'
+  | 'halo' | 'relic' | 'dagger' | 'horns' | 'mask' | 'moon' | 'scale';
 
 /** 12x12 pixel badge (art-preview/icons.js) shown at 1x beside text. */
 export function PixelIcon({ name, title }: { name: BadgeId; title?: string }) {
@@ -52,24 +54,64 @@ export function BiomeBanner({ biome }: { biome: string | null | undefined }) {
   );
 }
 
-export type PortraitId = 'human' | 'elf' | 'dwarf' | 'dragonborn' | 'halfling' | 'tiefling' | 'lich';
+export type PortraitId =
+  | 'human' | 'elf' | 'dwarf' | 'dragonborn' | 'halfling' | 'tiefling' | 'lich'
+  | 'aasimar' | 'orc' | 'demon' | 'devil' | 'angel' | 'ascended' | 'vampire' | 'lycan';
 
-/** Closest portrait for a race name; subraces and half-races fold into their parent look. */
-export function portraitId(race: string | null | undefined, isLich = false): PortraitId {
-  if (isLich) return 'lich';
-  const r = (race ?? '').toLowerCase();
-  if (r.includes('lich') || r.includes('undead')) return 'lich';
+export interface PortraitOpts {
+  lich?: boolean;
+  /** Completed MORTAL_ASCENSION or carries the Ascended flag. */
+  ascended?: boolean;
+  /** Visible supernatural affliction: 'VAMPIRE' or 'LYCANTHROPE' (werewolf, werebear...). */
+  affliction?: string | null;
+  /** Planar standing, e.g. 'ARCHANGEL', 'ARCHDEVIL', 'DEMON_LORD'. */
+  planarRole?: string | null;
+}
+
+/**
+ * Closest portrait. Identity overrides race in this order: ascended, lich, vampire/lycan, planar being, then race
+ * (subraces and half-races fold into their parent look). The second argument may still be the old `isLich` flag.
+ */
+export function portraitId(race: string | null | undefined, opts: boolean | PortraitOpts = {}): PortraitId {
+  const o: PortraitOpts = typeof opts === 'boolean' ? { lich: opts } : opts;
+  if (o.ascended) return 'ascended';
+  const r = `${race ?? ''} ${o.planarRole ?? ''}`.toLowerCase();
+  if (o.lich || r.includes('lich') || r.includes('undead')) return 'lich';
+  const aff = (o.affliction ?? '').toLowerCase();
+  if (aff.includes('vampire')) return 'vampire';
+  if (aff.includes('lycan') || aff.includes('were')) return 'lycan';
+  if (/angel|celestial/.test(r)) return 'angel';
+  if (/devil|hell/.test(r)) return 'devil';
+  if (/demon|cambion|abyss/.test(r)) return 'demon';
+  if (r.includes('aasimar')) return 'aasimar';
+  if (r.includes('orc')) return 'orc';
   if (r.includes('elf')) return 'elf';
   if (r.includes('dwarf')) return 'dwarf';
   if (r.includes('dragonborn')) return 'dragonborn';
   if (r.includes('halfling')) return 'halfling';
-  if (r.includes('tiefling') || r.includes('devil') || r.includes('demon')) return 'tiefling';
+  if (r.includes('tiefling')) return 'tiefling';
   return 'human';
 }
 
 /** Framed portrait, scaled with hard pixels; keep `size` a multiple of 32 so every art pixel is the same size. */
-export function PixelPortrait({ race, lich = false, size = 64 }: { race: string | null | undefined; lich?: boolean; size?: number }) {
-  const id = portraitId(race, lich);
+export function PixelPortrait({
+  race,
+  lich = false,
+  ascended = false,
+  affliction = null,
+  planarRole = null,
+  portraitOverride,
+  size = 64,
+}: {
+  race: string | null | undefined;
+  lich?: boolean;
+  ascended?: boolean;
+  affliction?: string | null;
+  planarRole?: string | null;
+  portraitOverride?: PortraitId;
+  size?: number;
+}) {
+  const id = portraitOverride ?? portraitId(race, { lich, ascended, affliction, planarRole });
   return (
     <img
       src={`assets/portraits/${id}.png`}
