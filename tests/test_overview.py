@@ -37,6 +37,8 @@ KEYS = {
     "soulContracts",
     "celestialHosts",
     "infernalPacts",
+    "pirateHavens",
+    "mercenaryCompanies",
     "rifts",
     "deadMagicZones",
     "leyLines",

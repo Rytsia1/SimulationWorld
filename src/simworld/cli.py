@@ -304,6 +304,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_pln.add_argument("--plane", type=str, default=None, choices=["NINE_HELLS", "THE_ABYSS", "CELESTIAL_REALMS"], help="Filter Planar Lords by plane")
     p_pln.add_argument("--json", action="store_true", help="Emit JSON output")
 
+    # 30. corsairs (Pirate Havens, Corsairs, Privateers & Free Mercenary Companies)
+    p_cor = sub.add_parser("corsairs", help="Inspect Pirate Havens, Corsair Captains, Privateers & Free Mercenary Companies.")
+    p_cor.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_cor.add_argument("--json", action="store_true", help="Emit JSON output")
+
     return parser
 
 
@@ -1114,6 +1119,63 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\n[PLANAR ARTIFACTS ({len(planar_arts)})]")
             for pa in planar_arts:
                 print(f"  #{pa['id']} {pa['name']} ({pa['archetype']} | {pa['planar_origin']} | {pa['status']}) — {pa['creator_name']}")
+        return 0
+
+    if args.command == "corsairs":
+        import sqlite3
+
+        conn = sqlite3.connect(args.db)
+        conn.row_factory = sqlite3.Row
+        try:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            fac_names = {
+                int(r["id"]): str(r["name"])
+                for r in conn.execute("SELECT id, name FROM factions").fetchall()
+            } if "factions" in tables else {}
+            havens: list[dict[str, object]] = []
+            if "pirate_havens" in tables:
+                for row in conn.execute("SELECT * FROM pirate_havens ORDER BY id ASC").fetchall():
+                    d = dict(row)
+                    d["captain_traits"] = json.loads(d.pop("captain_traits_json", "[]") or "[]")
+                    d["captain_flaws"] = json.loads(d.pop("captain_flaws_json", "[]") or "[]")
+                    d["history"] = json.loads(d.pop("history_json", "[]") or "[]")
+                    d["sponsor_faction_name"] = fac_names.get(int(d["sponsor_faction_id"])) if d.get("sponsor_faction_id") else None
+                    havens.append(d)
+            mercs: list[dict[str, object]] = []
+            if "mercenary_companies" in tables:
+                for row in conn.execute("SELECT * FROM mercenary_companies ORDER BY id ASC").fetchall():
+                    d = dict(row)
+                    d["captain_traits"] = json.loads(d.pop("captain_traits_json", "[]") or "[]")
+                    d["captain_flaws"] = json.loads(d.pop("captain_flaws_json", "[]") or "[]")
+                    d["history"] = json.loads(d.pop("history_json", "[]") or "[]")
+                    d["hired_by_faction_name"] = fac_names.get(int(d["hired_by_faction_id"])) if d.get("hired_by_faction_id") else None
+                    mercs.append(d)
+        finally:
+            conn.close()
+
+        if args.json:
+            print(json.dumps({"pirateHavens": havens, "mercenaryCompanies": mercs}, indent=2))
+            return 0
+
+        print(f"=== CORSAIRS & FREE MERCENARY COMPANIES ({len(havens)} Pirate Havens | {len(mercs)} Free Companies) ===")
+        if havens:
+            print("\n[PIRATE HAVENS & CORSAIR FLEETS]")
+            for h in havens:
+                sp = f" | Sponsor: {h['sponsor_faction_name']}" if h["sponsor_faction_name"] else ""
+                print(
+                    f"  #{h['id']} {h['name']} ({int(float(h['x']))},{int(float(h['y']))}) | {h['status']} | "
+                    f"Captain {h['captain_name']} ({h['captain_race']}) | Fleet {h['fleet_strength']} | "
+                    f"Plunder {h['plunder']} | Raids {h['raids_conducted']}{sp}"
+                )
+        if mercs:
+            print("\n[FREE MERCENARY COMPANIES]")
+            for m in mercs:
+                emp = f" | Hired by: {m['hired_by_faction_name']}" if m["hired_by_faction_name"] else ""
+                print(
+                    f"  #{m['id']} {m['name']} ('{m['motto']}') | {m['status']} | "
+                    f"Captain {m['captain_name']} ({m['captain_race']}) | Str {m['strength']} | "
+                    f"Rep {m['reputation']} | Wars {m['wars_fought']} | Betrayals {m['betrayals_count']}{emp}"
+                )
         return 0
 
     return 1

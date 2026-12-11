@@ -596,6 +596,23 @@ def settle_soul_contract_on_death(world: World, char: Character, emit: EmitFn) -
             )
 
 
+def _active_soul_contracts(world: World) -> list[PersonalSoulContract]:
+    sdict = world.soul_contracts
+    if not sdict:
+        return []
+    cached: list[PersonalSoulContract] | None = world.__dict__.get("_active_sc_list")
+    seen: int = world.__dict__.get("_active_sc_len", -1)
+    if cached is None or seen != len(sdict):
+        live = [sc for sc in sdict.values() if sc.status == "ACTIVE"]
+        world.__dict__["_active_sc_list"] = live
+        world.__dict__["_active_sc_len"] = len(sdict)
+        return live
+    live = [sc for sc in cached if sc.status == "ACTIVE"]
+    if len(live) != len(cached):
+        world.__dict__["_active_sc_list"] = live
+    return live
+
+
 def _resolve_due_soul_contracts(
     world: World,
     rng: random.Random,
@@ -603,8 +620,11 @@ def _resolve_due_soul_contracts(
     kill_char_fn: KillCharFn,
 ) -> None:
     """Evaluate active PersonalSoulContracts for Legal Loopholes, Mercy Redemption, or Collection."""
+    active_scs = _active_soul_contracts(world)
+    if not active_scs:
+        return
     mercy_lord = pick_archangel(world, rng, prefer_aspect="MERCY")
-    for sc in list(world.soul_contracts.values()):
+    for sc in active_scs:
         if sc.status != "ACTIVE":
             continue
         char = world.characters.get(sc.character_id)

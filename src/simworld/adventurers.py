@@ -687,6 +687,23 @@ def _retire_legendary_party(
     )
 
 
+def _active_parties(world: World) -> list[AdventuringParty]:
+    pdict = world.adventuring_parties
+    if not pdict:
+        return []
+    cached: list[AdventuringParty] | None = world.__dict__.get("_active_parties_list")
+    seen: int = world.__dict__.get("_active_parties_len", -1)
+    if cached is None or seen != len(pdict):
+        live = [p for p in pdict.values() if p.active]
+        world.__dict__["_active_parties_list"] = live
+        world.__dict__["_active_parties_len"] = len(pdict)
+        return live
+    live = [p for p in cached if p.active]
+    if len(live) != len(cached):
+        world.__dict__["_active_parties_list"] = live
+    return live
+
+
 def update_adventuring_parties(
     world: World,
     rng: random.Random,
@@ -695,7 +712,7 @@ def update_adventuring_parties(
 ) -> None:
     """Yearly tick for multiple concurrent cross-race Adventuring Parties (travel, quests, aging & formation)."""
     # 1. Advance existing active parties (at most 5 -> ultra-fast O(5)!)
-    for party in sorted((p for p in world.adventuring_parties.values() if p.active), key=lambda p: p.id):
+    for party in sorted(_active_parties(world), key=lambda p: p.id):
         members = _party_members(world, party)
         if not members:
             party.active = False

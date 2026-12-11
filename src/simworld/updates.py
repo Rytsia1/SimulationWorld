@@ -85,6 +85,10 @@ def serialize_settlement_snapshot(ss: SettlementSnapshot) -> dict[str, Any]:
         "angelicSanctuary": ss.angelic_sanctuary,
         "rulerPlanarMark": ss.ruler_planar_mark,
         "rulerPlanarPatron": ss.ruler_planar_patron,
+        "isPirateRepublic": ss.is_pirate_republic,
+        "isMercenaryPrincipality": ss.is_mercenary_principality,
+        "pirateThreat": ss.pirate_threat,
+        "hiredMercenaryName": ss.hired_mercenary_name,
     }
 
 

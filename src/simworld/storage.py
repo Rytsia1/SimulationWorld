@@ -192,6 +192,52 @@ CREATE TABLE IF NOT EXISTS soul_contracts (
     resolution_note TEXT
 );
 
+CREATE TABLE IF NOT EXISTS pirate_havens (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    founded_year INTEGER NOT NULL,
+    captain_name TEXT NOT NULL,
+    captain_race TEXT NOT NULL,
+    captain_traits_json TEXT NOT NULL DEFAULT '[]',
+    captain_flaws_json TEXT NOT NULL DEFAULT '[]',
+    captain_ambition TEXT NOT NULL DEFAULT '',
+    fleet_strength REAL NOT NULL DEFAULT 45.0,
+    plunder REAL NOT NULL DEFAULT 0.0,
+    raids_conducted INTEGER NOT NULL DEFAULT 0,
+    sponsor_faction_id INTEGER,
+    sponsor_until_year INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'ACTIVE',
+    resolved_year INTEGER,
+    republic_settlement_id INTEGER,
+    history_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS mercenary_companies (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    motto TEXT NOT NULL,
+    founded_year INTEGER NOT NULL,
+    home_settlement_id INTEGER,
+    captain_name TEXT NOT NULL,
+    captain_race TEXT NOT NULL,
+    captain_traits_json TEXT NOT NULL DEFAULT '[]',
+    captain_flaws_json TEXT NOT NULL DEFAULT '[]',
+    captain_ambition TEXT NOT NULL DEFAULT '',
+    strength REAL NOT NULL DEFAULT 55.0,
+    reputation REAL NOT NULL DEFAULT 50.0,
+    treasury REAL NOT NULL DEFAULT 120.0,
+    hired_by_faction_id INTEGER,
+    hired_war_id INTEGER,
+    contract_until_year INTEGER NOT NULL DEFAULT 0,
+    wars_fought INTEGER NOT NULL DEFAULT 0,
+    betrayals_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'IDLE',
+    principality_faction_id INTEGER,
+    history_json TEXT NOT NULL DEFAULT '[]'
+);
+
 CREATE TABLE IF NOT EXISTS artifacts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1946,6 +1992,81 @@ def save_simulation(
                             sc.resolution_note,
                         )
                         for sc in sorted(world.soul_contracts.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.pirate_havens:
+                conn.executemany(
+                    """
+                    INSERT INTO pirate_havens (
+                        id, name, x, y, founded_year, captain_name, captain_race,
+                        captain_traits_json, captain_flaws_json, captain_ambition,
+                        fleet_strength, plunder, raids_conducted, sponsor_faction_id,
+                        sponsor_until_year, status, resolved_year, republic_settlement_id, history_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            h.id,
+                            h.name,
+                            h.x,
+                            h.y,
+                            h.founded_year,
+                            h.captain_name,
+                            h.captain_race,
+                            json.dumps(h.captain_traits),
+                            json.dumps(h.captain_flaws),
+                            h.captain_ambition,
+                            round(h.fleet_strength, 1),
+                            round(h.plunder, 1),
+                            h.raids_conducted,
+                            h.sponsor_faction_id,
+                            h.sponsor_until_year,
+                            h.status,
+                            h.resolved_year,
+                            h.republic_settlement_id,
+                            json.dumps(h.history),
+                        )
+                        for h in sorted(world.pirate_havens.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.mercenary_companies:
+                conn.executemany(
+                    """
+                    INSERT INTO mercenary_companies (
+                        id, name, motto, founded_year, home_settlement_id, captain_name, captain_race,
+                        captain_traits_json, captain_flaws_json, captain_ambition,
+                        strength, reputation, treasury, hired_by_faction_id, hired_war_id,
+                        contract_until_year, wars_fought, betrayals_count, status,
+                        principality_faction_id, history_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            mc.id,
+                            mc.name,
+                            mc.motto,
+                            mc.founded_year,
+                            mc.home_settlement_id,
+                            mc.captain_name,
+                            mc.captain_race,
+                            json.dumps(mc.captain_traits),
+                            json.dumps(mc.captain_flaws),
+                            mc.captain_ambition,
+                            round(mc.strength, 1),
+                            round(mc.reputation, 1),
+                            round(mc.treasury, 1),
+                            mc.hired_by_faction_id,
+                            mc.hired_war_id,
+                            mc.contract_until_year,
+                            mc.wars_fought,
+                            mc.betrayals_count,
+                            mc.status,
+                            mc.principality_faction_id,
+                            json.dumps(mc.history),
+                        )
+                        for mc in sorted(world.mercenary_companies.values(), key=lambda x: x.id)
                     ],
                 )
 
@@ -3950,6 +4071,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
         serialize_pantheon,
         serialize_celestial_hosts,
         serialize_infernal_pacts,
+        serialize_mercenary_companies,
+        serialize_pirate_havens,
         serialize_planar_lords,
         serialize_soul_contracts,
         serialize_urban_districts,
@@ -4032,6 +4155,10 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "angelicSanctuary": ss.angelic_sanctuary,
                 "rulerPlanarMark": ss.ruler_planar_mark,
                 "rulerPlanarPatron": ss.ruler_planar_patron,
+                "isPirateRepublic": ss.is_pirate_republic,
+                "isMercenaryPrincipality": ss.is_mercenary_principality,
+                "pirateThreat": ss.pirate_threat,
+                "hiredMercenaryName": ss.hired_mercenary_name,
             }
         )
 
@@ -4113,6 +4240,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
             "soulContracts": serialize_soul_contracts(world),
             "celestialHosts": serialize_celestial_hosts(world),
             "infernalPacts": serialize_infernal_pacts(world),
+            "pirateHavens": serialize_pirate_havens(world),
+            "mercenaryCompanies": serialize_mercenary_companies(world),
             "cultures": serialize_cultures(world),
             "languages": serialize_languages(world),
             "socialNetwork": {

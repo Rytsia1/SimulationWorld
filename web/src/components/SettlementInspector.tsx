@@ -268,7 +268,7 @@ export function SettlementInspector({
                   )}
                 </div>
               )}
-              {(settlement.hasInfernalPact || settlement.divineTyranny || settlement.angelicSanctuary) && (
+              {(settlement.hasInfernalPact || settlement.divineTyranny || settlement.angelicSanctuary || settlement.isPirateRepublic || settlement.isMercenaryPrincipality || settlement.pirateThreat || settlement.hiredMercenaryName) && (
                 <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-semibold">
                   {settlement.hasInfernalPact && (
                     <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
@@ -283,6 +283,26 @@ export function SettlementInspector({
                   {settlement.angelicSanctuary && (
                     <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-teal)', color: 'var(--accent-teal)' }}>
                       Angelic Sanctuary
+                    </span>
+                  )}
+                  {settlement.isPirateRepublic && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      Pirate Republic
+                    </span>
+                  )}
+                  {settlement.isMercenaryPrincipality && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-violet)', color: 'var(--accent-violet)' }}>
+                      Mercenary Principality
+                    </span>
+                  )}
+                  {settlement.pirateThreat && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      Corsair Raids Active
+                    </span>
+                  )}
+                  {settlement.hiredMercenaryName && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                      Mercs: {settlement.hiredMercenaryName}
                     </span>
                   )}
                 </div>

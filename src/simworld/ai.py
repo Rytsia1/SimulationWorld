@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 
+from simworld.ambitions import AMBITION_CATALOG, FLAW_CATALOG, PERSONALITY_TRAIT_CATALOG
 from simworld.models import Biome, Character, Settlement, World
 from simworld.races import get_race_spec
 
@@ -25,14 +26,16 @@ def choose_ruler_action(
     ruler: Character,
     rng: random.Random,
     max_active_settlements: int = 16,
+    living_settlements: list[Settlement] | None = None,
 ) -> tuple[str, dict[str, float]]:
     """Compute Utility Scores for all feasible actions and return the winning action."""
-    courage = ruler.trait("courage")
-    cunning = ruler.trait("cunning")
-    ambition = ruler.trait("ambition")
-    caution = ruler.trait("caution")
-    empathy = ruler.trait("empathy")
-    curiosity = ruler.trait("curiosity")
+    tr = ruler.traits
+    courage = tr.get("courage", 0.5)
+    cunning = tr.get("cunning", 0.5)
+    ambition = tr.get("ambition", 0.5)
+    caution = tr.get("caution", 0.5)
+    empathy = tr.get("empathy", 0.5)
+    curiosity = tr.get("curiosity", 0.5)
 
     food_ratio = settlement.food / max(settlement.population, 1)
     years_to_migration = 60 - (world.year % 60)
@@ -41,7 +44,9 @@ def choose_ruler_action(
     shielded = world.settlement_is_dragon_shielded(settlement)
     region = world.regions[settlement.region_id]
 
-    living_others = [s for s in world.settlements.values() if s.alive and s.id != settlement.id]
+    all_living = living_settlements if living_settlements is not None else [s for s in world.settlements.values() if s.alive]
+    sid = settlement.id
+    living_others = [s for s in all_living if s.alive and s.id != sid]
     has_world_map = world.world_map is not None
     if has_world_map:
         has_unsettled = True
@@ -179,13 +184,28 @@ def choose_ruler_action(
     else:
         scores["RAID_CONQUER"] = -1.0
 
-    # Apply Personality Traits, Psychological Complexes/Flaws & Active Ambition biases
-    from simworld.ambitions import get_character_action_biases
-
-    psych_biases = get_character_action_biases(ruler)
-    for act, bias in psych_biases.items():
-        if act in scores and scores[act] > -0.5:
-            scores[act] += bias
+    # Apply Personality Traits, Psychological Complexes/Flaws & Active Ambition biases in-place (zero dict alloc)
+    for tid in ruler.personality_traits:
+        spec_pt = PERSONALITY_TRAIT_CATALOG.get(tid)
+        if spec_pt is not None:
+            for act, bias in spec_pt.ai_biases:
+                sc = scores.get(act, -1.0)
+                if sc > -0.5:
+                    scores[act] = sc + bias
+    for fid in ruler.flaws:
+        spec_fl = FLAW_CATALOG.get(fid)
+        if spec_fl is not None:
+            for act, bias in spec_fl.ai_biases:
+                sc = scores.get(act, -1.0)
+                if sc > -0.5:
+                    scores[act] = sc + bias
+    if ruler.ambition_id and ruler.ambition_status == "ACTIVE":
+        spec_amb = AMBITION_CATALOG.get(ruler.ambition_id)
+        if spec_amb is not None:
+            for act, bias in spec_amb.ai_biases:
+                sc = scores.get(act, -1.0)
+                if sc > -0.5:
+                    scores[act] = sc + bias
 
     # Deterministic slight jitter so rulers don't stay locked into a single action forever
     jittered = {

@@ -21,6 +21,7 @@ const TABS = [
   'Houses',
   'Culture & Faith',
   'Guilds & Orders',
+  'Corsairs & Mercs',
   'Arcane & Lore',
   'Planar Realms',
   'History & Memory',
@@ -563,6 +564,125 @@ function Guilds(p: OverviewDrawerProps) {
   );
 }
 
+function CorsairsMercs(p: OverviewDrawerProps) {
+  const meta = p.dataset.metadata;
+  const havens = (meta.pirateHavens ?? []).filter((h) => h.foundedYear <= p.currentYear);
+  const mercs = meta.mercenaryCompanies ?? [];
+
+  return (
+    <div className="space-y-4">
+      <Section title={`Pirate Havens & Corsair Fleets (${havens.length})`}>
+        {havens.length === 0 && <Empty>No Pirate Havens have emerged on the seas yet.</Empty>}
+        {havens.map((h) => (
+          <div key={h.id} className="rounded border p-2 space-y-1" style={card}>
+            <div className="flex items-center justify-between gap-2 text-[12px] font-semibold">
+              <span className="truncate" style={{ color: h.status === 'PRIVATEER' ? 'var(--accent-gold)' : h.status === 'PIRATE_REPUBLIC' ? 'var(--accent-teal)' : 'var(--accent-crimson)' }}>
+                {h.name}
+              </span>
+              <span className="shrink-0 rounded border px-1 py-px text-[9px] uppercase" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
+                {h.status.replace(/_/g, ' ')}
+              </span>
+            </div>
+            <div className="text-[11px]" style={secondary}>
+              Captain {h.captainName} ({h.captainRace}) · Ambition: {h.captainAmbition}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {h.captainFlaws.map((f) => (
+                <span key={f} className="rounded border px-1 py-px text-[9px] font-semibold" style={{ borderColor: 'var(--accent-violet)', color: 'var(--accent-violet)' }}>
+                  {f}
+                </span>
+              ))}
+              {h.captainTraits.map((t) => (
+                <span key={t} className="rounded border px-1 py-px text-[9px]" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
+                  {t}
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-3 text-[10px]" style={muted}>
+              <span>Fleet {Math.round(h.fleetStrength)}</span>
+              <span>Plunder {fmt(h.plunder)}</span>
+              <span>Raids {h.raidsConducted}</span>
+              <span>({Math.round(h.x)}, {Math.round(h.y)})</span>
+            </div>
+            {h.sponsorFactionName && (
+              <div className="text-[10px] font-semibold" style={{ color: 'var(--accent-gold)' }}>
+                Letter of Marque: {h.sponsorFactionName} (until Yr {h.sponsorUntilYear})
+              </div>
+            )}
+            {h.republicSettlementId && (
+              <button type="button" onClick={() => p.onSelectSettlement(h.republicSettlementId as number)} className="text-[10px] underline decoration-dotted" style={{ color: 'var(--accent-teal)' }}>
+                Inspect Free Republic Settlement →
+              </button>
+            )}
+            {h.history.length > 0 && (
+              <div className="truncate text-[10px]" style={muted} title={h.history[h.history.length - 1]}>
+                Latest: {h.history[h.history.length - 1]}
+              </div>
+            )}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Free Mercenary Companies (${mercs.length})`}>
+        {mercs.length === 0 && <Empty>No Free Mercenary Companies recorded.</Empty>}
+        {mercs.map((m) => (
+          <div key={m.id} className="rounded border p-2 space-y-1" style={card}>
+            <div className="flex items-center justify-between gap-2 text-[12px] font-semibold">
+              <span className="truncate" style={{ color: 'var(--accent-gold)' }}>{m.name}</span>
+              <span
+                className="shrink-0 rounded border px-1 py-px text-[9px] uppercase"
+                style={{
+                  borderColor: m.status === 'HIRED' ? 'var(--accent-teal)' : m.status === 'PRINCIPALITY' ? 'var(--accent-violet)' : 'var(--border-strong)',
+                  color: m.status === 'HIRED' ? 'var(--accent-teal)' : m.status === 'PRINCIPALITY' ? 'var(--accent-violet)' : 'var(--text-secondary)',
+                }}
+              >
+                {m.status}
+              </span>
+            </div>
+            <div className="text-[10px] italic" style={muted}>&ldquo;{m.motto}&rdquo;</div>
+            <div className="text-[11px]" style={secondary}>
+              Captain {m.captainName} ({m.captainRace}) · Ambition: {m.captainAmbition}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {m.captainFlaws.map((f) => (
+                <span key={f} className="rounded border px-1 py-px text-[9px] font-semibold" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                  {f}
+                </span>
+              ))}
+              {m.captainTraits.map((t) => (
+                <span key={t} className="rounded border px-1 py-px text-[9px]" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>
+                  {t}
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-3 text-[10px]" style={muted}>
+              <span>Strength {Math.round(m.strength)}</span>
+              <span>Loyalty Rep {Math.round(m.reputation)}</span>
+              <span>Wars {m.warsFought}</span>
+              <span>Betrayals {m.betrayalsCount}</span>
+            </div>
+            {m.hiredByFactionName && (
+              <div className="text-[10px] font-semibold" style={{ color: 'var(--accent-teal)' }}>
+                Under Contract: {m.hiredByFactionName} (until Yr {m.contractUntilYear})
+              </div>
+            )}
+            {m.principalityFactionName && (
+              <div className="text-[10px] font-semibold" style={{ color: 'var(--accent-violet)' }}>
+                Seized Realm: {m.principalityFactionName}
+              </div>
+            )}
+            {m.history.length > 0 && (
+              <div className="truncate text-[10px]" style={muted} title={m.history[m.history.length - 1]}>
+                Latest: {m.history[m.history.length - 1]}
+              </div>
+            )}
+          </div>
+        ))}
+      </Section>
+    </div>
+  );
+}
+
 function PlanarRealms(p: OverviewDrawerProps) {
   const meta = p.dataset.metadata;
   const frame = frameAt(p.dataset, p.currentYear);
@@ -780,6 +900,7 @@ export function OverviewDrawer(props: OverviewDrawerProps) {
         {tab === 'Houses' && <Houses {...props} />}
         {tab === 'Culture & Faith' && <Culture {...props} />}
         {tab === 'Guilds & Orders' && <Guilds {...props} />}
+        {tab === 'Corsairs & Mercs' && <CorsairsMercs {...props} />}
         {tab === 'Arcane & Lore' && <ArcaneLore {...props} />}
         {tab === 'Planar Realms' && <PlanarRealms {...props} />}
         {tab === 'History & Memory' && <HistoryMemory {...props} />}

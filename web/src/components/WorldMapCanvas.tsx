@@ -35,6 +35,7 @@ import {
   drawMigrations,
   drawNotables,
   drawParties,
+  drawPirateHavens,
   drawPulses,
   drawQuests,
   drawSeaLanes,
@@ -312,9 +313,11 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
         if (P.layers.arcane) drawArcane(scene);
         if (P.layers.dungeons) drawDungeons(scene);
         if (P.layers.institutions) drawInstitutionsAndRuins(scene);
+        if (P.layers.dungeons || P.layers.ships) drawPirateHavens(scene);
       } else if (P.mode === 'trade') {
         if (P.layers.lanes) drawSeaLanes(scene);
         drawTrade(scene);
+        drawPirateHavens(scene);
         if (P.layers.migrations) drawMigrations(scene);
       } else if (P.mode === 'diplomacy') {
         drawDiplomacy(scene);

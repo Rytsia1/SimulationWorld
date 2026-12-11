@@ -458,6 +458,54 @@ export interface InfernalPactInfo {
   lordName?: string | null;
 }
 
+export interface PirateHavenInfo {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  foundedYear: number;
+  captainName: string;
+  captainRace: string;
+  captainTraits: string[];
+  captainFlaws: string[];
+  captainAmbition: string;
+  fleetStrength: number;
+  plunder: number;
+  raidsConducted: number;
+  sponsorFactionId: number | null;
+  sponsorFactionName: string | null;
+  sponsorUntilYear: number;
+  status: 'ACTIVE' | 'PRIVATEER' | 'PIRATE_REPUBLIC' | 'PURGED' | string;
+  resolvedYear: number | null;
+  republicSettlementId: number | null;
+  history: string[];
+}
+
+export interface MercenaryCompanyInfo {
+  id: number;
+  name: string;
+  motto: string;
+  foundedYear: number;
+  homeSettlementName: string | null;
+  captainName: string;
+  captainRace: string;
+  captainTraits: string[];
+  captainFlaws: string[];
+  captainAmbition: string;
+  strength: number;
+  reputation: number;
+  treasury: number;
+  hiredByFactionId: number | null;
+  hiredByFactionName: string | null;
+  hiredWarId: number | null;
+  contractUntilYear: number;
+  warsFought: number;
+  betrayalsCount: number;
+  status: 'IDLE' | 'HIRED' | 'MUTINOUS' | 'PRINCIPALITY' | 'DISBANDED' | string;
+  principalityFactionName: string | null;
+  history: string[];
+}
+
 export interface NobleHouseSummary {
   name: string;
   race: string;
@@ -592,6 +640,8 @@ export interface WorldMetadata {
   soulContracts?: SoulContractInfo[];
   celestialHosts?: CelestialHostInfo[];
   infernalPacts?: InfernalPactInfo[];
+  pirateHavens?: PirateHavenInfo[];
+  mercenaryCompanies?: MercenaryCompanyInfo[];
   cultures?: CultureProfile[];
   ages?: HistoricalAge[];
 }
@@ -788,6 +838,10 @@ export interface SettlementFrame {
   angelicSanctuary?: boolean;
   rulerPlanarMark?: string | null;
   rulerPlanarPatron?: string | null;
+  isPirateRepublic?: boolean;
+  isMercenaryPrincipality?: boolean;
+  pirateThreat?: boolean;
+  hiredMercenaryName?: string | null;
 }
 
 export interface SnapshotFrame {
@@ -960,6 +1014,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'FALLEN_ZEALOT_TYRANT' ||
     upper === 'ARCHANGEL_FALLEN' ||
     upper === 'SOUL_COLLECTED' ||
+    upper === 'PIRATE_RAID' ||
+    upper === 'PIRATE_HAVEN_PURGED' ||
+    upper === 'MERCENARY_BETRAYAL' ||
+    upper === 'MERCENARY_CITY_SEIZED' ||
     upper === 'COURT_ASSASSINATION' ||
     upper === 'ASSASSINATION_FOILED' ||
     upper === 'HOUSE_RIVALRY' ||
@@ -1027,6 +1085,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'ANGELIC_SANCTUARY' ||
     upper === 'SOUL_CONTRACT_LOOPHOLE' ||
     upper === 'SOUL_CONTRACT_REDEEMED' ||
+    upper === 'PIRATE_HAVEN_FOUNDED' ||
+    upper === 'PIRATE_REPUBLIC_FOUNDED' ||
+    upper === 'PRIVATEER_COMMISSIONED' ||
+    upper === 'MERCENARY_HIRED' ||
     upper === 'TRAIT_EVENT' ||
     upper === 'CHARACTER_CHANGED'
   ) {

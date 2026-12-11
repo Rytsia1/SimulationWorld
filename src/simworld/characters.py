@@ -816,18 +816,35 @@ def update_social_network_5y(
     if not living_sts:
         return 0
 
-    # Single pass over social_network: deactivate dead ties & build O(1) active lookup maps
+    # Single pass over active social ties only (prune dead ties permanently from active cache!)
     active_count: dict[int, int] = {}
     active_pair_map: dict[tuple[int, int, RelationshipType], CharacterRelationship] = {}
     chars = world.characters
-    for rel in world.social_network.values():
-        if not isinstance(rel, CharacterRelationship) or not rel.active:
+    sn = world.social_network
+    cached_rels: list[CharacterRelationship] | None = world.__dict__.get("_sn_active_list")
+    seen_len: int = world.__dict__.get("_sn_seen_len", -1)
+    if cached_rels is None or seen_len > len(sn):
+        source_rels = [r for r in sn.values() if isinstance(r, CharacterRelationship) and r.active]
+    else:
+        source_rels = cached_rels
+        if len(sn) > seen_len:
+            # Append any newly added ties since last 5y pass
+            existing_ids = {r.id for r in source_rels}
+            for rid in range(max(1, seen_len), len(sn) + 10):
+                r = sn.get(rid)
+                if isinstance(r, CharacterRelationship) and r.active and r.id not in existing_ids:
+                    source_rels.append(r)
+                    existing_ids.add(r.id)
+    still_active: list[CharacterRelationship] = []
+    for rel in source_rels:
+        if not rel.active:
             continue
         ca = chars.get(rel.char_a_id)
         cb = chars.get(rel.char_b_id)
         if not (ca and cb and ca.alive and cb.alive):
             rel.active = False
             continue
+        still_active.append(rel)
         active_count[rel.char_a_id] = active_count.get(rel.char_a_id, 0) + 1
         active_count[rel.char_b_id] = active_count.get(rel.char_b_id, 0) + 1
         key = (
@@ -836,6 +853,8 @@ def update_social_network_5y(
             else (min(rel.char_a_id, rel.char_b_id), max(rel.char_a_id, rel.char_b_id), rel.rel_type)
         )
         active_pair_map[key] = rel
+    world.__dict__["_sn_active_list"] = still_active
+    world.__dict__["_sn_seen_len"] = len(sn)
 
     def _fast_upsert(
         ca_id: int,
@@ -866,6 +885,8 @@ def update_social_network_5y(
             active=True,
         )
         world.social_network[rid] = tie
+        still_active.append(tie)
+        world.__dict__["_sn_seen_len"] = len(world.social_network)
         active_pair_map[k] = tie
         active_count[a_id] = active_count.get(a_id, 0) + 1
         active_count[b_id] = active_count.get(b_id, 0) + 1

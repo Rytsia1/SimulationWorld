@@ -60,10 +60,25 @@ def is_spellplague_active(world: World) -> bool:
 
 
 def is_in_dead_magic_zone(world: World, x: float, y: float) -> bool:
-    if not world.dead_magic_zones:
+    dmzs = world.dead_magic_zones
+    if not dmzs:
         return False
-    for dmz in world.dead_magic_zones.values():
-        if dmz.active and (x - dmz.x) ** 2 + (y - dmz.y) ** 2 <= dmz.radius * dmz.radius:
+    cached: list[DeadMagicZone] | None = world.__dict__.get("_active_dmz_list")
+    seen: int = world.__dict__.get("_active_dmz_len", -1)
+    if cached is None or seen != len(dmzs):
+        live = [d for d in dmzs.values() if d.active]
+        world.__dict__["_active_dmz_list"] = live
+        world.__dict__["_active_dmz_len"] = len(dmzs)
+    else:
+        live = [d for d in cached if d.active]
+        if len(live) != len(cached):
+            world.__dict__["_active_dmz_list"] = live
+    if not live:
+        return False
+    for dmz in live:
+        dx = x - dmz.x
+        dy = y - dmz.y
+        if dx * dx + dy * dy <= dmz.radius * dmz.radius:
             return True
     return False
 

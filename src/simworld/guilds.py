@@ -579,17 +579,19 @@ def update_guilds_5y(
 # Fast O(<=10) Mechanical Bonus & Serialization Helpers
 # ------------------------------------------------------------------
 def get_settlement_guild_food_bonus(world: World, settlement_id: int) -> float:
-    if not world.guilds:
+    guilds = world.guilds
+    if not guilds:
         return 0.0
     bonus = 0.0
-    for g in world.guilds.values():
-        if not g.active or settlement_id not in g.territory_settlement_ids:
-            continue
-        if g.guild_type == "MERCHANT_GUILD":
-            bonus += 0.06
-        elif g.guild_type == "DRUID_CIRCLE":
-            bonus += 0.05
-    return round(min(0.14, bonus), 3)
+    for g in guilds.values():
+        gtype = g.guild_type
+        if gtype == "MERCHANT_GUILD":
+            if g.active and settlement_id in g.territory_settlement_ids:
+                bonus += 0.06
+        elif gtype == "DRUID_CIRCLE":
+            if g.active and settlement_id in g.territory_settlement_ids:
+                bonus += 0.05
+    return round(min(0.14, bonus), 3) if bonus > 0.0 else 0.0
 
 
 def get_faction_guild_military_bonus(world: World, faction_id: int) -> float:

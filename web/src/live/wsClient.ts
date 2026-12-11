@@ -19,8 +19,10 @@ import type {
   LeyLineData,
   LeyNexusData,
   MagicalDiscoveryInfo,
+  MercenaryCompanyInfo,
   NobleHouseSummary,
   NotableInfo,
+  PirateHavenInfo,
   PlanarLordInfo,
   RegionSite,
   RiftSite,
@@ -214,6 +216,8 @@ export interface LiveOverviewPayload {
   soulContracts?: SoulContractInfo[];
   celestialHosts?: CelestialHostInfo[];
   infernalPacts?: InfernalPactInfo[];
+  pirateHavens?: PirateHavenInfo[];
+  mercenaryCompanies?: MercenaryCompanyInfo[];
   rifts?: RiftSite[];
   deadMagicZones?: DeadMagicZoneSite[];
   leyLines?: LeyLineData[];

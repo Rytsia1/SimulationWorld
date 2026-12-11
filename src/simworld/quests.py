@@ -136,6 +136,23 @@ def _post_quest(
     return q
 
 
+def _live_quests(world: World) -> list[Quest]:
+    """Maintain a fast list of non-terminal (OPEN/CLAIMED) quests so historical quests aren't rescanned."""
+    qdict = world.quests
+    if not qdict:
+        return []
+    cached_len: int = world.__dict__.get("_q_live_len", -1)
+    live: list[Quest] | None = world.__dict__.get("_q_live_list")
+    if live is None or cached_len != len(qdict):
+        live = [q for q in qdict.values() if q.status in ("OPEN", "CLAIMED")]
+        world.__dict__["_q_live_list"] = live
+        world.__dict__["_q_live_len"] = len(qdict)
+    else:
+        live = [q for q in live if q.status in ("OPEN", "CLAIMED")]
+        world.__dict__["_q_live_list"] = live
+    return live
+
+
 def generate_world_quests(
     world: World,
     rng: random.Random,
@@ -156,7 +173,7 @@ def generate_world_quests(
     # 1. Expire outdated or resolved OPEN quests
     active_keys: set[tuple[str, int | str | None]] = set()
     open_count = 0
-    for q in world.quests.values():
+    for q in _live_quests(world):
         if q.status == "OPEN":
             if not _condition_still_valid(world, q):
                 q.status = "EXPIRED"
@@ -525,10 +542,10 @@ def claim_best_quest_for_party(
     emit: EmitFn,
 ) -> Quest | None:
     """Claim the highest-priority OPEN Quest matching the party's Tier & proximity."""
-    open_quests = [q for q in world.quests.values() if q.status == "OPEN" and _condition_still_valid(world, q)]
+    open_quests = [q for q in _live_quests(world) if q.status == "OPEN" and _condition_still_valid(world, q)]
     if not open_quests:
         generate_world_quests(world, rng, emit, force=True)
-        open_quests = [q for q in world.quests.values() if q.status == "OPEN" and _condition_still_valid(world, q)]
+        open_quests = [q for q in _live_quests(world) if q.status == "OPEN" and _condition_still_valid(world, q)]
     if not open_quests:
         return None
 

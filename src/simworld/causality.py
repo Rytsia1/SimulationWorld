@@ -43,6 +43,7 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
     ),
     # --- Trade Routes & Economic Dominoes ---
     "TRADE_ROUTE_DISRUPTED": (
+        ("PIRATE_RAID", "PLUNDERED_BY", 3, True),
         ("CITY_SACKED", "DISRUPTED_BY", 4, True),
         ("SETTLEMENT_RAZED", "DISRUPTED_BY", 4, True),
         ("TRADE_ROUTE_BLOCKED", "BLOCKADED_BY", 8, True),
@@ -292,6 +293,34 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
         ("ARCHANGEL_FALLEN", "SHATTERED_IN", 10, False),
         ("ABYSSAL_RIFT_OPENED", "HURLED_FROM", 10, False),
         ("ABYSSAL_RIFT_CLOSED", "BEQUEATHED_AFTER", 10, False),
+    ),
+    "PIRATE_HAVEN_FOUNDED": (
+        ("TRADE_ROUTE_ESTABLISHED", "DRAWN_BY", 60, False),
+    ),
+    "PRIVATEER_COMMISSIONED": (
+        ("WAR_DECLARED", "COMMISSIONED_FOR", 20, False),
+        ("PIRATE_HAVEN_FOUNDED", "CONTRACTED_FROM", 120, False),
+    ),
+    "PIRATE_RAID": (
+        ("PRIVATEER_COMMISSIONED", "RAIDED_UNDER_MARQUE", 30, False),
+        ("PIRATE_HAVEN_FOUNDED", "LAUNCHED_FROM", 200, False),
+    ),
+    "PIRATE_HAVEN_PURGED": (
+        ("PIRATE_RAID", "RETALIATED_FOR", 40, False),
+    ),
+    "PIRATE_REPUBLIC_FOUNDED": (
+        ("PIRATE_HAVEN_FOUNDED", "EVOLVED_FROM", 400, False),
+    ),
+    "MERCENARY_HIRED": (
+        ("WAR_DECLARED", "HIRED_FOR", 15, False),
+    ),
+    "MERCENARY_BETRAYAL": (
+        ("TRADE_SUPPLY_SHOCK", "PROVOKED_BY", 25, False),
+        ("MERCENARY_HIRED", "BETRAYED_CONTRACT", 30, False),
+    ),
+    "MERCENARY_CITY_SEIZED": (
+        ("TRADE_SUPPLY_SHOCK", "EXPLOITED", 25, False),
+        ("MERCENARY_HIRED", "SEIZED_FROM_EMPLOYER", 30, False),
     ),
     # --- Noble Houses, Court Intrigue & Festivals ---
     "ROYAL_WEDDING": (

@@ -855,14 +855,15 @@ def assign_personality_traits(char: Character, rng: random.Random, count: int = 
     if len(char.personality_traits) >= count:
         return char.personality_traits
 
+    tr = char.traits
+    rand = rng.random
     scored: list[tuple[float, str]] = []
     for tid in ALL_PERSONALITY_TRAIT_IDS:
         spec = PERSONALITY_TRAIT_CATALOG[tid]
         axis_key, high_is_true = spec.trait_axis
-        axis_val = char.trait(axis_key)
+        axis_val = tr.get(axis_key, 0.5)
         affinity = axis_val if high_is_true else (1.0 - axis_val)
-        # Mild weight so extreme float traits strongly steer personality while keeping variety
-        weight = 0.25 + (affinity ** 1.6) * 1.4 + rng.uniform(0.0, 0.85)
+        weight = 0.25 + (affinity * affinity) * 1.4 + rand() * 0.85
         if tid == "eccentric":
             weight *= 0.65  # Keep Eccentric memorable (~8-12% of characters)
         scored.append((weight, tid))
@@ -1147,24 +1148,31 @@ def get_commander_psychology_modifier(char: Character | None) -> float:
 
 
 def get_character_fertility_multiplier(char: Character) -> float:
+    pts = char.personality_traits
+    if not pts:
+        return 1.0
     mult = 1.0
-    for tid in char.personality_traits:
-        spec = PERSONALITY_TRAIT_CATALOG.get(tid)
-        if spec and spec.fertility_mod != 1.0:
-            mult *= spec.fertility_mod
+    if "lustful" in pts:
+        mult *= 1.28
+    if "chaste" in pts:
+        mult *= 0.65
     return mult
 
 
 def get_character_psychology_lifespan_delta(char: Character) -> int:
     delta = 0
-    for tid in char.personality_traits:
-        spec = PERSONALITY_TRAIT_CATALOG.get(tid)
-        if spec:
-            delta += spec.lifespan_delta
-    if "SEEK_IMMORTALITY" in char.completed_ambitions and not char.is_lich:
-        delta += 45  # Ageless Elixir longevity
-    if "MORTAL_ASCENSION" in char.completed_ambitions:
-        delta += 75  # Demigod / Ascended vitality
+    pts = char.personality_traits
+    if pts:
+        if "temperate" in pts:
+            delta += 4
+        if "gluttonous" in pts:
+            delta -= 3
+    completed = char.completed_ambitions
+    if completed:
+        if "SEEK_IMMORTALITY" in completed and not char.is_lich:
+            delta += 45  # Ageless Elixir longevity
+        if "MORTAL_ASCENSION" in completed:
+            delta += 75  # Demigod / Ascended vitality
     return delta
 
 

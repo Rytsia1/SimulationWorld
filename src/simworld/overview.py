@@ -559,6 +559,96 @@ def serialize_infernal_pacts(world: World) -> list[dict[str, Any]]:
     return out
 
 
+def serialize_pirate_havens(world: World) -> list[dict[str, Any]]:
+    from simworld.ambitions import AMBITION_CATALOG, FLAW_CATALOG, PERSONALITY_TRAIT_CATALOG
+
+    out: list[dict[str, Any]] = []
+    for h in sorted(world.pirate_havens.values(), key=lambda x: (0 if x.status in ("ACTIVE", "PRIVATEER") else 1, -x.fleet_strength, x.id)):
+        sponsor = world.factions.get(h.sponsor_faction_id) if h.sponsor_faction_id else None
+        out.append(
+            {
+                "id": h.id,
+                "name": h.name,
+                "x": h.x,
+                "y": h.y,
+                "foundedYear": h.founded_year,
+                "captainName": h.captain_name,
+                "captainRace": h.captain_race,
+                "captainTraits": [
+                    PERSONALITY_TRAIT_CATALOG[t].label if t in PERSONALITY_TRAIT_CATALOG else t
+                    for t in h.captain_traits
+                ],
+                "captainFlaws": [
+                    FLAW_CATALOG[f].label if f in FLAW_CATALOG else f
+                    for f in h.captain_flaws
+                ],
+                "captainAmbition": (
+                    AMBITION_CATALOG[h.captain_ambition].label
+                    if h.captain_ambition in AMBITION_CATALOG
+                    else h.captain_ambition
+                ),
+                "fleetStrength": round(h.fleet_strength, 1),
+                "plunder": round(h.plunder, 1),
+                "raidsConducted": h.raids_conducted,
+                "sponsorFactionId": h.sponsor_faction_id,
+                "sponsorFactionName": sponsor.name if sponsor else None,
+                "sponsorUntilYear": h.sponsor_until_year,
+                "status": h.status,
+                "resolvedYear": h.resolved_year,
+                "republicSettlementId": h.republic_settlement_id,
+                "history": list(h.history),
+            }
+        )
+    return out
+
+
+def serialize_mercenary_companies(world: World) -> list[dict[str, Any]]:
+    from simworld.ambitions import AMBITION_CATALOG, FLAW_CATALOG, PERSONALITY_TRAIT_CATALOG
+
+    out: list[dict[str, Any]] = []
+    for mc in sorted(world.mercenary_companies.values(), key=lambda x: (0 if x.status == "HIRED" else 1, -x.strength, x.id)):
+        hirer = world.factions.get(mc.hired_by_faction_id) if mc.hired_by_faction_id else None
+        home = world.settlements.get(mc.home_settlement_id) if mc.home_settlement_id else None
+        princ = world.factions.get(mc.principality_faction_id) if mc.principality_faction_id else None
+        out.append(
+            {
+                "id": mc.id,
+                "name": mc.name,
+                "motto": mc.motto,
+                "foundedYear": mc.founded_year,
+                "homeSettlementName": home.name if home else None,
+                "captainName": mc.captain_name,
+                "captainRace": mc.captain_race,
+                "captainTraits": [
+                    PERSONALITY_TRAIT_CATALOG[t].label if t in PERSONALITY_TRAIT_CATALOG else t
+                    for t in mc.captain_traits
+                ],
+                "captainFlaws": [
+                    FLAW_CATALOG[f].label if f in FLAW_CATALOG else f
+                    for f in mc.captain_flaws
+                ],
+                "captainAmbition": (
+                    AMBITION_CATALOG[mc.captain_ambition].label
+                    if mc.captain_ambition in AMBITION_CATALOG
+                    else mc.captain_ambition
+                ),
+                "strength": round(mc.strength, 1),
+                "reputation": round(mc.reputation, 1),
+                "treasury": round(mc.treasury, 1),
+                "hiredByFactionId": mc.hired_by_faction_id,
+                "hiredByFactionName": hirer.name if hirer else None,
+                "hiredWarId": mc.hired_war_id,
+                "contractUntilYear": mc.contract_until_year,
+                "warsFought": mc.wars_fought,
+                "betrayalsCount": mc.betrayals_count,
+                "status": mc.status,
+                "principalityFactionName": princ.name if princ else None,
+                "history": list(mc.history),
+            }
+        )
+    return out
+
+
 def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
     """Everything the visualizer's Notables, Overview, Inspector, and Era panels need, as one JSON-ready dict."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -586,6 +676,8 @@ def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
         "soulContracts": serialize_soul_contracts(world),
         "celestialHosts": serialize_celestial_hosts(world),
         "infernalPacts": serialize_infernal_pacts(world),
+        "pirateHavens": serialize_pirate_havens(world),
+        "mercenaryCompanies": serialize_mercenary_companies(world),
         "rifts": [
             {
                 "id": r.id,

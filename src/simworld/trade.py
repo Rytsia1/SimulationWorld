@@ -536,26 +536,35 @@ def _try_establish_new_routes(world: World, rng: random.Random, emit: EmitFn) ->
 
 def _update_embargoes(world: World, emit: EmitFn) -> None:
     """Faction-level embargoes: declared below -40 (or by war), lifted above -10."""
+    living_facs = sorted(world.living_factions(), key=lambda f: f.id)
+    if len(living_facs) < 2:
+        return
     trading: set[tuple[int, int]] = set()
     for r in world.trade_routes.values():
         if r.status != "COLLAPSED":
             e, i = world.settlements.get(r.exporter_settlement_id), world.settlements.get(r.importer_settlement_id)
             if e and i and e.faction_id != i.faction_id:
                 trading.add((min(e.faction_id, i.faction_id), max(e.faction_id, i.faction_id)))
-    for rel in sorted(world.diplomacy.values(), key=lambda r: (r.faction_a, r.faction_b)):
-        fa, fb = world.factions.get(rel.faction_a), world.factions.get(rel.faction_b)
-        if not fa or not fb:
-            continue
-        if not rel.embargo and rel.score < -40.0:
-            rel.embargo = True
-            if (rel.faction_a, rel.faction_b) not in trading:
+    dipl = world.diplomacy
+    n = len(living_facs)
+    for idx_a in range(n):
+        fa = living_facs[idx_a]
+        fa_id = fa.id
+        for idx_b in range(idx_a + 1, n):
+            fb = living_facs[idx_b]
+            rel = dipl.get((fa_id, fb.id))
+            if rel is None:
                 continue
-            emit("TRADE_EMBARGO", 6, f"TRADE EMBARGO: {fa.name} and {fb.name} cut off all commerce.", None, None)
-        elif rel.embargo and rel.score > -10.0 and rel.status != DiplomacyStatus.AT_WAR:
-            rel.embargo = False
-            if (rel.faction_a, rel.faction_b) not in trading:
-                continue
-            emit("EMBARGO_LIFTED", 5, f"EMBARGO LIFTED: trade between {fa.name} and {fb.name} may resume.", None, None)
+            if not rel.embargo and rel.score < -40.0:
+                rel.embargo = True
+                if (rel.faction_a, rel.faction_b) not in trading:
+                    continue
+                emit("TRADE_EMBARGO", 6, f"TRADE EMBARGO: {fa.name} and {fb.name} cut off all commerce.", None, None)
+            elif rel.embargo and rel.score > -10.0 and rel.status != DiplomacyStatus.AT_WAR:
+                rel.embargo = False
+                if (rel.faction_a, rel.faction_b) not in trading:
+                    continue
+                emit("EMBARGO_LIFTED", 5, f"EMBARGO LIFTED: trade between {fa.name} and {fb.name} may resume.", None, None)
 
 
 def update_trade_routes(
@@ -649,12 +658,24 @@ def update_trade_routes(
 # Fast O(<=18) Mechanical Bonus & Serialization Helpers
 # ------------------------------------------------------------------
 def _active_imports_for(world: World, settlement_id: int) -> list[TradeRoute]:
-    if not world.trade_routes:
+    routes = world.trade_routes
+    if not routes:
         return []
-    return [
-        r for r in world.trade_routes.values()
-        if r.importer_settlement_id == settlement_id and (r.status == "ACTIVE" or r.smuggled)
-    ]
+    cache_len: int = world.__dict__.get("_tr_live_len", -1)
+    cache_year: int = world.__dict__.get("_tr_live_year", -1)
+    by_imp: dict[int, list[TradeRoute]] | None = world.__dict__.get("_tr_by_imp")
+    if by_imp is None or cache_len != len(routes) or cache_year != world.year:
+        by_imp = {}
+        for r in routes.values():
+            if r.status != "COLLAPSED":
+                by_imp.setdefault(r.importer_settlement_id, []).append(r)
+        world.__dict__["_tr_by_imp"] = by_imp
+        world.__dict__["_tr_live_len"] = len(routes)
+        world.__dict__["_tr_live_year"] = world.year
+    cand = by_imp.get(settlement_id)
+    if not cand:
+        return []
+    return [r for r in cand if r.status == "ACTIVE" or r.smuggled]
 
 
 def sync_settlement_trade_defense(world: World, s: Settlement) -> None:

@@ -31,8 +31,10 @@ import {
   type LeyNexusData,
   type LivingDungeonFrame,
   type MagicalDiscoveryInfo,
+  type MercenaryCompanyInfo,
   type NobleHouseSummary,
   type NotableInfo,
+  type PirateHavenInfo,
   type PlanarLordInfo,
   type RegionSite,
   type SoulContractInfo,
@@ -83,6 +85,8 @@ interface RawJsonBundle {
     soulContracts?: SoulContractInfo[];
     celestialHosts?: CelestialHostInfo[];
     infernalPacts?: InfernalPactInfo[];
+    pirateHavens?: PirateHavenInfo[];
+    mercenaryCompanies?: MercenaryCompanyInfo[];
     cultures?: CultureProfile[];
     ages?: HistoricalAge[];
   };
@@ -498,6 +502,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       soulContracts: meta.soulContracts ?? [],
       celestialHosts: meta.celestialHosts ?? [],
       infernalPacts: meta.infernalPacts ?? [],
+      pirateHavens: meta.pirateHavens ?? [],
+      mercenaryCompanies: meta.mercenaryCompanies ?? [],
       cultures: meta.cultures ?? [],
       ages: meta.ages ?? [],
     },

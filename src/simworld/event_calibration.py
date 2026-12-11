@@ -45,6 +45,8 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "CHARACTER_CHANGED": (4, 5, 0),
     "TRAIT_EVENT": (4, 5, 0),
     "AMBITION_MILESTONE": (4, 5, 0),
+    "PIRATE_RAID": (4, 6, 0),
+    "MERCENARY_HIRED": (4, 5, 0),
 
     # --- Regional & notable developments (4-6) ---
     "ARCANE_BREAKTHROUGH": (3, 5, -2),
@@ -121,6 +123,9 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "SOUL_CONTRACT_REDEEMED": (6, 7, 0),
     "DEMON_CULT_AWAKENED": (6, 7, 0),
     "ANGELIC_CHAMPION_BLESSED": (6, 7, 0),
+    "PIRATE_HAVEN_FOUNDED": (5, 6, 0),
+    "PRIVATEER_COMMISSIONED": (5, 6, 0),
+    "PIRATE_HAVEN_PURGED": (6, 7, 0),
 
     # --- Major kingdom / continental shifts (6-8) ---
     "WAR_DECLARED": (6, 7, -1),
@@ -149,6 +154,9 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "DIVINE_TYRANNY_IMPOSED": (7, 8, 0),
     "ARCHANGEL_FALLEN": (8, 9, 0),
     "PLANAR_ARTIFACT_FORGED": (8, 9, 0),
+    "PIRATE_REPUBLIC_FOUNDED": (7, 8, 0),
+    "MERCENARY_BETRAYAL": (6, 8, 0),
+    "MERCENARY_CITY_SEIZED": (7, 8, 0),
     "REGENT_USURPATION": (7, 8, -1),
     "COURT_ASSASSINATION": (7, 8, -1),
     "GUILD_ASSASSINATION": (7, 8, -1),

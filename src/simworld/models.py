@@ -200,6 +200,58 @@ class PersonalSoulContract:
 
 
 @dataclass(slots=True)
+class PirateHaven:
+    """Remote coastal/island Corsair stronghold raiding SEA trade routes and shipping lanes."""
+
+    id: int
+    name: str
+    x: float
+    y: float
+    founded_year: int
+    captain_name: str
+    captain_race: str
+    captain_traits: list[str] = field(default_factory=list)
+    captain_flaws: list[str] = field(default_factory=list)
+    captain_ambition: str = "HOARD_WEALTH"
+    fleet_strength: float = 45.0
+    plunder: float = 0.0
+    raids_conducted: int = 0
+    sponsor_faction_id: int | None = None
+    sponsor_until_year: int = 0
+    status: str = "ACTIVE"  # "ACTIVE", "PRIVATEER", "PIRATE_REPUBLIC", "PURGED"
+    resolved_year: int | None = None
+    republic_settlement_id: int | None = None
+    history: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class MercenaryCompany:
+    """Independent Free Mercenary Company hired during wars or rebelling if unpaid."""
+
+    id: int
+    name: str
+    motto: str
+    founded_year: int
+    home_settlement_id: int | None
+    captain_name: str
+    captain_race: str
+    captain_traits: list[str] = field(default_factory=list)
+    captain_flaws: list[str] = field(default_factory=list)
+    captain_ambition: str = "HOARD_WEALTH"
+    strength: float = 55.0
+    reputation: float = 50.0
+    treasury: float = 120.0
+    hired_by_faction_id: int | None = None
+    hired_war_id: int | None = None
+    contract_until_year: int = 0
+    wars_fought: int = 0
+    betrayals_count: int = 0
+    status: str = "IDLE"  # "IDLE", "HIRED", "MUTINOUS", "PRINCIPALITY", "DISBANDED"
+    principality_faction_id: int | None = None
+    history: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class AbyssalRift:
     """Chaotic Evil planar tear opened by Demon forces on the 60x60 map."""
 
@@ -839,6 +891,9 @@ class Settlement:
     divine_tyranny_lord: str | None = None
     angelic_sanctuary_until: int = 0
     angelic_sanctuary_lord: str | None = None
+    is_pirate_republic: bool = False
+    is_mercenary_principality: bool = False
+    pirate_raid_until: int = 0
     faith_sect: str | None = None  # None = Orthodox, else Schism sect name
     faith_devotion: float = 0.65  # 0.0..1.0
     is_apocalyptic_cult: bool = False
@@ -1009,6 +1064,10 @@ class SettlementSnapshot:
     angelic_sanctuary: bool = False
     ruler_planar_mark: str | None = None
     ruler_planar_patron: str | None = None
+    is_pirate_republic: bool = False
+    is_mercenary_principality: bool = False
+    pirate_threat: bool = False
+    hired_mercenary_name: str | None = None
 
 
 @dataclass
@@ -1127,18 +1186,46 @@ class World:
     cambions_born: int = 0
     next_planar_lord_id: int = 1
     next_soul_contract_id: int = 1
+    pirate_havens: dict[int, PirateHaven] = field(default_factory=dict)
+    mercenary_companies: dict[int, MercenaryCompany] = field(default_factory=dict)
+    pirate_raids_total: int = 0
+    mercenary_betrayals_total: int = 0
+    next_pirate_haven_id: int = 1
+    next_mercenary_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
-        return [s for s in self.settlements.values() if s.alive]
+        st_dict = self.settlements
+        cache: list[Settlement] | None = self.__dict__.get("_living_st_cache")
+        seen: int = self.__dict__.get("_living_st_len", -1)
+        if cache is None or seen != len(st_dict):
+            alive = [s for s in st_dict.values() if s.alive]
+            self.__dict__["_living_st_cache"] = alive
+            self.__dict__["_living_st_len"] = len(st_dict)
+            return list(alive)
+        alive = [s for s in cache if s.alive]
+        if len(alive) != len(cache):
+            self.__dict__["_living_st_cache"] = alive
+        return alive
 
     def living_factions(self) -> list[Faction]:
-        return [f for f in self.factions.values() if f.alive and not f.is_planar]
+        f_dict = self.factions
+        cache: list[Faction] | None = self.__dict__.get("_living_fac_cache")
+        seen: int = self.__dict__.get("_living_fac_len", -1)
+        if cache is None or seen != len(f_dict):
+            alive = [f for f in f_dict.values() if f.alive and not f.is_planar]
+            self.__dict__["_living_fac_cache"] = alive
+            self.__dict__["_living_fac_len"] = len(f_dict)
+            return list(alive)
+        alive = [f for f in cache if f.alive and not f.is_planar]
+        if len(alive) != len(cache):
+            self.__dict__["_living_fac_cache"] = alive
+        return alive
 
     def all_living_factions(self) -> list[Faction]:
         return [f for f in self.factions.values() if f.alive]
 
     def faction_settlements(self, faction_id: int) -> list[Settlement]:
-        return [s for s in self.settlements.values() if s.alive and s.faction_id == faction_id]
+        return [s for s in self.living_settlements() if s.faction_id == faction_id]
 
     def total_population(self) -> int:
         return sum(s.population for s in self.settlements.values() if s.alive)
@@ -1166,6 +1253,16 @@ class World:
         cid = self.next_soul_contract_id
         self.next_soul_contract_id += 1
         return cid
+
+    def allocate_pirate_haven_id(self) -> int:
+        pid = self.next_pirate_haven_id
+        self.next_pirate_haven_id += 1
+        return pid
+
+    def allocate_mercenary_id(self) -> int:
+        mid = self.next_mercenary_id
+        self.next_mercenary_id += 1
+        return mid
 
     def allocate_settlement_id(self) -> int:
         sid = self.next_settlement_id

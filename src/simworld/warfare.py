@@ -13,6 +13,8 @@ from simworld.artifacts import (
 from simworld.celestials import liberate_infernal_vassal
 from simworld.diplomacy import get_or_create_relation, rel_key
 from simworld.abilities import ability_mod, class_bonus, is_arcane
+from simworld.ambitions import get_commander_psychology_modifier
+from simworld.corsairs import get_faction_mercenary_military_bonus
 from simworld.ecology import (
     deplete_zone_flora_from_disaster,
     get_faction_domestication_military_bonus,
@@ -117,6 +119,12 @@ def _side_military_strength(
     if zhent_bonus > 0.0:
         total_strength *= 1.0 + zhent_bonus
 
+    # Independent Free Mercenary Companies hired during wartime (+18%..+30% strength)
+    if world.mercenary_companies:
+        merc_bonus = get_faction_mercenary_military_bonus(world, leader_id)
+        if merc_bonus > 0.0:
+            total_strength *= 1.0 + merc_bonus
+
     # Held Legendary Artifacts & Strategic Trade Route military bonuses (Deep Steel / Firelichen)
     art_mil = get_faction_artifact_military_bonus(world, leader_id, vs_fiend_or_undead=False)
     if art_mil > 0.0:
@@ -165,8 +173,6 @@ def _side_military_strength(
                 total_strength *= 1.0 + cul_mil
 
     # Commander traits, psychology & D&D class martial/arcane bonus modify tactical effectiveness
-    from simworld.ambitions import get_commander_psychology_modifier
-
     courage = commander.trait("courage") if (commander and commander.alive) else 0.5
     cunning = commander.trait("cunning") if (commander and commander.alive) else 0.5
     cls_mil = 0.0
@@ -384,6 +390,23 @@ def _conclude_war(
     )
 
 
+def _active_wars(world: World) -> list[War]:
+    wdict = world.wars
+    if not wdict:
+        return []
+    cached: list[War] | None = world.__dict__.get("_active_wars_list")
+    seen: int = world.__dict__.get("_active_wars_len", -1)
+    if cached is None or seen != len(wdict):
+        live = [w for w in wdict.values() if w.active]
+        world.__dict__["_active_wars_list"] = live
+        world.__dict__["_active_wars_len"] = len(wdict)
+        return live
+    live = [w for w in cached if w.active]
+    if len(live) != len(cached):
+        world.__dict__["_active_wars_list"] = live
+    return live
+
+
 def step_war_resolution(
     world: World,
     rng: random.Random,
@@ -393,7 +416,7 @@ def step_war_resolution(
     destroy_settlement_fn: DestroySettlementFn,
 ) -> None:
     """Resolve yearly battles, sieges, city sacking (with Archive Destruction), and peace treaties."""
-    active_wars = sorted((w for w in world.wars.values() if w.active), key=lambda w: w.id)
+    active_wars = sorted(_active_wars(world), key=lambda w: w.id)
     for war in active_wars:
         fa = world.factions.get(war.attacker_faction_id)
         fb = world.factions.get(war.defender_faction_id)

@@ -156,6 +156,11 @@ from simworld.planar import (
     settle_soul_contract_on_death,
     update_planar_politics_and_temptations_5y,
 )
+from simworld.corsairs import (
+    get_faction_hired_mercenary_name,
+    initialize_mercenary_companies,
+    update_pirates_and_mercenaries_5y,
+)
 from simworld.politics import (
     GovernmentForm,
     PoliticalProfile,
@@ -497,6 +502,7 @@ class SimulationEngine:
             return
         self.world.year = 1
         initialize_planar_lords(self.world)
+        initialize_mercenary_companies(self.world)
         first_settlement = self.world.settlements[1]
         founder = self.world.characters[first_settlement.ruler_id]
         native_summary = ", ".join(
@@ -854,6 +860,10 @@ class SimulationEngine:
             "planar_coups_total": self.world.planar_coups_count,
             "divine_tyrannies_total": self.world.divine_tyrannies_count,
             "cambions_born": self.world.cambions_born,
+            "pirate_havens_total": len(self.world.pirate_havens),
+            "pirate_raids_total": self.world.pirate_raids_total,
+            "mercenary_companies_total": len(self.world.mercenary_companies),
+            "mercenary_betrayals_total": self.world.mercenary_betrayals_total,
             "government_form_counts": {
                 gf.value: sum(
                     1
@@ -1055,6 +1065,14 @@ class SimulationEngine:
                     angelic_sanctuary=bool(s.alive and s.angelic_sanctuary_until >= yr),
                     ruler_planar_mark=ruler.planar_mark if (s.alive and ruler) else None,
                     ruler_planar_patron=ruler.planar_patron_name if (s.alive and ruler) else None,
+                    is_pirate_republic=bool(s.alive and s.is_pirate_republic),
+                    is_mercenary_principality=bool(s.alive and s.is_mercenary_principality),
+                    pirate_threat=bool(s.alive and s.pirate_raid_until >= yr),
+                    hired_mercenary_name=(
+                        get_faction_hired_mercenary_name(self.world, s.faction_id)
+                        if s.alive
+                        else None
+                    ),
                 )
             )
 
@@ -1258,6 +1276,16 @@ class SimulationEngine:
             self._spawn_and_register_char,
         )
 
+        # Phase 2.10k4: Pirates, Corsairs, Pirate Havens & Free Mercenary Companies (5y)
+        update_pirates_and_mercenaries_5y(
+            self.world,
+            self.rng,
+            self._emit,
+            self._spawn_and_register_char,
+            create_faction_for_settlement,
+            self.config.max_active_settlements,
+        )
+
         # Phase 2.10l: Political, Legal, Military & Economic Institutional Sync (5-year tick, Phase 8)
         update_politics_5y(self.world, self._emit)
 
@@ -1428,24 +1456,23 @@ class SimulationEngine:
             base_food = tile.base_food_yield if tile is not None else region.fertility
 
             # Blight resistance & Underground Bluecap sporebread (native or imported!) resist Ash Winters
-            bluecap_immune = (
-                s.biome == Biome.UNDERGROUND and eco_zone is not None and eco_zone.resource_abundance >= 20.0
-            )
-            bluecap_import = has_bluecap_import_protection(self.world, s)
-            blight_res = (
-                1.0
-                if bluecap_immune
-                else max(
-                    spec.resistance("blight"),
-                    0.85 if s.biome == Biome.UNDERGROUND else 0.0,
-                    0.65 if bluecap_import else 0.0,
+            if blight_active:
+                bluecap_immune = (
+                    s.biome == Biome.UNDERGROUND and eco_zone is not None and eco_zone.resource_abundance >= 20.0
                 )
-            )
-            eff_harvest = (
-                1.0 - (1.0 - harvest_mod) * (1.0 - blight_res)
-                if blight_active
-                else 1.0
-            )
+                bluecap_import = False if bluecap_immune else has_bluecap_import_protection(self.world, s)
+                blight_res = (
+                    1.0
+                    if bluecap_immune
+                    else max(
+                        spec.resistance("blight"),
+                        0.85 if s.biome == Biome.UNDERGROUND else 0.0,
+                        0.65 if bluecap_import else 0.0,
+                    )
+                )
+                eff_harvest = 1.0 - (1.0 - harvest_mod) * (1.0 - blight_res)
+            else:
+                eff_harvest = 1.0
             trade_food_mod = (
                 get_settlement_trade_food_modifier(self.world, s)
                 + get_settlement_guild_food_bonus(self.world, s.id)
@@ -1849,7 +1876,8 @@ class SimulationEngine:
     # ------------------------------------------------------------------
     def _phase_ruler_ai(self) -> None:
         # Iterate over snapshot list since new settlements may be founded during this phase
-        for s in list(self.world.living_settlements()):
+        living_now = self.world.living_settlements()
+        for s in list(living_now):
             if not s.alive:
                 continue
             ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
@@ -1862,6 +1890,7 @@ class SimulationEngine:
                 ruler,
                 self.rng,
                 max_active_settlements=self.config.max_active_settlements,
+                living_settlements=living_now,
             )
             s.last_action = action
 

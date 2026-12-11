@@ -1166,3 +1166,62 @@ export function drawAmbient(s: Scene, pass: 'ground' | 'fire' | 'air'): void {
   ctx.restore();
   ctx.imageSmoothingEnabled = smoothing;
 }
+
+// ---- Pirate Havens & Corsair Strongholds -----------------------------------------------------------
+
+export function drawPirateHavens(s: Scene): void {
+  const havens = s.meta.pirateHavens ?? [];
+  if (havens.length === 0) return;
+  const { ctx, t, year } = s;
+  const dark = isDark(s);
+
+  ctx.save();
+  for (const h of havens) {
+    if (h.foundedYear > year) continue;
+    if (h.resolvedYear !== null && h.resolvedYear < year) continue;
+    if (h.status !== 'ACTIVE' && h.status !== 'PRIVATEER') continue;
+
+    const px = sx(t, h.x);
+    const py = sy(t, h.y);
+    const r = Math.max(4.5, Math.min(8.5, t.scale * 0.45));
+    const isPrivateer = h.status === 'PRIVATEER';
+
+    // Outer corsair ring
+    ctx.beginPath();
+    ctx.arc(px, py, r + 2.5, 0, Math.PI * 2);
+    ctx.strokeStyle = isPrivateer
+      ? (dark ? 'rgba(245, 158, 11, 0.85)' : 'rgba(180, 83, 9, 0.85)')
+      : (dark ? 'rgba(239, 68, 68, 0.85)' : 'rgba(185, 28, 28, 0.85)');
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([3, 2]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Black corsair medallion + crossed cutlasses X
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fillStyle = dark ? '#18181b' : '#27272a';
+    ctx.fill();
+    ctx.strokeStyle = isPrivateer ? '#f59e0b' : '#ef4444';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fafafa';
+    ctx.lineWidth = 1.3;
+    cross(ctx, px, py, r * 0.52);
+
+    if (t.scale >= 9) {
+      s.labels.push({
+        text: `${h.name}${isPrivateer ? ' (Privateer)' : ''}`,
+        x: px,
+        y: py,
+        font: `600 10px ${UI_FONT}`,
+        color: isPrivateer ? (dark ? '#fbbf24' : '#92400e') : (dark ? '#fca5a5' : '#991b1b'),
+        halo: s.pal.halo,
+        priority: 45,
+        offset: r + 3,
+      });
+    }
+  }
+  ctx.restore();
+}

@@ -51,6 +51,34 @@ class Route(NamedTuple):
 
 def near_coast(wm: WorldMap, x: float, y: float, r: int = COAST_WINDOW) -> bool:
     cx, cy = int(round(x)), int(round(y))
+    if not (0 <= cx < wm.width and 0 <= cy < wm.height):
+        return False
+    if r == COAST_WINDOW:
+        mask: bytearray | None = wm.__dict__.get("_near_coast_r2")
+        if mask is None:
+            w, h = wm.width, wm.height
+            tiles = wm.tiles
+            ocean = Biome.OCEAN
+            mask = bytearray(w * h)
+            for ty in range(h):
+                y0 = max(0, ty - 2)
+                y1 = min(h - 1, ty + 2)
+                trow = ty * w
+                for tx in range(w):
+                    x0 = max(0, tx - 2)
+                    x1 = min(w - 1, tx + 2)
+                    found = 0
+                    for ny in range(y0, y1 + 1):
+                        nrow = ny * w
+                        for nx in range(x0, x1 + 1):
+                            if tiles[nrow + nx].biome == ocean:
+                                found = 1
+                                break
+                        if found:
+                            break
+                    mask[trow + tx] = found
+            wm.__dict__["_near_coast_r2"] = mask
+        return bool(mask[cy * wm.width + cx])
     for dy in range(-r, r + 1):
         ny = cy + dy
         if not 0 <= ny < wm.height:
@@ -299,6 +327,10 @@ def _loss_chance(world: World, j: Journey) -> float:
         p *= 2.5  # kraken / sea-serpent waters
     if any("shipwrighting" in s.known_techs for s in world.faction_settlements(j.faction_id)):
         p *= 0.6
+    if world.pirate_havens:
+        from simworld.corsairs import get_pirate_sea_risk_bonus
+
+        p += get_pirate_sea_risk_bonus(world, j.origin_x, j.origin_y)
     return p
 
 

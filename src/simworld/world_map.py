@@ -36,6 +36,8 @@ RESOURCE_TYPES: tuple[str, ...] = (
     "fertile_soil",
 )
 
+_HABITAT_FITNESS_CACHE: dict[tuple[str, Biome], float] = {}
+
 
 @dataclass(frozen=True, slots=True)
 class BiomeProfile:
@@ -347,8 +349,16 @@ class WorldMap:
                 self._habitable_by_biome[t.biome].append(t)
 
     def tile_at(self, x: float, y: float) -> MapTile:
-        ix = max(0, min(self.width - 1, int(round(x))))
-        iy = max(0, min(self.height - 1, int(round(y))))
+        ix = int(round(x))
+        iy = int(round(y))
+        if ix < 0:
+            ix = 0
+        elif ix >= self.width:
+            ix = self.width - 1
+        if iy < 0:
+            iy = 0
+        elif iy >= self.height:
+            iy = self.height - 1
         return self.tiles[iy * self.width + ix]
 
     def continent_of(self, x: float, y: float) -> int:
@@ -412,8 +422,12 @@ class WorldMap:
         Compute habitat fitness score (~0.62 to 1.48) linking race/sub-race synergy to the 2D biome tile.
         Drives food yield, population growth, and smart expansion/relocation priorities.
         """
-        spec = get_race_spec(subrace_id)
         biome = tile.biome
+        cache_key = (subrace_id, biome)
+        cached = _HABITAT_FITNESS_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        spec = get_race_spec(subrace_id)
         fitness = 1.0
 
         if biome == Biome.FOREST:
@@ -466,7 +480,9 @@ class WorldMap:
         elif biome == Biome.CORRUPTED_WASTELAND:
             fitness = 0.78 if subrace_id == "tiefling" else 0.48
 
-        return round(fitness, 3)
+        val = round(fitness, 3)
+        _HABITAT_FITNESS_CACHE[cache_key] = val
+        return val
 
     def find_best_expansion_tile(
         self,
@@ -493,19 +509,45 @@ class WorldMap:
         def _ok(t: MapTile) -> bool:
             return allowed_continents is None or t.continent_id in allowed_continents
 
-        preferred_enums = [Biome(b) for b in spec.preferred_biomes if b in Biome._value2member_map_]
-        for b in preferred_enums:
-            blst = [t for t in self._habitable_by_biome.get(b, ()) if _ok(t)]
-            if blst:
-                step = max(1, len(blst) // 110)
-                candidates.extend(blst[::step])
+        preferred_enums = tuple(Biome(b) for b in spec.preferred_biomes if b in Biome._value2member_map_)
+        preferred_set = set(preferred_enums)
+        if allowed_continents is None:
+            for b in preferred_enums:
+                blst = self._habitable_by_biome.get(b)
+                if blst:
+                    step = max(1, len(blst) // 110)
+                    candidates.extend(blst[::step])
+            other_cache: dict[frozenset[Biome], list[MapTile]] | None = self.__dict__.get("_other_hab_cache")
+            if other_cache is None:
+                other_cache = {}
+                self.__dict__["_other_hab_cache"] = other_cache
+            pkey = frozenset(preferred_set)
+            sampled_other = other_cache.get(pkey)
+            if sampled_other is None:
+                all_hab = [
+                    t for b, lst in self._habitable_by_biome.items() if b not in preferred_set for t in lst
+                ]
+                if all_hab:
+                    step = max(1, len(all_hab) // 100)
+                    sampled_other = all_hab[::step]
+                else:
+                    sampled_other = []
+                other_cache[pkey] = sampled_other
+            if sampled_other:
+                candidates.extend(sampled_other)
+        else:
+            for b in preferred_enums:
+                blst = [t for t in self._habitable_by_biome.get(b, ()) if t.continent_id in allowed_continents]
+                if blst:
+                    step = max(1, len(blst) // 110)
+                    candidates.extend(blst[::step])
 
-        all_hab = [
-            t for b, lst in self._habitable_by_biome.items() if b not in preferred_enums for t in lst if _ok(t)
-        ]
-        if all_hab:
-            step = max(1, len(all_hab) // 100)
-            candidates.extend(all_hab[::step])
+            all_hab = [
+                t for b, lst in self._habitable_by_biome.items() if b not in preferred_set for t in lst if t.continent_id in allowed_continents
+            ]
+            if all_hab:
+                step = max(1, len(all_hab) // 100)
+                candidates.extend(all_hab[::step])
 
         if not candidates:
             return None
