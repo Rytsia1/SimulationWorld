@@ -350,6 +350,31 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
         ("WONDER_RAZED", "REBUILT_FROM", 2000, False),
         ("WONDER_STARTED", "RESTORED_FROM", 120, True),
     ),
+    "COUNCIL_CONVENED": (
+        ("SPELLPLAGUE_TRIGGERED", "RESPONDED_TO", 80, False),
+        ("NECROPOLIS_RISEN", "RESPONDED_TO", 80, False),
+        ("ABYSSAL_RIFT_OPENED", "RESPONDED_TO", 60, False),
+        ("PEACE_TREATY", "FOLLOWED_WAR", 25, False),
+        ("PIRATE_HAVEN_FOUNDED", "RESPONDED_TO", 80, False),
+    ),
+    "COUNCIL_DEADLOCKED": (
+        ("COUNCIL_CONVENED", "COLLAPSED_AT", 2, True),
+    ),
+    "TREATY_RATIFIED": (
+        ("COUNCIL_CONVENED", "RATIFIED_AT", 2, True),
+    ),
+    "PARTITION_STATE_LIBERATED": (
+        ("TREATY_RATIFIED", "CHARTERED_BY", 2, False),
+    ),
+    "TREATY_VIOLATED": (
+        ("TREATY_RATIFIED", "DEFIED", 80, False),
+    ),
+    "COUNCIL_ENFORCEMENT_WAR": (
+        ("TREATY_VIOLATED", "ENFORCED_AGAINST", 40, False),
+    ),
+    "TREATY_EXPIRED": (
+        ("TREATY_RATIFIED", "LAPSED_FROM", 100, True),
+    ),
     # --- Noble Houses, Court Intrigue & Festivals ---
     "ROYAL_WEDDING": (
         ("MARRIAGE_ALLIANCE", "CELEBRATED", 1, True),

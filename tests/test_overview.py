@@ -40,6 +40,8 @@ KEYS = {
     "pirateHavens",
     "mercenaryCompanies",
     "greatWonders",
+    "worldCouncils",
+    "multilateralTreaties",
     "rifts",
     "deadMagicZones",
     "leyLines",

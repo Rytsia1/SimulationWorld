@@ -188,6 +188,10 @@ def get_pirate_sea_risk_bonus(world: World, x: float, y: float) -> float:
         from simworld.wonders import get_wonder_pirate_reduction
 
         risk *= 1.0 - get_wonder_pirate_reduction(world, x, y)
+    if risk > 0.0 and world.multilateral_treaties:
+        from simworld.councils import get_maritime_league_pirate_reduction
+
+        risk *= 1.0 - get_maritime_league_pirate_reduction(world)
     return min(0.04, risk)
 
 
@@ -311,19 +315,40 @@ def _step_pirate_havens(
             sponsor_id = rng.choice((war.attacker_faction_id, war.defender_faction_id))
             sponsor = world.factions.get(sponsor_id)
             if sponsor and sponsor.alive and not sponsor.is_planar:
-                h.status = "PRIVATEER"
-                h.sponsor_faction_id = sponsor.id
-                h.sponsor_until_year = world.year + rng.randint(15, 25)
-                h.plunder = round(h.plunder + 35.0, 1)
-                _append_hist(h.history, f"Y{world.year}: Commissioned as Privateer by {sponsor.name}")
-                emit(
-                    "PRIVATEER_COMMISSIONED",
-                    5,
-                    f"LETTER OF MARQUE: {sponsor.name} commissioned Corsair Captain {h.captain_name} of {h.name} "
-                    f"as licensed Privateers to raid enemy sea commerce!",
-                    [sponsor.ruler_id] if sponsor.ruler_id else [],
-                    sponsor.capital_settlement_id,
-                )
+                allow_marque = True
+                violated_league = False
+                if world.multilateral_treaties:
+                    from simworld.councils import is_faction_bound_by_maritime_league, record_treaty_violation
+
+                    if is_faction_bound_by_maritime_league(world, sponsor.id):
+                        sp_ruler = world.characters.get(sponsor.ruler_id) if sponsor.ruler_id else None
+                        sp_tr = set(sp_ruler.personality_traits) if (sp_ruler and sp_ruler.alive) else set()
+                        if "deceitful" in sp_tr or "greedy" in sp_tr:
+                            violated_league = True
+                        else:
+                            allow_marque = False
+                if allow_marque:
+                    h.status = "PRIVATEER"
+                    h.sponsor_faction_id = sponsor.id
+                    h.sponsor_until_year = world.year + rng.randint(15, 25)
+                    h.plunder = round(h.plunder + 35.0, 1)
+                    _append_hist(h.history, f"Y{world.year}: Commissioned as Privateer by {sponsor.name}")
+                    emit(
+                        "PRIVATEER_COMMISSIONED",
+                        5,
+                        f"LETTER OF MARQUE: {sponsor.name} commissioned Corsair Captain {h.captain_name} of {h.name} "
+                        f"as licensed Privateers to raid enemy sea commerce!",
+                        [sponsor.ruler_id] if sponsor.ruler_id else [],
+                        sponsor.capital_settlement_id,
+                    )
+                    if violated_league:
+                        record_treaty_violation(
+                            world,
+                            sponsor.id,
+                            "MARITIME_LEAGUE",
+                            f"secretly issuing a Privateer Letter of Marque to {h.name}",
+                            emit,
+                        )
 
         # 3. Sea-Route Piracy & Coastal Port Raids
         if sea_routes and rng.random() < 0.24:

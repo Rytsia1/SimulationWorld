@@ -249,6 +249,10 @@ def declare_war(
         [cid for cid in (attacker.ruler_id, defender.ruler_id) if cid is not None],
         attacker.capital_settlement_id,
     )
+    if world.multilateral_treaties:
+        from simworld.councils import check_war_declaration_treaty_violation
+
+        check_war_declaration_treaty_violation(world, attacker.id, defender.id, casus_belli, emit)
     return war
 
 
@@ -498,6 +502,21 @@ def step_war_resolution(
                 def_waf = get_faction_wonder_military_bonus(world, fb.id, vs_fiend=True) - get_faction_wonder_military_bonus(world, fb.id, vs_fiend=False)
                 if def_waf > 0.0:
                     def_str *= 1.0 + def_waf
+
+        # World Council Coalition Crusade & Rogue State Enforcement bonuses (+15%)
+        if world.multilateral_treaties:
+            from simworld.councils import get_faction_council_military_bonus
+
+            atk_cb = get_faction_council_military_bonus(
+                world, fa.id, fb.id, vs_lich=fb_lich, vs_fiend=fb.has_infernal_pact
+            )
+            if atk_cb > 0.0:
+                atk_str *= 1.0 + atk_cb
+            def_cb = get_faction_council_military_bonus(
+                world, fb.id, fa.id, vs_lich=fa_lich, vs_fiend=fa.has_infernal_pact
+            )
+            if def_cb > 0.0:
+                def_str *= 1.0 + def_cb
 
         war.battles_fought += 1
         # Determine who holds the initiative this campaign year

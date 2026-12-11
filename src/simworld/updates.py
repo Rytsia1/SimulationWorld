@@ -93,6 +93,9 @@ def serialize_settlement_snapshot(ss: SettlementSnapshot) -> dict[str, Any]:
         "wonderArchetype": ss.wonder_archetype,
         "wonderStatus": ss.wonder_status,
         "wonderProgress": ss.wonder_progress,
+        "activeTreatiesCount": ss.active_treaties_count,
+        "isRogueState": ss.is_rogue_state,
+        "hostedCouncilName": ss.hosted_council_name,
     }
 
 

@@ -168,6 +168,11 @@ from simworld.wonders import (
     handle_wonder_on_city_destroyed,
     update_great_wonders_5y,
 )
+from simworld.councils import (
+    get_faction_trade_accord_bonus,
+    get_settlement_council_snapshot_fields,
+    update_world_councils_5y,
+)
 from simworld.politics import (
     GovernmentForm,
     PoliticalProfile,
@@ -780,6 +785,9 @@ class SimulationEngine:
             "buildings_constructed": sum(1 for e in self.events if e.event_type == "BUILDING_CONSTRUCTED"),
             "wonders_completed": self.world.wonders_completed_total,
             "wonders_razed": self.world.wonders_razed_total,
+            "councils_convened": len(self.world.world_councils),
+            "treaties_ratified": len(self.world.multilateral_treaties),
+            "treaty_violations": self.world.treaty_violations_total,
             "noble_houses_total": len(self.world.noble_houses),
             "marriages_forged": sum(1 for e in self.events if e.event_type == "MARRIAGE_ALLIANCE"),
             "regencies_begun": sum(1 for e in self.events if e.event_type == "REGENCY_BEGUN"),
@@ -1090,6 +1098,14 @@ class SimulationEngine:
                             else (None, None, None, 0.0),
                         )
                     ),
+                    **dict(
+                        zip(
+                            ("active_treaties_count", "is_rogue_state", "hosted_council_name"),
+                            get_settlement_council_snapshot_fields(self.world, s.id, s.faction_id)
+                            if (s.alive and (self.world.world_councils or self.world.multilateral_treaties))
+                            else (0, False, None),
+                        )
+                    ),
                 )
             )
 
@@ -1307,6 +1323,18 @@ class SimulationEngine:
         if self.world.year % 5 == 0:
             update_great_wonders_5y(self.world, self.rng, self._emit)
 
+        # Phase 2.10k6: World Councils, Multilateral Summits & Rogue State Enforcement (5y)
+        if self.world.year % 5 == 0:
+            update_world_councils_5y(
+                self.world,
+                self.rng,
+                self._emit,
+                declare_war_fn=declare_war,
+                spawn_char_fn=self._spawn_and_register_char,
+                create_faction_fn=create_faction_for_settlement,
+                max_active_settlements=self.config.max_active_settlements,
+            )
+
         # Phase 2.10l: Political, Legal, Military & Economic Institutional Sync (5-year tick, Phase 8)
         update_politics_5y(self.world, self._emit)
 
@@ -1499,6 +1527,7 @@ class SimulationEngine:
                 + get_settlement_guild_food_bonus(self.world, s.id)
                 + get_settlement_urban_food_bonus(s)
                 + (get_settlement_wonder_food_bonus(self.world, s.id) if self.world.great_wonders else 0.0)
+                + (get_faction_trade_accord_bonus(self.world, s.faction_id) if self.world.multilateral_treaties else 0.0)
                 + get_settlement_specialization_food_bonus(s)
                 + get_settlement_political_economy_bonus(self.world, s)
             )

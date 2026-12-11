@@ -21,6 +21,7 @@ import type {
   LeyNexusData,
   MagicalDiscoveryInfo,
   MercenaryCompanyInfo,
+  MultilateralTreatyInfo,
   NobleHouseSummary,
   NotableInfo,
   PirateHavenInfo,
@@ -31,6 +32,7 @@ import type {
   UrbanDistrictInfo,
   WarInfo,
   WildMagicZoneSite,
+  WorldCouncilInfo,
 } from '../data/types';
 import type { SnapshotFrame } from '../data/types';
 import type { WireEventPayload, WorldUpdateMessage } from '../data/updateBuffer';
@@ -220,6 +222,8 @@ export interface LiveOverviewPayload {
   pirateHavens?: PirateHavenInfo[];
   mercenaryCompanies?: MercenaryCompanyInfo[];
   greatWonders?: GreatWonderInfo[];
+  worldCouncils?: WorldCouncilInfo[];
+  multilateralTreaties?: MultilateralTreatyInfo[];
   rifts?: RiftSite[];
   deadMagicZones?: DeadMagicZoneSite[];
   leyLines?: LeyLineData[];

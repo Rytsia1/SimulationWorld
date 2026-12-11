@@ -131,6 +131,9 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "WONDER_SABOTAGED": (5, 7, 0),
     "WONDER_RACE_LOST": (5, 7, 0),
     "WONDER_REPAIRED": (5, 6, 0),
+    "TREATY_EXPIRED": (4, 5, 0),
+    "COUNCIL_DEADLOCKED": (5, 6, 0),
+    "COUNCIL_CONVENED": (6, 7, 0),
 
     # --- Major kingdom / continental shifts (6-8) ---
     "WAR_DECLARED": (6, 7, -1),
@@ -166,6 +169,10 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "WONDER_RESTORED": (7, 8, 0),
     "WONDER_COMPLETED": (8, 9, 0),
     "WONDER_RAZED": (8, 9, 0),
+    "TREATY_RATIFIED": (7, 8, 0),
+    "TREATY_VIOLATED": (7, 8, 0),
+    "COUNCIL_ENFORCEMENT_WAR": (7, 8, 0),
+    "PARTITION_STATE_LIBERATED": (7, 8, 0),
     "REGENT_USURPATION": (7, 8, -1),
     "COURT_ASSASSINATION": (7, 8, -1),
     "GUILD_ASSASSINATION": (7, 8, -1),

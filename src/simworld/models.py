@@ -286,6 +286,55 @@ class GreatWonder:
 
 
 @dataclass(slots=True)
+class WorldCouncil:
+    """Historic multilateral summit convened at a prestigious host city during global crises or post-war resets."""
+
+    id: int
+    council_type: str  # ANTI_LICH_COALITION, ARCANE_RESTRAINT, CONGRESS_OF_PARTITION, ANTI_FIEND_CRUSADE, MARITIME_LEAGUE, CONTINENTAL_TRADE_ACCORD
+    name: str
+    year: int
+    host_settlement_id: int
+    host_settlement_name: str
+    host_x: float
+    host_y: float
+    convener_faction_id: int
+    convener_faction_name: str
+    trigger_reason: str
+    target_faction_id: int | None = None
+    target_faction_name: str | None = None
+    ayes: list[str] = field(default_factory=list)
+    nays: list[str] = field(default_factory=list)
+    abstains: list[str] = field(default_factory=list)
+    passed: bool = False
+    treaty_id: int | None = None
+    outcome_summary: str = ""
+
+
+@dataclass(slots=True)
+class MultilateralTreaty:
+    """Binding multi-decade multilateral accord ratified by a World Council with Rogue State violation tracking."""
+
+    id: int
+    council_id: int
+    treaty_type: str
+    name: str
+    signed_year: int
+    expires_year: int
+    host_settlement_id: int
+    host_settlement_name: str
+    target_faction_id: int | None = None
+    target_faction_name: str | None = None
+    signatory_faction_ids: list[int] = field(default_factory=list)
+    signatory_names: list[str] = field(default_factory=list)
+    violator_faction_ids: list[int] = field(default_factory=list)
+    violator_names: list[str] = field(default_factory=list)
+    effect_summary: str = ""
+    active: bool = True
+    enforcement_wars: int = 0
+    history: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class AbyssalRift:
     """Chaotic Evil planar tear opened by Demon forces on the 60x60 map."""
 
@@ -1107,6 +1156,9 @@ class SettlementSnapshot:
     wonder_archetype: str | None = None
     wonder_status: str | None = None
     wonder_progress: float = 0.0
+    active_treaties_count: int = 0
+    is_rogue_state: bool = False
+    hosted_council_name: str | None = None
 
 
 @dataclass
@@ -1236,6 +1288,13 @@ class World:
     wonders_completed_total: int = 0
     wonders_razed_total: int = 0
     next_wonder_id: int = 1
+    world_councils: dict[int, WorldCouncil] = field(default_factory=dict)
+    multilateral_treaties: dict[int, MultilateralTreaty] = field(default_factory=dict)
+    last_council_year: int = -100
+    last_council_by_type: dict[str, int] = field(default_factory=dict)
+    treaty_violations_total: int = 0
+    next_council_id: int = 1
+    next_treaty_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         st_dict = self.settlements
@@ -1312,6 +1371,16 @@ class World:
         wid = self.next_wonder_id
         self.next_wonder_id += 1
         return wid
+
+    def allocate_council_id(self) -> int:
+        cid = self.next_council_id
+        self.next_council_id += 1
+        return cid
+
+    def allocate_treaty_id(self) -> int:
+        tid = self.next_treaty_id
+        self.next_treaty_id += 1
+        return tid
 
     def allocate_settlement_id(self) -> int:
         sid = self.next_settlement_id

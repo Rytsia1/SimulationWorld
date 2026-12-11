@@ -26,6 +26,7 @@ const TABS = [
   'Arcane & Lore',
   'Planar Realms',
   'History & Memory',
+  'Councils & Treaties',
   'Wars & Diplomacy',
 ] as const;
 type Tab = (typeof TABS)[number];
@@ -985,6 +986,107 @@ function GreatWondersTab(p: OverviewDrawerProps) {
   );
 }
 
+function CouncilsTreatiesTab(p: OverviewDrawerProps) {
+  const councils = (p.dataset.metadata.worldCouncils ?? []).filter((c) => c.year <= p.currentYear);
+  const treaties = (p.dataset.metadata.multilateralTreaties ?? []).filter((t) => t.signedYear <= p.currentYear);
+  const activeTreaties = treaties.filter((t) => t.active && t.expiresYear >= p.currentYear);
+  const pastTreaties = treaties.filter((t) => !t.active || t.expiresYear < p.currentYear);
+
+  return (
+    <div className="space-y-4">
+      <Section title={`Active Multilateral Treaties (${activeTreaties.length})`}>
+        {activeTreaties.length === 0 && <Empty>No multilateral treaties currently in force.</Empty>}
+        {activeTreaties.map((tr) => (
+          <div
+            key={tr.id}
+            className="rounded border p-2 text-[11px]"
+            style={{
+              ...card,
+              borderColor: tr.violatorNames.length > 0 ? 'var(--accent-crimson)' : 'var(--accent-teal)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <button
+                type="button"
+                onClick={() => p.onSelectSettlement(tr.hostSettlementId)}
+                className="truncate text-left underline decoration-dotted underline-offset-2"
+                style={{ color: 'var(--accent-teal)' }}
+              >
+                ⚖ {tr.name}
+              </button>
+              <span className="shrink-0 text-[10px] tabular-nums" style={muted}>
+                Y{tr.signedYear}–Y{tr.expiresYear}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[10px]" style={secondary}>
+              {tr.effectSummary}
+            </div>
+            <div className="mt-1 text-[10px]" style={muted}>
+              Signatories ({tr.signatoryNames.length}): {tr.signatoryNames.join(', ')}
+            </div>
+            {tr.violatorNames.length > 0 && (
+              <div className="mt-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                Rogue / Pariah Violators: {tr.violatorNames.join(', ')}
+                {tr.enforcementWars > 0 ? ` · Enforcement Wars: ${tr.enforcementWars}` : ''}
+              </div>
+            )}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Historic Grand Councils (${councils.length})`}>
+        {councils.length === 0 && <Empty>No World Councils or Multilateral Summits convened yet.</Empty>}
+        {councils.slice(0, 25).map((c) => (
+          <div key={c.id} className="rounded border p-2 text-[11px]" style={card}>
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <button
+                type="button"
+                onClick={() => p.onSelectSettlement(c.hostSettlementId)}
+                className="truncate text-left underline decoration-dotted underline-offset-2"
+                style={{ color: 'var(--accent-gold)' }}
+              >
+                {c.name}
+              </button>
+              <span
+                className="shrink-0 text-[10px] font-semibold"
+                style={{ color: c.passed ? 'var(--accent-teal)' : 'var(--accent-crimson)' }}
+              >
+                Y{c.year} · {c.passed ? 'RATIFIED' : 'DEADLOCKED'}
+              </span>
+            </div>
+            <div className="text-[10px]" style={secondary}>
+              Convener: {c.convenerFactionName} · Host: {c.hostSettlementName} · Trigger: {c.triggerReason}
+            </div>
+            <div className="mt-1 flex flex-wrap gap-2 text-[10px]">
+              <span style={{ color: 'var(--accent-teal)' }}>AYE ({c.ayes.length})</span>
+              <span style={{ color: 'var(--accent-crimson)' }}>NAY ({c.nays.length})</span>
+              <span style={muted}>ABSTAIN ({c.abstains.length})</span>
+            </div>
+            <div className="mt-0.5 text-[10px]" style={muted}>{c.outcomeSummary}</div>
+          </div>
+        ))}
+      </Section>
+
+      {pastTreaties.length > 0 && (
+        <Section title={`Expired Accords (${pastTreaties.length})`}>
+          {pastTreaties.slice(0, 12).map((tr) => (
+            <div key={tr.id} className="rounded border px-2 py-1.5 text-[10px]" style={card}>
+              <div className="flex justify-between gap-2 font-semibold">
+                <span className="truncate">{tr.name}</span>
+                <span style={muted}>Y{tr.signedYear}–Y{tr.expiresYear}</span>
+              </div>
+              <div style={muted}>
+                {tr.signatoryNames.length} signatories
+                {tr.violatorNames.length > 0 ? ` · Defied by ${tr.violatorNames.join(', ')}` : ''}
+              </div>
+            </div>
+          ))}
+        </Section>
+      )}
+    </div>
+  );
+}
+
 export function OverviewDrawer(props: OverviewDrawerProps) {
   const [tab, setTab] = useState<Tab>('Peoples');
   return (
@@ -1010,6 +1112,7 @@ export function OverviewDrawer(props: OverviewDrawerProps) {
         {tab === 'Arcane & Lore' && <ArcaneLore {...props} />}
         {tab === 'Planar Realms' && <PlanarRealms {...props} />}
         {tab === 'History & Memory' && <HistoryMemory {...props} />}
+        {tab === 'Councils & Treaties' && <CouncilsTreatiesTab {...props} />}
         {tab === 'Wars & Diplomacy' && <Wars {...props} />}
       </div>
     </aside>

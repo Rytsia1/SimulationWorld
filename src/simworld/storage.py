@@ -269,6 +269,49 @@ CREATE TABLE IF NOT EXISTS great_wonders (
     history_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS world_councils (
+    id INTEGER PRIMARY KEY,
+    council_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    host_settlement_id INTEGER NOT NULL,
+    host_settlement_name TEXT NOT NULL,
+    host_x REAL NOT NULL,
+    host_y REAL NOT NULL,
+    convener_faction_id INTEGER NOT NULL,
+    convener_faction_name TEXT NOT NULL,
+    trigger_reason TEXT NOT NULL,
+    target_faction_id INTEGER,
+    target_faction_name TEXT,
+    ayes_json TEXT NOT NULL,
+    nays_json TEXT NOT NULL,
+    abstains_json TEXT NOT NULL,
+    passed INTEGER NOT NULL,
+    treaty_id INTEGER,
+    outcome_summary TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS multilateral_treaties (
+    id INTEGER PRIMARY KEY,
+    council_id INTEGER NOT NULL,
+    treaty_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    signed_year INTEGER NOT NULL,
+    expires_year INTEGER NOT NULL,
+    host_settlement_id INTEGER NOT NULL,
+    host_settlement_name TEXT NOT NULL,
+    target_faction_id INTEGER,
+    target_faction_name TEXT,
+    signatory_faction_ids_json TEXT NOT NULL,
+    signatory_names_json TEXT NOT NULL,
+    violator_faction_ids_json TEXT NOT NULL,
+    violator_names_json TEXT NOT NULL,
+    effect_summary TEXT NOT NULL,
+    active INTEGER NOT NULL,
+    enforcement_wars INTEGER NOT NULL,
+    history_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS artifacts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1100,6 +1143,12 @@ def _serialize_settlement_snapshot_extra(ss: Any) -> dict[str, Any]:
         extra["wonderArchetype"] = ss.wonder_archetype
         extra["wonderStatus"] = ss.wonder_status
         extra["wonderProgress"] = ss.wonder_progress
+    if ss.active_treaties_count:
+        extra["activeTreatiesCount"] = ss.active_treaties_count
+    if ss.is_rogue_state:
+        extra["isRogueState"] = True
+    if ss.hosted_council_name is not None:
+        extra["hostedCouncilName"] = ss.hosted_council_name
     return extra
 
 
@@ -2150,6 +2199,77 @@ def save_simulation(
                             json.dumps(w.history),
                         )
                         for w in sorted(world.great_wonders.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.world_councils:
+                conn.executemany(
+                    """
+                    INSERT INTO world_councils (
+                        id, council_type, name, year, host_settlement_id, host_settlement_name,
+                        host_x, host_y, convener_faction_id, convener_faction_name, trigger_reason,
+                        target_faction_id, target_faction_name, ayes_json, nays_json, abstains_json,
+                        passed, treaty_id, outcome_summary
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            c.id,
+                            c.council_type,
+                            c.name,
+                            c.year,
+                            c.host_settlement_id,
+                            c.host_settlement_name,
+                            c.host_x,
+                            c.host_y,
+                            c.convener_faction_id,
+                            c.convener_faction_name,
+                            c.trigger_reason,
+                            c.target_faction_id,
+                            c.target_faction_name,
+                            json.dumps(c.ayes),
+                            json.dumps(c.nays),
+                            json.dumps(c.abstains),
+                            int(c.passed),
+                            c.treaty_id,
+                            c.outcome_summary,
+                        )
+                        for c in sorted(world.world_councils.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.multilateral_treaties:
+                conn.executemany(
+                    """
+                    INSERT INTO multilateral_treaties (
+                        id, council_id, treaty_type, name, signed_year, expires_year,
+                        host_settlement_id, host_settlement_name, target_faction_id, target_faction_name,
+                        signatory_faction_ids_json, signatory_names_json, violator_faction_ids_json,
+                        violator_names_json, effect_summary, active, enforcement_wars, history_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            tr.id,
+                            tr.council_id,
+                            tr.treaty_type,
+                            tr.name,
+                            tr.signed_year,
+                            tr.expires_year,
+                            tr.host_settlement_id,
+                            tr.host_settlement_name,
+                            tr.target_faction_id,
+                            tr.target_faction_name,
+                            json.dumps(tr.signatory_faction_ids),
+                            json.dumps(tr.signatory_names),
+                            json.dumps(tr.violator_faction_ids),
+                            json.dumps(tr.violator_names),
+                            tr.effect_summary,
+                            int(tr.active),
+                            tr.enforcement_wars,
+                            json.dumps(tr.history),
+                        )
+                        for tr in sorted(world.multilateral_treaties.values(), key=lambda x: x.id)
                     ],
                 )
 
@@ -4156,11 +4276,13 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
         serialize_great_wonders,
         serialize_infernal_pacts,
         serialize_mercenary_companies,
+        serialize_multilateral_treaties,
         serialize_pirate_havens,
         serialize_planar_lords,
         serialize_soul_contracts,
         serialize_urban_districts,
         serialize_wars,
+        serialize_world_councils,
     )
 
     out = Path(json_path)
@@ -4247,6 +4369,9 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "wonderArchetype": ss.wonder_archetype,
                 "wonderStatus": ss.wonder_status,
                 "wonderProgress": ss.wonder_progress,
+                "activeTreatiesCount": ss.active_treaties_count,
+                "isRogueState": ss.is_rogue_state,
+                "hostedCouncilName": ss.hosted_council_name,
             }
         )
 
@@ -4331,6 +4456,8 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
             "pirateHavens": serialize_pirate_havens(world),
             "mercenaryCompanies": serialize_mercenary_companies(world),
             "greatWonders": serialize_great_wonders(world),
+            "worldCouncils": serialize_world_councils(world),
+            "multilateralTreaties": serialize_multilateral_treaties(world),
             "cultures": serialize_cultures(world),
             "languages": serialize_languages(world),
             "socialNetwork": {

@@ -321,6 +321,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_wnd.add_argument("--json", action="store_true", help="Emit JSON output")
 
+    # 32. councils (World Councils, Multilateral Summits, Binding Treaties & Rogue States)
+    p_cnc = sub.add_parser("councils", help="Inspect World Councils, Multilateral Summits, Treaties & Rogue States.")
+    p_cnc.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_cnc.add_argument("--active", action="store_true", help="Show only currently active treaties")
+    p_cnc.add_argument("--json", action="store_true", help="Emit JSON output")
+
     return parser
 
 
@@ -1241,6 +1247,66 @@ def main(argv: list[str] | None = None) -> int:
             builders = w.get("builders") or []
             if builders:
                 print(f"      Builders: {' -> '.join(str(b) for b in builders)}")
+        return 0
+
+    if args.command == "councils":
+        import sqlite3
+
+        conn = sqlite3.connect(args.db)
+        conn.row_factory = sqlite3.Row
+        try:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            councils: list[dict[str, object]] = []
+            if "world_councils" in tables:
+                for row in conn.execute("SELECT * FROM world_councils ORDER BY year DESC, id DESC").fetchall():
+                    d = dict(row)
+                    d["ayes"] = json.loads(d.pop("ayes_json", "[]") or "[]")
+                    d["nays"] = json.loads(d.pop("nays_json", "[]") or "[]")
+                    d["abstains"] = json.loads(d.pop("abstains_json", "[]") or "[]")
+                    d["passed"] = bool(d["passed"])
+                    councils.append(d)
+            treaties: list[dict[str, object]] = []
+            if "multilateral_treaties" in tables:
+                for row in conn.execute("SELECT * FROM multilateral_treaties ORDER BY active DESC, id DESC").fetchall():
+                    d = dict(row)
+                    d["active"] = bool(d["active"])
+                    if args.active and not d["active"]:
+                        continue
+                    d["signatory_faction_ids"] = json.loads(d.pop("signatory_faction_ids_json", "[]") or "[]")
+                    d["signatory_names"] = json.loads(d.pop("signatory_names_json", "[]") or "[]")
+                    d["violator_faction_ids"] = json.loads(d.pop("violator_faction_ids_json", "[]") or "[]")
+                    d["violator_names"] = json.loads(d.pop("violator_names_json", "[]") or "[]")
+                    d["history"] = json.loads(d.pop("history_json", "[]") or "[]")
+                    treaties.append(d)
+        finally:
+            conn.close()
+
+        if args.json:
+            print(json.dumps({"worldCouncils": councils, "multilateralTreaties": treaties}, indent=2))
+            return 0
+
+        active_cnt = sum(1 for t in treaties if t["active"])
+        print(f"=== WORLD COUNCILS & MULTILATERAL TREATIES ({len(councils)} Summits | {active_cnt}/{len(treaties)} Active Treaties) ===")
+        if treaties:
+            print("\n[MULTILATERAL TREATIES]")
+            for tr in treaties:
+                st = "ACTIVE" if tr["active"] else "EXPIRED"
+                rogues = tr.get("violator_names") or []
+                r_note = f" | ROGUE VIOLATORS: {', '.join(str(x) for x in rogues)}" if rogues else ""
+                print(
+                    f"  #{tr['id']} {tr['name']} [{tr['treaty_type']}] — {st} (Y{tr['signed_year']}..Y{tr['expires_year']}) | "
+                    f"{len(tr['signatory_names'])} signatories{r_note}"
+                )
+                print(f"      Effect: {tr['effect_summary']}")
+        if councils and not args.active:
+            print("\n[HISTORIC GRAND COUNCILS]")
+            for c in councils:
+                res_lbl = "RATIFIED" if c["passed"] else "DEADLOCKED"
+                print(
+                    f"  Y{c['year']} #{c['id']} {c['name']} [{res_lbl}] | Host: {c['host_settlement_name']} | "
+                    f"Convener: {c['convener_faction_name']} | Vote: {len(c['ayes'])} AYE / {len(c['nays'])} NAY / {len(c['abstains'])} ABSTAIN"
+                )
+                print(f"      Trigger: {c['trigger_reason']} -> {c['outcome_summary']}")
         return 0
 
     return 1

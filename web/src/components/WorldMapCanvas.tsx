@@ -42,6 +42,7 @@ import {
   drawSeaLanes,
   drawSettlements,
   drawTrade,
+  drawWorldCouncils,
   notableBadges,
   settlementMarkRadius,
   queueAreaLabels,
@@ -326,6 +327,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       drawLineage(scene);
       drawSettlements(scene);
       drawGreatWonders(scene);
+      if (P.mode === 'diplomacy' || P.mode === 'political') drawWorldCouncils(scene);
       drawAmbient(scene, 'fire');
       if (P.layers.notables) drawNotables(scene);
       if (P.mode === 'trade' && P.layers.ships) drawJourneys(scene, false);

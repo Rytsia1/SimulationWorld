@@ -280,7 +280,7 @@ export function SettlementInspector({
                   )}
                 </div>
               )}
-              {(settlement.hasInfernalPact || settlement.divineTyranny || settlement.angelicSanctuary || settlement.isPirateRepublic || settlement.isMercenaryPrincipality || settlement.pirateThreat || settlement.hiredMercenaryName) && (
+              {(settlement.hasInfernalPact || settlement.divineTyranny || settlement.angelicSanctuary || settlement.isPirateRepublic || settlement.isMercenaryPrincipality || settlement.pirateThreat || settlement.hiredMercenaryName || settlement.isRogueState || (settlement.activeTreatiesCount ?? 0) > 0 || settlement.hostedCouncilName) && (
                 <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-semibold">
                   {settlement.hasInfernalPact && (
                     <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
@@ -315,6 +315,21 @@ export function SettlementInspector({
                   {settlement.hiredMercenaryName && (
                     <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
                       Mercs: {settlement.hiredMercenaryName}
+                    </span>
+                  )}
+                  {settlement.isRogueState && (
+                    <span className="rounded border px-1.5 py-px font-bold" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      Rogue / Pariah State
+                    </span>
+                  )}
+                  {(settlement.activeTreatiesCount ?? 0) > 0 && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-teal)', color: 'var(--accent-teal)' }}>
+                      ⚖ {settlement.activeTreatiesCount} World {settlement.activeTreatiesCount === 1 ? 'Treaty' : 'Treaties'}
+                    </span>
+                  )}
+                  {settlement.hostedCouncilName && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                      Host: {settlement.hostedCouncilName}
                     </span>
                   )}
                 </div>

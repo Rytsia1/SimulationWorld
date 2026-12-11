@@ -1344,3 +1344,57 @@ export function drawGreatWonders(s: Scene): void {
   }
   ctx.restore();
 }
+
+// ---- World Councils & Multilateral Summits ---------------------------------------------------------
+
+export function drawWorldCouncils(s: Scene): void {
+  const councils = s.meta.worldCouncils ?? [];
+  if (councils.length === 0) return;
+  const treaties = s.meta.multilateralTreaties ?? [];
+  const activeTreatyByCouncil = new Map<number, boolean>();
+  for (const tr of treaties) {
+    if (tr.signedYear <= s.year && tr.expiresYear >= s.year) {
+      activeTreatyByCouncil.set(tr.councilId, true);
+    }
+  }
+
+  const { ctx, t, year } = s;
+  const dark = isDark(s);
+
+  ctx.save();
+  for (const c of councils) {
+    if (c.year > year) continue;
+    const recent = year - c.year <= 15;
+    const hasActiveTreaty = activeTreatyByCouncil.get(c.id) === true;
+    if (!recent && !hasActiveTreaty) continue;
+
+    const px = sx(t, c.hostX);
+    const py = sy(t, c.hostY);
+    const r = Math.max(8.0, Math.min(15.0, t.scale * 0.85));
+
+    // Double multilateral laurel/summit ring
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.strokeStyle = c.passed
+      ? (dark ? 'rgba(45, 212, 191, 0.85)' : 'rgba(13, 148, 136, 0.85)')
+      : (dark ? 'rgba(248, 113, 113, 0.72)' : 'rgba(185, 28, 28, 0.72)');
+    ctx.lineWidth = recent ? 2.0 : 1.3;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (recent || t.scale >= 10) {
+      s.labels.push({
+        text: `⚖ ${c.name}`,
+        x: px,
+        y: py + r + 2,
+        font: `600 10px ${UI_FONT}`,
+        color: c.passed ? (dark ? '#5eead4' : '#0f766e') : (dark ? '#fca5a5' : '#991b1b'),
+        halo: s.pal.halo,
+        priority: recent ? 58 : 42,
+        offset: 4,
+      });
+    }
+  }
+  ctx.restore();
+}

@@ -402,6 +402,10 @@ def update_weave_year(
     overload_drain = min(0.55, max(0.0, (total_arcane_load - 6.0) * 0.055))
     rift_drain = active_rifts * 0.35
     regen = 0.72
+    if world.multilateral_treaties:
+        from simworld.councils import get_council_weave_regen_bonus
+
+        regen += get_council_weave_regen_bonus(world)
     world.weave_stability = round(
         clamp(world.weave_stability + regen - overload_drain - rift_drain + rng.uniform(-0.35, 0.35), 0.0, 100.0),
         2,
@@ -450,7 +454,34 @@ def update_weave_year(
         race_mult = 1.35 if s.subrace_id in ("high_elf", "human") else 1.0
         apex_mult = 1.45 if "netherese_arcana" in s.known_techs else 0.75
         chance = clamp(0.014 * race_mult * apex_mult * (0.6 + 0.8 * max(amb, cur)), 0.005, 0.045)
+        bound_restraint = False
+        if world.multilateral_treaties:
+            from simworld.councils import is_faction_bound_by_arcane_restraint
+
+            if is_faction_bound_by_arcane_restraint(world, s.faction_id):
+                bound_restraint = True
+                r_traits = set(ruler.personality_traits)
+                r_flaws = set(ruler.flaws)
+                defiant = (
+                    "deceitful" in r_traits
+                    or "arrogant" in r_traits
+                    or "GOD_COMPLEX" in r_flaws
+                    or ruler.ambition_id == "ARCANE_SUPREMACY"
+                )
+                if not defiant:
+                    continue
+                chance *= 0.20
         if rng.random() < chance:
+            if bound_restraint:
+                from simworld.councils import record_treaty_violation
+
+                record_treaty_violation(
+                    world,
+                    s.faction_id,
+                    "ARCANE_RESTRAINT",
+                    f"conducting a forbidden Karsus-style ritual in {s.name}",
+                    emit,
+                )
             outcome = attempt_forbidden_ritual(
                 world, s, ruler, rng, emit, kill_char_fn, destroy_settlement_fn
             )

@@ -699,6 +699,59 @@ def serialize_great_wonders(world: World) -> list[dict[str, Any]]:
     return out
 
 
+def serialize_world_councils(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": c.id,
+            "councilType": c.council_type,
+            "name": c.name,
+            "year": c.year,
+            "hostSettlementId": c.host_settlement_id,
+            "hostSettlementName": c.host_settlement_name,
+            "hostX": c.host_x,
+            "hostY": c.host_y,
+            "convenerFactionId": c.convener_faction_id,
+            "convenerFactionName": c.convener_faction_name,
+            "triggerReason": c.trigger_reason,
+            "targetFactionId": c.target_faction_id,
+            "targetFactionName": c.target_faction_name,
+            "ayes": list(c.ayes),
+            "nays": list(c.nays),
+            "abstains": list(c.abstains),
+            "passed": c.passed,
+            "treatyId": c.treaty_id,
+            "outcomeSummary": c.outcome_summary,
+        }
+        for c in sorted(world.world_councils.values(), key=lambda x: x.id, reverse=True)
+    ]
+
+
+def serialize_multilateral_treaties(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": tr.id,
+            "councilId": tr.council_id,
+            "treatyType": tr.treaty_type,
+            "name": tr.name,
+            "signedYear": tr.signed_year,
+            "expiresYear": tr.expires_year,
+            "hostSettlementId": tr.host_settlement_id,
+            "hostSettlementName": tr.host_settlement_name,
+            "targetFactionId": tr.target_faction_id,
+            "targetFactionName": tr.target_faction_name,
+            "signatoryFactionIds": list(tr.signatory_faction_ids),
+            "signatoryNames": list(tr.signatory_names),
+            "violatorFactionIds": list(tr.violator_faction_ids),
+            "violatorNames": list(tr.violator_names),
+            "effectSummary": tr.effect_summary,
+            "active": tr.active,
+            "enforcementWars": tr.enforcement_wars,
+            "history": list(tr.history),
+        }
+        for tr in sorted(world.multilateral_treaties.values(), key=lambda x: (x.active, x.id), reverse=True)
+    ]
+
+
 def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
     """Everything the visualizer's Notables, Overview, Inspector, and Era panels need, as one JSON-ready dict."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -729,6 +782,8 @@ def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
         "pirateHavens": serialize_pirate_havens(world),
         "mercenaryCompanies": serialize_mercenary_companies(world),
         "greatWonders": serialize_great_wonders(world),
+        "worldCouncils": serialize_world_councils(world),
+        "multilateralTreaties": serialize_multilateral_treaties(world),
         "rifts": [
             {
                 "id": r.id,

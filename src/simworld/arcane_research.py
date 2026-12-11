@@ -677,6 +677,23 @@ def update_arcane_research_10y(world: World, rng: random.Random, emit: EmitFn) -
         roll = rng.random()
         if s.arcane_level >= 3.0 and roll < (0.12 + 0.10 * ambition):
             cat = MagicalDiscoveryCategory.FORBIDDEN_EXPERIMENT
+            if world.multilateral_treaties:
+                from simworld.councils import (
+                    is_faction_bound_by_arcane_restraint,
+                    record_treaty_violation,
+                )
+
+                if is_faction_bound_by_arcane_restraint(world, s.faction_id):
+                    if rng.random() < 0.80:
+                        cat = MagicalDiscoveryCategory.NEW_SPELL
+                    else:
+                        record_treaty_violation(
+                            world,
+                            s.faction_id,
+                            "ARCANE_RESTRAINT",
+                            f"authorizing a forbidden arcane experiment at {inst.name} in {s.name}",
+                            emit,
+                        )
         elif roll < 0.45:
             cat = MagicalDiscoveryCategory.NEW_SPELL
         elif roll < 0.75:

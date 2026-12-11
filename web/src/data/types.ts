@@ -540,6 +540,49 @@ export interface GreatWonderInfo {
   history: string[];
 }
 
+export interface WorldCouncilInfo {
+  id: number;
+  councilType: string;
+  name: string;
+  year: number;
+  hostSettlementId: number;
+  hostSettlementName: string;
+  hostX: number;
+  hostY: number;
+  convenerFactionId: number;
+  convenerFactionName: string;
+  triggerReason: string;
+  targetFactionId: number | null;
+  targetFactionName: string | null;
+  ayes: string[];
+  nays: string[];
+  abstains: string[];
+  passed: boolean;
+  treatyId: number | null;
+  outcomeSummary: string;
+}
+
+export interface MultilateralTreatyInfo {
+  id: number;
+  councilId: number;
+  treatyType: string;
+  name: string;
+  signedYear: number;
+  expiresYear: number;
+  hostSettlementId: number;
+  hostSettlementName: string;
+  targetFactionId: number | null;
+  targetFactionName: string | null;
+  signatoryFactionIds: number[];
+  signatoryNames: string[];
+  violatorFactionIds: number[];
+  violatorNames: string[];
+  effectSummary: string;
+  active: boolean;
+  enforcementWars: number;
+  history: string[];
+}
+
 export interface NobleHouseSummary {
   name: string;
   race: string;
@@ -677,6 +720,8 @@ export interface WorldMetadata {
   pirateHavens?: PirateHavenInfo[];
   mercenaryCompanies?: MercenaryCompanyInfo[];
   greatWonders?: GreatWonderInfo[];
+  worldCouncils?: WorldCouncilInfo[];
+  multilateralTreaties?: MultilateralTreatyInfo[];
   cultures?: CultureProfile[];
   ages?: HistoricalAge[];
 }
@@ -881,6 +926,9 @@ export interface SettlementFrame {
   wonderArchetype?: string | null;
   wonderStatus?: string | null;
   wonderProgress?: number;
+  activeTreatiesCount?: number;
+  isRogueState?: boolean;
+  hostedCouncilName?: string | null;
 }
 
 export interface SnapshotFrame {
@@ -1062,6 +1110,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'WONDER_CAPTURED' ||
     upper === 'WONDER_SABOTAGED' ||
     upper === 'WONDER_RACE_LOST' ||
+    upper === 'TREATY_VIOLATED' ||
+    upper === 'COUNCIL_ENFORCEMENT_WAR' ||
     upper === 'COURT_ASSASSINATION' ||
     upper === 'ASSASSINATION_FOILED' ||
     upper === 'HOUSE_RIVALRY' ||
@@ -1137,6 +1187,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'WONDER_COMPLETED' ||
     upper === 'WONDER_REPAIRED' ||
     upper === 'WONDER_RESTORED' ||
+    upper === 'COUNCIL_CONVENED' ||
+    upper === 'TREATY_RATIFIED' ||
+    upper === 'PARTITION_STATE_LIBERATED' ||
     upper === 'TRAIT_EVENT' ||
     upper === 'CHARACTER_CHANGED'
   ) {

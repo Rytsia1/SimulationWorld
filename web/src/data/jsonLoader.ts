@@ -33,6 +33,7 @@ import {
   type LivingDungeonFrame,
   type MagicalDiscoveryInfo,
   type MercenaryCompanyInfo,
+  type MultilateralTreatyInfo,
   type NobleHouseSummary,
   type NotableInfo,
   type PirateHavenInfo,
@@ -48,6 +49,7 @@ import {
   type UrbanDistrictInfo,
   type WarInfo,
   type WildMagicZoneSite,
+  type WorldCouncilInfo,
 } from './types';
 
 interface RawJsonBundle {
@@ -89,6 +91,8 @@ interface RawJsonBundle {
     pirateHavens?: PirateHavenInfo[];
     mercenaryCompanies?: MercenaryCompanyInfo[];
     greatWonders?: GreatWonderInfo[];
+    worldCouncils?: WorldCouncilInfo[];
+    multilateralTreaties?: MultilateralTreatyInfo[];
     cultures?: CultureProfile[];
     ages?: HistoricalAge[];
   };
@@ -187,6 +191,9 @@ interface RawJsonBundle {
       wonderArchetype?: string | null;
       wonderStatus?: string | null;
       wonderProgress?: number;
+      activeTreatiesCount?: number;
+      isRogueState?: boolean;
+      hostedCouncilName?: string | null;
     }>;
   }>;
   events?: Array<{
@@ -447,6 +454,9 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       wonderArchetype: s.wonderArchetype ?? null,
       wonderStatus: s.wonderStatus ?? null,
       wonderProgress: s.wonderProgress ?? 0,
+      activeTreatiesCount: s.activeTreatiesCount ?? 0,
+      isRogueState: Boolean(s.isRogueState ?? false),
+      hostedCouncilName: s.hostedCouncilName ?? null,
     })),
   }));
 
@@ -515,6 +525,8 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       pirateHavens: meta.pirateHavens ?? [],
       mercenaryCompanies: meta.mercenaryCompanies ?? [],
       greatWonders: meta.greatWonders ?? [],
+      worldCouncils: meta.worldCouncils ?? [],
+      multilateralTreaties: meta.multilateralTreaties ?? [],
       cultures: meta.cultures ?? [],
       ages: meta.ages ?? [],
     },
