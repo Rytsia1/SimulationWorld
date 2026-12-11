@@ -126,6 +126,11 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "PIRATE_HAVEN_FOUNDED": (5, 6, 0),
     "PRIVATEER_COMMISSIONED": (5, 6, 0),
     "PIRATE_HAVEN_PURGED": (6, 7, 0),
+    "WONDER_STARTED": (5, 6, 0),
+    "WONDER_UNREST": (4, 6, 0),
+    "WONDER_SABOTAGED": (5, 7, 0),
+    "WONDER_RACE_LOST": (5, 7, 0),
+    "WONDER_REPAIRED": (5, 6, 0),
 
     # --- Major kingdom / continental shifts (6-8) ---
     "WAR_DECLARED": (6, 7, -1),
@@ -157,6 +162,10 @@ EVENT_IMPACT_BANDS: dict[str, tuple[int, int, int]] = {
     "PIRATE_REPUBLIC_FOUNDED": (7, 8, 0),
     "MERCENARY_BETRAYAL": (6, 8, 0),
     "MERCENARY_CITY_SEIZED": (7, 8, 0),
+    "WONDER_CAPTURED": (7, 8, 0),
+    "WONDER_RESTORED": (7, 8, 0),
+    "WONDER_COMPLETED": (8, 9, 0),
+    "WONDER_RAZED": (8, 9, 0),
     "REGENT_USURPATION": (7, 8, -1),
     "COURT_ASSASSINATION": (7, 8, -1),
     "GUILD_ASSASSINATION": (7, 8, -1),

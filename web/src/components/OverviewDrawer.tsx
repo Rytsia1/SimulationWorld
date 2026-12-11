@@ -18,6 +18,7 @@ interface OverviewDrawerProps {
 const TABS = [
   'Peoples',
   'Realms',
+  'Great Wonders',
   'Houses',
   'Culture & Faith',
   'Guilds & Orders',
@@ -880,6 +881,110 @@ function Wars(p: OverviewDrawerProps) {
 
 const isActive = (w: WarInfo, year: number) => w.endYear === null || w.endYear >= year;
 
+function GreatWondersTab(p: OverviewDrawerProps) {
+  const wonders = p.dataset.metadata.greatWonders ?? [];
+  const active = wonders.filter((w) => w.status === 'UNDER_CONSTRUCTION');
+  const completed = wonders.filter((w) => w.status === 'COMPLETED' || w.status === 'DAMAGED');
+  const ruins = wonders.filter((w) => w.status === 'RUINED' || w.status === 'ABANDONED');
+
+  return (
+    <div className="space-y-4">
+      <Section title={`Active Megaprojects & Races (${active.length})`}>
+        {active.length === 0 && <Empty>No Great Wonders currently under construction.</Empty>}
+        {active.map((w) => (
+          <div key={w.id} className="rounded border p-2 text-[11px]" style={{ ...card, borderColor: w.contestedRace ? 'var(--accent-crimson)' : 'var(--accent-gold)' }}>
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <button
+                type="button"
+                onClick={() => p.onSelectSettlement(w.settlementId)}
+                className="truncate text-left underline decoration-dotted underline-offset-2"
+                style={{ color: w.isForbidden ? 'var(--accent-violet)' : 'var(--accent-gold)' }}
+              >
+                {w.name}
+              </button>
+              <span className="shrink-0 text-[10px] tabular-nums" style={{ color: w.contestedRace ? 'var(--accent-crimson)' : 'var(--accent-teal)' }}>
+                {w.contestedRace ? 'CONTESTED RACE · ' : ''}{w.progress.toFixed(0)}%
+              </span>
+            </div>
+            <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-black/25">
+              <div
+                className="h-full rounded"
+                style={{
+                  width: `${Math.min(100, Math.max(2, w.progress))}%`,
+                  backgroundColor: w.contestedRace ? 'var(--accent-crimson)' : (w.isForbidden ? 'var(--accent-violet)' : 'var(--accent-gold)'),
+                }}
+              />
+            </div>
+            <div className="mt-1 text-[10px]" style={secondary}>
+              Stage {w.stage}/3 ({w.stageLabel}) · {w.factionName} · {w.generationsSpan} gen(s) · Started Y{w.startedYear}
+              {w.timesSabotaged > 0 ? ` · Sabotaged ${w.timesSabotaged}x` : ''}
+            </div>
+            <div className="mt-0.5 text-[10px]" style={muted}>{w.bonusSummary}</div>
+            {w.builders.length > 0 && (
+              <div className="mt-0.5 text-[10px]" style={muted}>
+                Builders: {w.builders.join(' → ')}
+              </div>
+            )}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Standing Great Wonders (${completed.length})`}>
+        {completed.length === 0 && <Empty>No Great Wonders have been completed yet.</Empty>}
+        {completed.map((w) => (
+          <div key={w.id} className="rounded border p-2 text-[11px]" style={{ ...card, borderColor: w.status === 'DAMAGED' ? 'var(--accent-crimson)' : 'var(--border-strong)' }}>
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <button
+                type="button"
+                onClick={() => p.onSelectSettlement(w.settlementId)}
+                className="truncate text-left underline decoration-dotted underline-offset-2"
+                style={{ color: w.isForbidden ? 'var(--accent-violet)' : 'var(--accent-gold)' }}
+              >
+                ★ {w.name}
+              </button>
+              <span className="shrink-0 text-[10px]" style={{ color: w.status === 'DAMAGED' ? 'var(--accent-crimson)' : 'var(--accent-teal)' }}>
+                {w.status === 'DAMAGED' ? `DAMAGED (Repair ${w.repairProgress.toFixed(0)}%)` : `Y${w.completedYear ?? w.startedYear}`}
+              </span>
+            </div>
+            <div className="text-[10px]" style={secondary}>
+              {w.factionName} @ {w.settlementName} · Founder: House {w.founderHouse} · {w.generationsSpan} gen(s)
+              {w.timesCaptured > 0 ? ` · Captured ${w.timesCaptured}x` : ''}
+              {w.timesRestored > 0 ? ` · Restored ${w.timesRestored}x` : ''}
+            </div>
+            <div className="mt-0.5 text-[10px]" style={muted}>{w.bonusSummary}</div>
+            {w.builders.length > 0 && (
+              <div className="mt-0.5 text-[10px]" style={muted}>
+                Lineage: {w.builders.join(' → ')}
+              </div>
+            )}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Wonder Ruins & Unfinished Monuments (${ruins.length})`}>
+        {ruins.length === 0 && <Empty>No Wonder Ruins or lost Wonder Races recorded.</Empty>}
+        {ruins.map((w) => (
+          <div key={w.id} className="rounded border p-2 text-[11px]" style={card}>
+            <div className="flex justify-between gap-2 font-semibold">
+              <span className="truncate">{w.name}</span>
+              <span className="shrink-0 text-[10px]" style={{ color: w.status === 'RUINED' ? 'var(--accent-crimson)' : 'var(--text-muted)' }}>
+                {w.status === 'RUINED' ? `RUINED Y${w.ruinedYear ?? '?'}` : `ABANDONED (${w.progress.toFixed(0)}%)`}
+              </span>
+            </div>
+            <div className="text-[10px]" style={muted}>
+              {w.settlementName} ({w.factionName})
+              {w.ruinedBy ? ` · Razed by ${w.ruinedBy} (Restorable)` : ''}
+            </div>
+            {w.history.length > 0 && (
+              <div className="mt-0.5 text-[10px]" style={muted}>{w.history[w.history.length - 1]}</div>
+            )}
+          </div>
+        ))}
+      </Section>
+    </div>
+  );
+}
+
 export function OverviewDrawer(props: OverviewDrawerProps) {
   const [tab, setTab] = useState<Tab>('Peoples');
   return (
@@ -897,6 +1002,7 @@ export function OverviewDrawer(props: OverviewDrawerProps) {
       <div role="tabpanel" className="atlas-scroll min-h-0 flex-1 overflow-y-auto p-3">
         {tab === 'Peoples' && <Peoples {...props} />}
         {tab === 'Realms' && <Realms {...props} />}
+        {tab === 'Great Wonders' && <GreatWondersTab {...props} />}
         {tab === 'Houses' && <Houses {...props} />}
         {tab === 'Culture & Faith' && <Culture {...props} />}
         {tab === 'Guilds & Orders' && <Guilds {...props} />}

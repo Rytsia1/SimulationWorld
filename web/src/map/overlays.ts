@@ -1225,3 +1225,122 @@ export function drawPirateHavens(s: Scene): void {
   }
   ctx.restore();
 }
+
+// ---- Great Wonders & Multi-Generation Megaprojects -------------------------------------------------
+
+export function drawGreatWonders(s: Scene): void {
+  const wonders = s.meta.greatWonders ?? [];
+  if (wonders.length === 0) return;
+  const { ctx, t, year } = s;
+  const dark = isDark(s);
+
+  ctx.save();
+  for (const w of wonders) {
+    if (w.startedYear > year) continue;
+    if (w.status === 'ABANDONED') continue;
+
+    // Offset slightly above-right of settlement dot so Wonder emblem crowns the city cleanly
+    const r = Math.max(5.0, Math.min(9.5, t.scale * 0.52));
+    const px = sx(t, w.x) + r * 0.85;
+    const py = sy(t, w.y) - r * 0.95;
+
+    const isCompleted = w.status === 'COMPLETED';
+    const isBuilding = w.status === 'UNDER_CONSTRUCTION';
+    const isDamaged = w.status === 'DAMAGED';
+    const isRuined = w.status === 'RUINED';
+
+    const gold = w.isForbidden
+      ? (dark ? '#c084fc' : '#7e22ce')
+      : (dark ? '#fbbf24' : '#b45309');
+
+    if (isCompleted) {
+      // Radiant golden aura + crowned diamond spire
+      ctx.beginPath();
+      ctx.arc(px, py, r + 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = w.isForbidden ? 'rgba(168, 85, 247, 0.22)' : 'rgba(245, 158, 11, 0.24)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(px, py - r * 1.05);
+      ctx.lineTo(px + r * 0.82, py);
+      ctx.lineTo(px, py + r * 0.82);
+      ctx.lineTo(px - r * 0.82, py);
+      ctx.closePath();
+      ctx.fillStyle = gold;
+      ctx.fill();
+      ctx.strokeStyle = dark ? '#18181b' : '#fffbeb';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // Inner jewel highlight
+      ctx.beginPath();
+      ctx.arc(px, py - r * 0.1, r * 0.28, 0, Math.PI * 2);
+      ctx.fillStyle = '#fffbeb';
+      ctx.fill();
+    } else if (isBuilding) {
+      // Progress arc around scaffolding marker
+      const frac = Math.max(0.08, Math.min(1, w.progress / 100));
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = dark ? 'rgba(24, 24, 27, 0.86)' : 'rgba(255, 251, 235, 0.90)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(px, py, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+      ctx.strokeStyle = w.contestedRace ? '#f97316' : gold;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Small upward spire inside
+      ctx.beginPath();
+      ctx.moveTo(px, py - r * 0.55);
+      ctx.lineTo(px + r * 0.45, py + r * 0.42);
+      ctx.lineTo(px - r * 0.45, py + r * 0.42);
+      ctx.closePath();
+      ctx.fillStyle = gold;
+      ctx.fill();
+    } else if (isDamaged) {
+      // Cracked amber-red monument badge
+      ctx.beginPath();
+      ctx.moveTo(px, py - r * 0.95);
+      ctx.lineTo(px + r * 0.78, py);
+      ctx.lineTo(px, py + r * 0.78);
+      ctx.lineTo(px - r * 0.78, py);
+      ctx.closePath();
+      ctx.fillStyle = dark ? '#b45309' : '#d97706';
+      ctx.fill();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else if (isRuined) {
+      // Enduring Wonder Ruin monolith
+      ctx.beginPath();
+      ctx.rect(px - r * 0.65, py - r * 0.65, r * 1.3, r * 1.3);
+      ctx.fillStyle = dark ? 'rgba(63, 63, 70, 0.88)' : 'rgba(120, 113, 108, 0.85)';
+      ctx.fill();
+      ctx.strokeStyle = dark ? '#d4a24c' : '#78350f';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([2, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (t.scale >= 10 && (isCompleted || isRuined || w.contestedRace)) {
+      const suffix = isRuined ? ' (Ruin)' : isBuilding ? ` (${Math.round(w.progress)}%)` : '';
+      s.labels.push({
+        text: `★ ${w.name}${suffix}`,
+        x: px,
+        y: py,
+        font: `700 10px ${UI_FONT}`,
+        color: isRuined ? (dark ? '#d6d3d1' : '#57534e') : gold,
+        halo: s.pal.halo,
+        priority: isCompleted ? 62 : 48,
+        offset: r + 3,
+      });
+    }
+  }
+  ctx.restore();
+}

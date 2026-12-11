@@ -221,6 +221,7 @@ def _try_form_party(
             settlement_id=home.id,
             role="ADVENTURER",
             rng=rng,
+            skip_sheet=True,
         )
         # Re-roll class guided by party role slot so parties have balanced D&D composition
         for _ in range(4):

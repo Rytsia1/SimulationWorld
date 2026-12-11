@@ -649,6 +649,56 @@ def serialize_mercenary_companies(world: World) -> list[dict[str, Any]]:
     return out
 
 
+def serialize_great_wonders(world: World) -> list[dict[str, Any]]:
+    from simworld.wonders import STAGE_LABELS, WONDER_CATALOG
+
+    out: list[dict[str, Any]] = []
+    # Count active builds per archetype so UI can flag contested Wonder Races
+    race_counts: dict[str, int] = {}
+    for w in world.great_wonders.values():
+        if w.status == "UNDER_CONSTRUCTION":
+            race_counts[w.archetype_id] = race_counts.get(w.archetype_id, 0) + 1
+
+    for w in sorted(world.great_wonders.values(), key=lambda x: x.id):
+        spec = WONDER_CATALOG.get(w.archetype_id)
+        out.append(
+            {
+                "id": w.id,
+                "archetypeId": w.archetype_id,
+                "archetypeLabel": spec.label if spec else w.archetype_id,
+                "name": w.name,
+                "category": w.category,
+                "isForbidden": bool(spec.is_forbidden) if spec else False,
+                "settlementId": w.settlement_id,
+                "settlementName": w.settlement_name,
+                "factionId": w.faction_id,
+                "factionName": w.faction_name,
+                "founderHouse": w.founder_house,
+                "x": w.x,
+                "y": w.y,
+                "status": w.status,
+                "stage": w.stage,
+                "stageLabel": STAGE_LABELS.get(w.stage, "Foundation"),
+                "progress": round(w.progress, 1),
+                "repairProgress": round(w.repair_progress, 1),
+                "startedYear": w.started_year,
+                "completedYear": w.completed_year,
+                "ruinedYear": w.ruined_year,
+                "ruinedBy": w.ruined_by,
+                "generationsSpan": w.generations_span,
+                "builders": list(w.builders),
+                "timesCaptured": w.times_captured,
+                "timesSabotaged": w.times_sabotaged,
+                "timesRestored": w.times_restored,
+                "prestigeValue": round(w.prestige_value, 1),
+                "bonusSummary": w.bonus_summary,
+                "contestedRace": w.status == "UNDER_CONSTRUCTION" and race_counts.get(w.archetype_id, 0) > 1,
+                "history": list(w.history),
+            }
+        )
+    return out
+
+
 def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
     """Everything the visualizer's Notables, Overview, Inspector, and Era panels need, as one JSON-ready dict."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -678,6 +728,7 @@ def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
         "infernalPacts": serialize_infernal_pacts(world),
         "pirateHavens": serialize_pirate_havens(world),
         "mercenaryCompanies": serialize_mercenary_companies(world),
+        "greatWonders": serialize_great_wonders(world),
         "rifts": [
             {
                 "id": r.id,

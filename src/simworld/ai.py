@@ -46,7 +46,8 @@ def choose_ruler_action(
 
     all_living = living_settlements if living_settlements is not None else [s for s in world.settlements.values() if s.alive]
     sid = settlement.id
-    living_others = [s for s in all_living if s.alive and s.id != sid]
+    active_count = len(all_living)
+    has_others = active_count > 1
     has_world_map = world.world_map is not None
     if has_world_map:
         has_unsettled = True
@@ -87,7 +88,7 @@ def choose_ruler_action(
             + 0.55 * caution
             + 0.15 * cunning
         )
-    elif settlement.fortification < 0.50 and living_others:
+    elif settlement.fortification < 0.50 and has_others:
         scores["FORTIFY_SHELTER"] = 0.20 + 0.38 * caution * (0.6 - settlement.fortification)
     else:
         scores["FORTIFY_SHELTER"] = -1.0
@@ -114,7 +115,6 @@ def choose_ruler_action(
         scores["EVACUATE_RELOCATE"] = -1.0
 
     # 5. LAUNCH_EXPEDITION: smart race-aware grid expansion (COASTAL maritime boost; UNDERGROUND harder outward expansion)
-    active_count = len(living_others) + 1
     if has_unsettled and settlement.population >= 130 and food_ratio >= 1.15:
         crowd_ratio = settlement.population / max(region.carrying_capacity * (1.0 + 0.25 * settlement.tech_level), 100.0)
         slot_factor = 1.0 if active_count < max_active_settlements else 0.35
@@ -151,8 +151,13 @@ def choose_ruler_action(
         scores["ATTEMPT_DRAGON_BOND"] = -1.0
 
     # 7. DIPLOMACY_TRADE: trade pacts & alliances with neighboring settlements
-    if living_others:
-        has_unallied = any(s.id not in settlement.allies for s in living_others)
+    allies_set = settlement.allies
+    if has_others:
+        has_unallied = False
+        for o in all_living:
+            if o.id != sid and o.id not in allies_set:
+                has_unallied = True
+                break
         ally_opportunity = 0.25 if has_unallied else 0.05
         scores["DIPLOMACY_TRADE"] = (
             0.22
@@ -165,11 +170,13 @@ def choose_ruler_action(
         scores["DIPLOMACY_TRADE"] = -1.0
 
     # 8. RAID_CONQUER: border raids against foreign rivals (feeds diplomatic grievances & wars)
-    has_raid_target = (
-        settlement.population >= 160
-        and food_ratio >= 1.0
-        and any(s.faction_id != settlement.faction_id and s.id not in settlement.allies for s in living_others)
-    )
+    has_raid_target = False
+    if has_others and settlement.population >= 160 and food_ratio >= 1.0:
+        sfid = settlement.faction_id
+        for o in all_living:
+            if o.id != sid and o.faction_id != sfid and o.id not in allies_set:
+                has_raid_target = True
+                break
     if has_raid_target:
         dragon_power_bonus = 0.55 if shielded else 0.0
         scores["RAID_CONQUER"] = (
@@ -208,9 +215,12 @@ def choose_ruler_action(
                     scores[act] = sc + bias
 
     # Deterministic slight jitter so rulers don't stay locked into a single action forever
-    jittered = {
-        act: (score + rng.uniform(-0.18, 0.18) if score > -0.5 else score)
-        for act, score in scores.items()
-    }
-    best_action = max(jittered, key=lambda k: jittered[k])
+    best_action = "FARM_STOCKPILE"
+    best_val = -1e9
+    uniform = rng.uniform
+    for act, score in scores.items():
+        val = (score + uniform(-0.18, 0.18)) if score > -0.5 else score
+        if val > best_val:
+            best_val = val
+            best_action = act
     return best_action, scores

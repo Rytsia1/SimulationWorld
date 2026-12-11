@@ -238,6 +238,37 @@ CREATE TABLE IF NOT EXISTS mercenary_companies (
     history_json TEXT NOT NULL DEFAULT '[]'
 );
 
+CREATE TABLE IF NOT EXISTS great_wonders (
+    id INTEGER PRIMARY KEY,
+    archetype_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    settlement_id INTEGER NOT NULL,
+    settlement_name TEXT NOT NULL,
+    faction_id INTEGER NOT NULL,
+    faction_name TEXT NOT NULL,
+    founder_faction_id INTEGER NOT NULL,
+    founder_house TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    status TEXT NOT NULL,
+    stage INTEGER NOT NULL,
+    progress REAL NOT NULL,
+    repair_progress REAL NOT NULL,
+    started_year INTEGER NOT NULL,
+    completed_year INTEGER,
+    ruined_year INTEGER,
+    ruined_by TEXT,
+    generations_span INTEGER NOT NULL,
+    builders_json TEXT NOT NULL,
+    times_captured INTEGER NOT NULL,
+    times_sabotaged INTEGER NOT NULL,
+    times_restored INTEGER NOT NULL,
+    prestige_value REAL NOT NULL,
+    bonus_summary TEXT NOT NULL,
+    history_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS artifacts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1064,6 +1095,11 @@ def _serialize_settlement_snapshot_extra(ss: Any) -> dict[str, Any]:
         extra["civicTraditions"] = ss.civic_traditions
     if ss.last_festival is not None:
         extra["lastFestival"] = ss.last_festival
+    if ss.wonder_name is not None:
+        extra["wonderName"] = ss.wonder_name
+        extra["wonderArchetype"] = ss.wonder_archetype
+        extra["wonderStatus"] = ss.wonder_status
+        extra["wonderProgress"] = ss.wonder_progress
     return extra
 
 
@@ -2067,6 +2103,53 @@ def save_simulation(
                             json.dumps(mc.history),
                         )
                         for mc in sorted(world.mercenary_companies.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.great_wonders:
+                conn.executemany(
+                    """
+                    INSERT INTO great_wonders (
+                        id, archetype_id, name, category, settlement_id, settlement_name,
+                        faction_id, faction_name, founder_faction_id, founder_house,
+                        x, y, status, stage, progress, repair_progress,
+                        started_year, completed_year, ruined_year, ruined_by,
+                        generations_span, builders_json, times_captured, times_sabotaged,
+                        times_restored, prestige_value, bonus_summary, history_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            w.id,
+                            w.archetype_id,
+                            w.name,
+                            w.category,
+                            w.settlement_id,
+                            w.settlement_name,
+                            w.faction_id,
+                            w.faction_name,
+                            w.founder_faction_id,
+                            w.founder_house,
+                            w.x,
+                            w.y,
+                            w.status,
+                            w.stage,
+                            round(w.progress, 1),
+                            round(w.repair_progress, 1),
+                            w.started_year,
+                            w.completed_year,
+                            w.ruined_year,
+                            w.ruined_by,
+                            w.generations_span,
+                            json.dumps(w.builders),
+                            w.times_captured,
+                            w.times_sabotaged,
+                            w.times_restored,
+                            round(w.prestige_value, 1),
+                            w.bonus_summary,
+                            json.dumps(w.history),
+                        )
+                        for w in sorted(world.great_wonders.values(), key=lambda x: x.id)
                     ],
                 )
 
@@ -4070,6 +4153,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
         serialize_noble_houses,
         serialize_pantheon,
         serialize_celestial_hosts,
+        serialize_great_wonders,
         serialize_infernal_pacts,
         serialize_mercenary_companies,
         serialize_pirate_havens,
@@ -4159,6 +4243,10 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "isMercenaryPrincipality": ss.is_mercenary_principality,
                 "pirateThreat": ss.pirate_threat,
                 "hiredMercenaryName": ss.hired_mercenary_name,
+                "wonderName": ss.wonder_name,
+                "wonderArchetype": ss.wonder_archetype,
+                "wonderStatus": ss.wonder_status,
+                "wonderProgress": ss.wonder_progress,
             }
         )
 
@@ -4242,6 +4330,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
             "infernalPacts": serialize_infernal_pacts(world),
             "pirateHavens": serialize_pirate_havens(world),
             "mercenaryCompanies": serialize_mercenary_companies(world),
+            "greatWonders": serialize_great_wonders(world),
             "cultures": serialize_cultures(world),
             "languages": serialize_languages(world),
             "socialNetwork": {

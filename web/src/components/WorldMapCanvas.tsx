@@ -29,6 +29,7 @@ import {
   drawArcane,
   drawDiplomacy,
   drawDungeons,
+  drawGreatWonders,
   drawInstitutionsAndRuins,
   drawJourneys,
   drawLineage,
@@ -324,6 +325,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       }
       drawLineage(scene);
       drawSettlements(scene);
+      drawGreatWonders(scene);
       drawAmbient(scene, 'fire');
       if (P.layers.notables) drawNotables(scene);
       if (P.mode === 'trade' && P.layers.ships) drawJourneys(scene, false);

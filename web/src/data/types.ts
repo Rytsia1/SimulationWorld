@@ -506,6 +506,40 @@ export interface MercenaryCompanyInfo {
   history: string[];
 }
 
+export interface GreatWonderInfo {
+  id: number;
+  archetypeId: string;
+  archetypeLabel: string;
+  name: string;
+  category: string;
+  isForbidden: boolean;
+  settlementId: number;
+  settlementName: string;
+  factionId: number;
+  factionName: string;
+  founderHouse: string;
+  x: number;
+  y: number;
+  status: 'UNDER_CONSTRUCTION' | 'COMPLETED' | 'DAMAGED' | 'RUINED' | 'ABANDONED' | string;
+  stage: number;
+  stageLabel: string;
+  progress: number;
+  repairProgress: number;
+  startedYear: number;
+  completedYear: number | null;
+  ruinedYear: number | null;
+  ruinedBy: string | null;
+  generationsSpan: number;
+  builders: string[];
+  timesCaptured: number;
+  timesSabotaged: number;
+  timesRestored: number;
+  prestigeValue: number;
+  bonusSummary: string;
+  contestedRace: boolean;
+  history: string[];
+}
+
 export interface NobleHouseSummary {
   name: string;
   race: string;
@@ -642,6 +676,7 @@ export interface WorldMetadata {
   infernalPacts?: InfernalPactInfo[];
   pirateHavens?: PirateHavenInfo[];
   mercenaryCompanies?: MercenaryCompanyInfo[];
+  greatWonders?: GreatWonderInfo[];
   cultures?: CultureProfile[];
   ages?: HistoricalAge[];
 }
@@ -842,6 +877,10 @@ export interface SettlementFrame {
   isMercenaryPrincipality?: boolean;
   pirateThreat?: boolean;
   hiredMercenaryName?: string | null;
+  wonderName?: string | null;
+  wonderArchetype?: string | null;
+  wonderStatus?: string | null;
+  wonderProgress?: number;
 }
 
 export interface SnapshotFrame {
@@ -978,7 +1017,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'WILD_MAGIC_ZONE_FORMED' ||
     upper === 'MYTHAL_SHATTERED' ||
     upper === 'SETTLEMENT_DECLINED' ||
-    upper === 'BUILDING_DESTROYED'
+    upper === 'BUILDING_DESTROYED' ||
+    upper === 'WONDER_RAZED' ||
+    upper === 'WONDER_UNREST'
   ) {
     return 'CATASTROPHE';
   }
@@ -1018,6 +1059,9 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'PIRATE_HAVEN_PURGED' ||
     upper === 'MERCENARY_BETRAYAL' ||
     upper === 'MERCENARY_CITY_SEIZED' ||
+    upper === 'WONDER_CAPTURED' ||
+    upper === 'WONDER_SABOTAGED' ||
+    upper === 'WONDER_RACE_LOST' ||
     upper === 'COURT_ASSASSINATION' ||
     upper === 'ASSASSINATION_FOILED' ||
     upper === 'HOUSE_RIVALRY' ||
@@ -1089,6 +1133,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'PIRATE_REPUBLIC_FOUNDED' ||
     upper === 'PRIVATEER_COMMISSIONED' ||
     upper === 'MERCENARY_HIRED' ||
+    upper === 'WONDER_STARTED' ||
+    upper === 'WONDER_COMPLETED' ||
+    upper === 'WONDER_REPAIRED' ||
+    upper === 'WONDER_RESTORED' ||
     upper === 'TRAIT_EVENT' ||
     upper === 'CHARACTER_CHANGED'
   ) {

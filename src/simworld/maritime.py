@@ -204,8 +204,21 @@ def _coastal_towns(world: World, fid: int) -> list[Settlement]:
 
 def naval_reach(world: World, fid: int) -> float:
     """Longest sea-lane (tiles) the faction's fleets can sail. 0 if it has no coastal settlement."""
+    wd = world.__dict__
+    yr = world.year
+    if wd.get("_naval_reach_yr") != yr:
+        wd["_naval_reach_yr"] = yr
+        cache: dict[int, float] = {}
+        wd["_naval_reach_cache"] = cache
+    else:
+        cache = wd["_naval_reach_cache"]
+        hit = cache.get(fid)
+        if hit is not None:
+            return hit
+
     towns = _coastal_towns(world, fid)
     if not towns:
+        cache[fid] = 0.0
         return 0.0
     reach = 14.0
     reach += 7.0 * min(3, sum(1 for s in towns if "harbor" in s.buildings))
@@ -219,7 +232,9 @@ def naval_reach(world: World, fid: int) -> float:
     reach += 40.0 * float(getattr(mil, "naval_forces", 0.0) or 0.0)
     # Scale proportionally on maps larger than canonical 60x60 so fleets can cross wider oceans
     map_scale = max(1.0, ((world.map_width + world.map_height) * 0.5) / 60.0)
-    return round(reach * map_scale, 1)
+    val = round(reach * map_scale, 1)
+    cache[fid] = val
+    return val
 
 
 def establish_contact(world: World, fa: int, fb: int, emit: EmitFn, via: str = "") -> bool:

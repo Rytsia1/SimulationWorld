@@ -39,6 +39,7 @@ KEYS = {
     "infernalPacts",
     "pirateHavens",
     "mercenaryCompanies",
+    "greatWonders",
     "rifts",
     "deadMagicZones",
     "leyLines",

@@ -15,6 +15,13 @@ from simworld.diplomacy import get_or_create_relation, rel_key
 from simworld.abilities import ability_mod, class_bonus, is_arcane
 from simworld.ambitions import get_commander_psychology_modifier
 from simworld.corsairs import get_faction_mercenary_military_bonus
+from simworld.wonders import (
+    get_faction_wonder_military_bonus,
+    get_faction_wonder_target_sids,
+    get_settlement_wonder_sabotage_resistance,
+    get_wonder_race_rivals,
+    handle_wonder_on_city_sack,
+)
 from simworld.ecology import (
     deplete_zone_flora_from_disaster,
     get_faction_domestication_military_bonus,
@@ -124,6 +131,12 @@ def _side_military_strength(
         merc_bonus = get_faction_mercenary_military_bonus(world, leader_id)
         if merc_bonus > 0.0:
             total_strength *= 1.0 + merc_bonus
+
+    # Great Wonders permanent military bonus
+    if world.great_wonders:
+        w_mil = get_faction_wonder_military_bonus(world, leader_id, vs_fiend=False)
+        if w_mil > 0.0:
+            total_strength *= 1.0 + w_mil
 
     # Held Legendary Artifacts & Strategic Trade Route military bonuses (Deep Steel / Firelichen)
     art_mil = get_faction_artifact_military_bonus(world, leader_id, vs_fiend_or_undead=False)
@@ -313,15 +326,24 @@ def step_war_declarations(world: World, rng: random.Random, emit: EmitFn) -> Non
                 power_adv *= 1.65
 
             hostility = (-rel.score - 40.0) / 60.0
+            wonder_targets = get_faction_wonder_target_sids(world, dfn.id) if world.great_wonders else set()
+            race_rivals = get_wonder_race_rivals(world, atk.id) if world.great_wonders else set()
+            is_wonder_rival = dfn.id in race_rivals
+            wonder_pull = (0.35 if is_wonder_rival else 0.0) + (0.22 if wonder_targets else 0.0)
             utility = (
                 base_ruler_util
                 + 0.45 * clamp(power_adv - 0.85, -0.5, 1.4)
                 + 0.45 * hostility
+                + wonder_pull
             )
             if utility > best_utility:
                 best_utility = utility
                 best_target = dfn
-                if rel.grudge >= 15.0:
+                if is_wonder_rival:
+                    best_cb = "wonder_rivalry"
+                elif wonder_targets and ruler.trait("ambition") >= 0.58:
+                    best_cb = "wonder_plunder"
+                elif rel.grudge >= 15.0:
                     best_cb = "ancient_grudge"
                 elif atk.ruling_house in world.dragonbond_houses and dfn.ruling_house not in world.dragonbond_houses:
                     best_cb = "dragon_supremacy"
@@ -337,11 +359,24 @@ def step_war_declarations(world: World, rng: random.Random, emit: EmitFn) -> Non
             busy_factions.add(best_target.id)
 
 
-def _pick_frontier_target(attacker_towns: list[Settlement], defender_towns: list[Settlement]) -> Settlement:
+def _pick_frontier_target(
+    attacker_towns: list[Settlement],
+    defender_towns: list[Settlement],
+    wonder_target_sids: set[int] | None = None,
+) -> Settlement:
     if not attacker_towns:
+        if wonder_target_sids:
+            for d in defender_towns:
+                if d.id in wonder_target_sids:
+                    return d
         return defender_towns[0]
     ax = sum(s.x for s in attacker_towns) / len(attacker_towns)
     ay = sum(s.y for s in attacker_towns) / len(attacker_towns)
+    if wonder_target_sids:
+        return min(
+            defender_towns,
+            key=lambda d: math.hypot(d.x - ax, d.y - ay) * (0.45 if d.id in wonder_target_sids else 1.0),
+        )
     return min(defender_towns, key=lambda d: math.hypot(d.x - ax, d.y - ay))
 
 
@@ -446,6 +481,10 @@ def step_war_resolution(
             atk_faf = get_faction_faith_military_bonus(world, fa.id, vs_fiend=True) - get_faction_faith_military_bonus(world, fa.id, vs_fiend=False)
             if atk_faf > 0.0:
                 atk_str *= 1.0 + atk_faf
+            if world.great_wonders:
+                atk_waf = get_faction_wonder_military_bonus(world, fa.id, vs_fiend=True) - get_faction_wonder_military_bonus(world, fa.id, vs_fiend=False)
+                if atk_waf > 0.0:
+                    atk_str *= 1.0 + atk_waf
         if fa.has_infernal_pact or fa_lich:
             if def_cmd and def_cmd.alive and def_cmd.is_chosen:
                 def_str *= 1.48
@@ -455,6 +494,10 @@ def step_war_resolution(
             def_faf = get_faction_faith_military_bonus(world, fb.id, vs_fiend=True) - get_faction_faith_military_bonus(world, fb.id, vs_fiend=False)
             if def_faf > 0.0:
                 def_str *= 1.0 + def_faf
+            if world.great_wonders:
+                def_waf = get_faction_wonder_military_bonus(world, fb.id, vs_fiend=True) - get_faction_wonder_military_bonus(world, fb.id, vs_fiend=False)
+                if def_waf > 0.0:
+                    def_str *= 1.0 + def_waf
 
         war.battles_fought += 1
         # Determine who holds the initiative this campaign year
@@ -468,7 +511,8 @@ def step_war_resolution(
         win_str = atk_str if atk_leads else def_str
         lose_str = def_str if atk_leads else atk_str
 
-        target_city = _pick_frontier_target(win_towns, lose_towns)
+        wonder_sids = get_faction_wonder_target_sids(world, loser_faction.id) if world.great_wonders else None
+        target_city = _pick_frontier_target(win_towns, lose_towns, wonder_sids)
         win_courage = win_cmd.trait("courage") if (win_cmd and win_cmd.alive) else 0.5
         win_cunning = win_cmd.trait("cunning") if (win_cmd and win_cmd.alive) else 0.5
 
@@ -478,8 +522,9 @@ def step_war_resolution(
         has_sabotage = get_race_spec(winner_faction.subrace_id).has_trait("siege_sabotage")
         trick_sab = get_settlement_domain_modifier(world, win_towns[0], "sabotage_bonus") if win_towns else 0.0
         sabotage_bonus = (0.25 if has_sabotage else 0.0) + trick_sab
+        wonder_sab_res = get_settlement_wonder_sabotage_resistance(world, target_city.id) if world.great_wonders else 0.0
         gate_betrayal = (win_cunning >= 0.64 or has_sabotage) and rng.random() < (
-            0.18 + 0.24 * max(0.0, win_cunning - 0.45) + sabotage_bonus
+            (0.18 + 0.24 * max(0.0, win_cunning - 0.45) + sabotage_bonus) * (1.0 - wonder_sab_res)
         )
 
         # Increment border conflict heat (feeds Half-Orc emergence!)
@@ -588,6 +633,8 @@ def step_war_resolution(
             loot_artifacts_on_city_sack(world, target_city, winner_faction, lead_win_town, win_cmd, emit)
             convert_city_on_conquest(world, target_city, winner_faction, rng, emit)
             damage_buildings_on_sack(world, target_city, f"the sack by {winner_faction.name}", rng, emit)
+            if world.great_wonders:
+                handle_wonder_on_city_sack(world, target_city, winner_faction, win_cmd, rng, emit)
             if target_city.population >= 30:
                 from simworld.festivals import register_memorial_tradition
 

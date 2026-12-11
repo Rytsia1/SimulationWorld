@@ -582,15 +582,26 @@ def get_settlement_guild_food_bonus(world: World, settlement_id: int) -> float:
     guilds = world.guilds
     if not guilds:
         return 0.0
+    wd = world.__dict__
+    cached: list[GuildOrganization] | None = wd.get("_active_food_guilds")
+    if cached is not None and wd.get("_active_food_guilds_len", -1) == len(guilds):
+        live = [g for g in cached if g.active]
+        if len(live) != len(cached):
+            wd["_active_food_guilds"] = live
+    else:
+        live = [
+            g
+            for g in guilds.values()
+            if g.active and g.guild_type in ("MERCHANT_GUILD", "DRUID_CIRCLE")
+        ]
+        wd["_active_food_guilds"] = live
+        wd["_active_food_guilds_len"] = len(guilds)
+    if not live:
+        return 0.0
     bonus = 0.0
-    for g in guilds.values():
-        gtype = g.guild_type
-        if gtype == "MERCHANT_GUILD":
-            if g.active and settlement_id in g.territory_settlement_ids:
-                bonus += 0.06
-        elif gtype == "DRUID_CIRCLE":
-            if g.active and settlement_id in g.territory_settlement_ids:
-                bonus += 0.05
+    for g in live:
+        if settlement_id in g.territory_settlement_ids:
+            bonus += 0.06 if g.guild_type == "MERCHANT_GUILD" else 0.05
     return round(min(0.14, bonus), 3) if bonus > 0.0 else 0.0
 
 

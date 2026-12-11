@@ -536,18 +536,45 @@ class WorldMap:
             if sampled_other:
                 candidates.extend(sampled_other)
         else:
-            for b in preferred_enums:
-                blst = [t for t in self._habitable_by_biome.get(b, ()) if t.continent_id in allowed_continents]
-                if blst:
-                    step = max(1, len(blst) // 110)
-                    candidates.extend(blst[::step])
-
-            all_hab = [
-                t for b, lst in self._habitable_by_biome.items() if b not in preferred_set for t in lst if t.continent_id in allowed_continents
-            ]
-            if all_hab:
-                step = max(1, len(all_hab) // 100)
-                candidates.extend(all_hab[::step])
+            cont_cache: dict[tuple[frozenset[Biome], frozenset[int]], list[MapTile]] | None = self.__dict__.get("_cont_exp_cache")
+            if cont_cache is None:
+                cont_cache = {}
+                self.__dict__["_cont_exp_cache"] = cont_cache
+            ckey = (frozenset(preferred_set), frozenset(allowed_continents))
+            cached_cands = cont_cache.get(ckey)
+            if cached_cands is None:
+                by_cb: dict[tuple[int, Biome], list[MapTile]] | None = self.__dict__.get("_hab_by_cont_biome")
+                if by_cb is None:
+                    by_cb = {}
+                    for b, lst in self._habitable_by_biome.items():
+                        for tile in lst:
+                            by_cb.setdefault((tile.continent_id, b), []).append(tile)
+                    self.__dict__["_hab_by_cont_biome"] = by_cb
+                built: list[MapTile] = []
+                for b in preferred_enums:
+                    blst: list[MapTile] = []
+                    for cid in allowed_continents:
+                        sub = by_cb.get((cid, b))
+                        if sub:
+                            blst.extend(sub)
+                    if blst:
+                        step = max(1, len(blst) // 110)
+                        built.extend(blst[::step])
+                all_hab: list[MapTile] = []
+                for b in self._habitable_by_biome:
+                    if b in preferred_set:
+                        continue
+                    for cid in allowed_continents:
+                        sub = by_cb.get((cid, b))
+                        if sub:
+                            all_hab.extend(sub)
+                if all_hab:
+                    step = max(1, len(all_hab) // 100)
+                    built.extend(all_hab[::step])
+                cont_cache[ckey] = built
+                cached_cands = built
+            if cached_cands:
+                candidates.extend(cached_cands)
 
         if not candidates:
             return None

@@ -123,6 +123,7 @@ def spawn_character(
     parent_traits: dict[str, float] | None = None,
     existing_houses: set[str] | None = None,
     second_parent_id: int | None = None,
+    skip_sheet: bool = False,
 ) -> Character:
     """Create a race-aware Character with full Phase 7 profile, family links, bloodline traits & cultural naming."""
     from simworld.characters import (
@@ -216,9 +217,10 @@ def spawn_character(
         link_parent_child(parent_a, char, is_second_parent=False)
     if parent_b is not None:
         link_parent_child(parent_b, char, is_second_parent=True)
-    from simworld.abilities import build_sheet
+    if not skip_sheet:
+        from simworld.abilities import build_sheet
 
-    build_sheet(world, char)
+        build_sheet(world, char)
     populate_character_profile(world, char, rng)
     return char
 

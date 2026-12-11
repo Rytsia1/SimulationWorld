@@ -63,16 +63,18 @@ def is_in_dead_magic_zone(world: World, x: float, y: float) -> bool:
     dmzs = world.dead_magic_zones
     if not dmzs:
         return False
-    cached: list[DeadMagicZone] | None = world.__dict__.get("_active_dmz_list")
-    seen: int = world.__dict__.get("_active_dmz_len", -1)
-    if cached is None or seen != len(dmzs):
-        live = [d for d in dmzs.values() if d.active]
-        world.__dict__["_active_dmz_list"] = live
-        world.__dict__["_active_dmz_len"] = len(dmzs)
-    else:
+    wd = world.__dict__
+    cached: list[DeadMagicZone] | None = wd.get("_active_dmz_list")
+    if cached is not None and wd.get("_active_dmz_len", -1) == len(dmzs):
+        if not cached:
+            return False
         live = [d for d in cached if d.active]
         if len(live) != len(cached):
-            world.__dict__["_active_dmz_list"] = live
+            wd["_active_dmz_list"] = live
+    else:
+        live = [d for d in dmzs.values() if d.active]
+        wd["_active_dmz_list"] = live
+        wd["_active_dmz_len"] = len(dmzs)
     if not live:
         return False
     for dmz in live:

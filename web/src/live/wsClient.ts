@@ -9,6 +9,7 @@ import type {
   DeadMagicZoneSite,
   DeitySummary,
   FactionInfo,
+  GreatWonderInfo,
   GuildProfile,
   HistoricalAge,
   HistoricalConsequenceInfo,
@@ -218,6 +219,7 @@ export interface LiveOverviewPayload {
   infernalPacts?: InfernalPactInfo[];
   pirateHavens?: PirateHavenInfo[];
   mercenaryCompanies?: MercenaryCompanyInfo[];
+  greatWonders?: GreatWonderInfo[];
   rifts?: RiftSite[];
   deadMagicZones?: DeadMagicZoneSite[];
   leyLines?: LeyLineData[];

@@ -118,6 +118,7 @@ from simworld.knowledge import (
     check_global_tech_extinction,
     diffuse_knowledge_yearly,
     excavate_lost_tech_from_region,
+    recompute_settlement_defense_only,
     recompute_settlement_derived_stats,
     research_settlement_knowledge,
 )
@@ -160,6 +161,12 @@ from simworld.corsairs import (
     get_faction_hired_mercenary_name,
     initialize_mercenary_companies,
     update_pirates_and_mercenaries_5y,
+)
+from simworld.wonders import (
+    get_settlement_wonder_food_bonus,
+    get_settlement_wonder_for_snapshot,
+    handle_wonder_on_city_destroyed,
+    update_great_wonders_5y,
 )
 from simworld.politics import (
     GovernmentForm,
@@ -771,6 +778,8 @@ class SimulationEngine:
             "hamlets_count": sum(1 for s in living if s.urban_tier == "Hamlet"),
             "settlement_upgrades": sum(1 for e in self.events if e.event_type == "SETTLEMENT_UPGRADED"),
             "buildings_constructed": sum(1 for e in self.events if e.event_type == "BUILDING_CONSTRUCTED"),
+            "wonders_completed": self.world.wonders_completed_total,
+            "wonders_razed": self.world.wonders_razed_total,
             "noble_houses_total": len(self.world.noble_houses),
             "marriages_forged": sum(1 for e in self.events if e.event_type == "MARRIAGE_ALLIANCE"),
             "regencies_begun": sum(1 for e in self.events if e.event_type == "REGENCY_BEGUN"),
@@ -1073,6 +1082,14 @@ class SimulationEngine:
                         if s.alive
                         else None
                     ),
+                    **dict(
+                        zip(
+                            ("wonder_name", "wonder_archetype", "wonder_status", "wonder_progress"),
+                            get_settlement_wonder_for_snapshot(self.world, s.id)
+                            if (s.alive and self.world.great_wonders)
+                            else (None, None, None, 0.0),
+                        )
+                    ),
                 )
             )
 
@@ -1286,6 +1303,10 @@ class SimulationEngine:
             self.config.max_active_settlements,
         )
 
+        # Phase 2.10k5: Great Wonders & Multi-Generation Megaprojects (5y)
+        if self.world.year % 5 == 0:
+            update_great_wonders_5y(self.world, self.rng, self._emit)
+
         # Phase 2.10l: Political, Legal, Military & Economic Institutional Sync (5-year tick, Phase 8)
         update_politics_5y(self.world, self._emit)
 
@@ -1477,6 +1498,7 @@ class SimulationEngine:
                 get_settlement_trade_food_modifier(self.world, s)
                 + get_settlement_guild_food_bonus(self.world, s.id)
                 + get_settlement_urban_food_bonus(s)
+                + (get_settlement_wonder_food_bonus(self.world, s.id) if self.world.great_wonders else 0.0)
                 + get_settlement_specialization_food_bonus(s)
                 + get_settlement_political_economy_bonus(self.world, s)
             )
@@ -1557,7 +1579,7 @@ class SimulationEngine:
             # Gentle wear on fortification & derived defense_level sync
             if s.fortification > 0.0:
                 s.fortification = max(0.0, round(s.fortification - 0.011, 4))
-                recompute_settlement_derived_stats(s)
+                recompute_settlement_defense_only(s)
 
         if plague_hit_factions:
             apply_common_threat_boost(self.world, plague_hit_factions, "the Continental Plague", self._emit)
@@ -2478,14 +2500,16 @@ class SimulationEngine:
     # PHASE 4: Aging, Death, Succession & Dynasty Lifecycle
     # ------------------------------------------------------------------
     def _phase_aging_and_succession(self) -> None:
+        living_towns = self.world.living_settlements()
+        chars = self.world.characters
         # Ensure any retired legendary adventurer who ascended to a throne is tracked in living_char_ids
-        for st in self.world.living_settlements():
+        for st in living_towns:
             if st.ruler_id is not None and st.ruler_id not in self._living_char_ids:
-                rc = self.world.characters.get(st.ruler_id)
+                rc = chars.get(st.ruler_id)
                 if rc and rc.alive:
                     self._register_character(rc)
 
-        living_chars = [self.world.characters[cid] for cid in sorted(self._living_char_ids)]
+        living_chars = [chars[cid] for cid in sorted(self._living_char_ids)]
 
         # 1. Age characters & evaluate race-specific lifespan mortality (Liches are immortal!)
         for c in living_chars:
@@ -2530,8 +2554,8 @@ class SimulationEngine:
             c = self.world.characters[cid]
             living_by_house.setdefault(c.house, []).append(c)
 
-        for s in self.world.living_settlements():
-            ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
+        for s in living_towns:
+            ruler = chars.get(s.ruler_id) if s.ruler_id else None
             if not ruler or not ruler.alive or ruler.is_lich:
                 continue
             r_spec = get_race_spec(ruler.subrace_id)
@@ -2583,8 +2607,8 @@ class SimulationEngine:
                     living_by_house.setdefault(child.house, []).append(child)
 
         # 3. Resolve succession for any living settlement whose ruler died
-        for s in self.world.living_settlements():
-            ruler = self.world.characters.get(s.ruler_id) if s.ruler_id else None
+        for s in living_towns:
+            ruler = chars.get(s.ruler_id) if s.ruler_id else None
             if ruler and ruler.alive:
                 continue
             self._resolve_succession(s, ruler)
@@ -2770,6 +2794,8 @@ class SimulationEngine:
         s.destroyed_year = self.world.year
         s.population = 0
         self._settlements_razed += 1
+        if self.world.great_wonders:
+            handle_wonder_on_city_destroyed(self.world, s, cause, self._emit)
 
         region = self.world.regions[s.region_id]
         if region.settled_by == s.id:

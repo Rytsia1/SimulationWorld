@@ -184,6 +184,10 @@ def get_pirate_sea_risk_bonus(world: World, x: float, y: float) -> float:
         dy = h.y - y
         if dx * dx + dy * dy <= 676.0:
             risk += 0.015 + 0.012 * (h.fleet_strength / 100.0)
+    if risk > 0.0 and world.great_wonders:
+        from simworld.wonders import get_wonder_pirate_reduction
+
+        risk *= 1.0 - get_wonder_pirate_reduction(world, x, y)
     return min(0.04, risk)
 
 
@@ -526,6 +530,11 @@ def _step_mercenary_companies(
                 max_unrest = max(s.trade_unrest for s in emp_towns)
                 any_shock = any(s.trade_shock_years > 0 for s in emp_towns)
                 distressed = avg_food_ratio < 0.78 or max_unrest >= 35.0 or any_shock
+            if distressed and world.great_wonders:
+                from simworld.wonders import has_faction_bankruptcy_shield
+
+                if has_faction_bankruptcy_shield(world, emp.id):
+                    distressed = False
             loyalty = _company_loyalty_score(mc)
             betray_chance = (0.34 if distressed else 0.04) * (1.0 - loyalty)
             if distressed and rng.random() < betray_chance:

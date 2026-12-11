@@ -252,6 +252,40 @@ class MercenaryCompany:
 
 
 @dataclass(slots=True)
+class GreatWonder:
+    """Multi-generation Megaproject / Great Wonder tracked across construction, prestige races, capture, damage & ruins."""
+
+    id: int
+    archetype_id: str  # e.g. "grand_cathedral", "arcane_spire", "necropolis_ziggurat"
+    name: str
+    category: str  # SACRED, ARCANE, MARITIME, NATURE, FORTRESS, KNOWLEDGE, MARTIAL, FORBIDDEN
+    settlement_id: int
+    settlement_name: str
+    faction_id: int
+    faction_name: str
+    founder_faction_id: int
+    founder_house: str
+    x: float
+    y: float
+    status: str = "UNDER_CONSTRUCTION"  # UNDER_CONSTRUCTION, COMPLETED, DAMAGED, RUINED, ABANDONED
+    stage: int = 1  # 1=Foundation (0-33), 2=Rising Structure (34-79), 3=Capstone (80-100)
+    progress: float = 0.0  # 0.0..100.0
+    repair_progress: float = 0.0  # 0.0..100.0 when DAMAGED
+    started_year: int = 1
+    completed_year: int | None = None
+    ruined_year: int | None = None
+    ruined_by: str | None = None
+    generations_span: int = 1
+    builders: list[str] = field(default_factory=list)
+    times_captured: int = 0
+    times_sabotaged: int = 0
+    times_restored: int = 0
+    prestige_value: float = 25.0
+    bonus_summary: str = ""
+    history: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class AbyssalRift:
     """Chaotic Evil planar tear opened by Demon forces on the 60x60 map."""
 
@@ -914,6 +948,7 @@ class Settlement:
     urban_tier: str = "Hamlet"  # Hamlet, Village, Town, City
     buildings: set[str] = field(default_factory=set)  # market, harbor, barracks, temple, academy
     urban_defense_bonus: float = 0.0
+    wonder_defense_bonus: float = 0.0
     # Phase 5: Settlement Identity, Placement, Specialization & Dynamic Urban Layout
     specialization: str = "AGRICULTURE"
     economy_type: str = "Agrarian Breadbasket"
@@ -1068,6 +1103,10 @@ class SettlementSnapshot:
     is_mercenary_principality: bool = False
     pirate_threat: bool = False
     hired_mercenary_name: str | None = None
+    wonder_name: str | None = None
+    wonder_archetype: str | None = None
+    wonder_status: str | None = None
+    wonder_progress: float = 0.0
 
 
 @dataclass
@@ -1192,6 +1231,11 @@ class World:
     mercenary_betrayals_total: int = 0
     next_pirate_haven_id: int = 1
     next_mercenary_id: int = 1
+    great_wonders: dict[int, GreatWonder] = field(default_factory=dict)
+    completed_wonder_archetypes: set[str] = field(default_factory=set)
+    wonders_completed_total: int = 0
+    wonders_razed_total: int = 0
+    next_wonder_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         st_dict = self.settlements
@@ -1263,6 +1307,11 @@ class World:
         mid = self.next_mercenary_id
         self.next_mercenary_id += 1
         return mid
+
+    def allocate_wonder_id(self) -> int:
+        wid = self.next_wonder_id
+        self.next_wonder_id += 1
+        return wid
 
     def allocate_settlement_id(self) -> int:
         sid = self.next_settlement_id

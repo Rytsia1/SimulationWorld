@@ -201,12 +201,21 @@ def save_bonus(char: Character, ability: str) -> int:
     return bonus
 
 
+_CLASS_BONUS_CACHE: dict[tuple[str, str | None, str], float] = {}
+
+
 def class_bonus(char: Character, key: str) -> float:
     """Class bonus (military/research/diplomacy/food/faith/espionage) plus the subclass's share."""
+    ck = (char.dnd_class, char.subclass, key)
+    val = _CLASS_BONUS_CACHE.get(ck)
+    if val is not None:
+        return val
     spec = get_class_spec(char.dnd_class)
     base = float(getattr(spec, f"{key}_bonus"))
     sub = get_subclass(char)
-    return base + (sub.bonuses.get(key, 0.0) if sub else 0.0)
+    val = base + (sub.bonuses.get(key, 0.0) if sub else 0.0)
+    _CLASS_BONUS_CACHE[ck] = val
+    return val
 
 
 def is_arcane(char: Character) -> bool:

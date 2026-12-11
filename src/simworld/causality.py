@@ -322,6 +322,34 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
         ("TRADE_SUPPLY_SHOCK", "EXPLOITED", 25, False),
         ("MERCENARY_HIRED", "SEIZED_FROM_EMPLOYER", 30, False),
     ),
+    "WONDER_UNREST": (
+        ("WONDER_STARTED", "STRAINED_BY", 80, True),
+    ),
+    "WONDER_SABOTAGED": (
+        ("WONDER_STARTED", "TARGETED_PROJECT", 80, True),
+        ("WAR_DECLARED", "SABOTAGED_DURING", 20, False),
+    ),
+    "WONDER_COMPLETED": (
+        ("WONDER_STARTED", "COMPLETED_FROM", 120, True),
+    ),
+    "WONDER_RACE_LOST": (
+        ("WONDER_COMPLETED", "BEATEN_BY", 5, False),
+        ("WONDER_STARTED", "HALTED_FROM", 120, True),
+    ),
+    "WONDER_CAPTURED": (
+        ("CITY_SACKED", "SEIZED_IN", 2, True),
+    ),
+    "WONDER_RAZED": (
+        ("CITY_SACKED", "RAZED_IN", 2, True),
+        ("SETTLEMENT_RAZED", "RUINED_IN", 2, True),
+    ),
+    "WONDER_REPAIRED": (
+        ("WONDER_CAPTURED", "REPAIRED_AFTER", 40, True),
+    ),
+    "WONDER_RESTORED": (
+        ("WONDER_RAZED", "REBUILT_FROM", 2000, False),
+        ("WONDER_STARTED", "RESTORED_FROM", 120, True),
+    ),
     # --- Noble Houses, Court Intrigue & Festivals ---
     "ROYAL_WEDDING": (
         ("MARRIAGE_ALLIANCE", "CELEBRATED", 1, True),

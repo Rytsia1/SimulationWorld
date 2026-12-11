@@ -19,6 +19,7 @@ import {
   type CultureProfile,
   type DeadMagicZoneSite,
   type DeitySummary,
+  type GreatWonderInfo,
   type GuildBadge,
   type GuildProfile,
   type HistoricalAge,
@@ -87,6 +88,7 @@ interface RawJsonBundle {
     infernalPacts?: InfernalPactInfo[];
     pirateHavens?: PirateHavenInfo[];
     mercenaryCompanies?: MercenaryCompanyInfo[];
+    greatWonders?: GreatWonderInfo[];
     cultures?: CultureProfile[];
     ages?: HistoricalAge[];
   };
@@ -181,6 +183,10 @@ interface RawJsonBundle {
       lastFestival?: string | null;
       cultureId?: string | null;
       cultureName?: string | null;
+      wonderName?: string | null;
+      wonderArchetype?: string | null;
+      wonderStatus?: string | null;
+      wonderProgress?: number;
     }>;
   }>;
   events?: Array<{
@@ -437,6 +443,10 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       lastFestival: s.lastFestival ?? null,
       cultureId: s.cultureId ?? null,
       cultureName: s.cultureName ?? null,
+      wonderName: s.wonderName ?? null,
+      wonderArchetype: s.wonderArchetype ?? null,
+      wonderStatus: s.wonderStatus ?? null,
+      wonderProgress: s.wonderProgress ?? 0,
     })),
   }));
 
@@ -504,6 +514,7 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       infernalPacts: meta.infernalPacts ?? [],
       pirateHavens: meta.pirateHavens ?? [],
       mercenaryCompanies: meta.mercenaryCompanies ?? [],
+      greatWonders: meta.greatWonders ?? [],
       cultures: meta.cultures ?? [],
       ages: meta.ages ?? [],
     },

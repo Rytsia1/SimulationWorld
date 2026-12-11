@@ -5,6 +5,7 @@ import {
   type ArtifactBiography,
   type CultureProfile,
   type DeitySummary,
+  type GreatWonderInfo,
   type GuildProfile,
   type HistoricalMemoryInfo,
   type HistoryEvent,
@@ -26,6 +27,7 @@ interface SettlementInspectorProps {
   ancientCivilizations?: AncientCivilizationSummary[];
   cultures?: CultureProfile[];
   urbanDistricts?: UrbanDistrictInfo[];
+  greatWonders?: GreatWonderInfo[];
   institutions?: InstitutionInfo[];
   memories?: HistoricalMemoryInfo[];
   biomeGrid?: BiomeGridData | null;
@@ -49,6 +51,7 @@ export function SettlementInspector({
   ancientCivilizations = [],
   cultures = [],
   urbanDistricts = [],
+  greatWonders = [],
   institutions = [],
   memories = [],
   biomeGrid = null,
@@ -92,6 +95,15 @@ export function SettlementInspector({
   const localDistricts = useMemo(
     () => urbanDistricts.filter((d) => d.settlementId === settlement.id),
     [urbanDistricts, settlement.id],
+  );
+  const localWonder = useMemo(
+    () =>
+      greatWonders.find(
+        (w) =>
+          w.settlementId === settlement.id &&
+          (w.status === 'COMPLETED' || w.status === 'DAMAGED' || w.status === 'UNDER_CONSTRUCTION'),
+      ) ?? null,
+    [greatWonders, settlement.id],
   );
   const localInstitutions = useMemo(
     () => institutions.filter((inst) => inst.settlementId === settlement.id && inst.active),
@@ -366,6 +378,53 @@ export function SettlementInspector({
               </span>
             )}
           </div>
+          {(localWonder || settlement.wonderName) && (
+            <div
+              className="mt-2 rounded border p-2 text-[11px]"
+              style={{
+                borderColor:
+                  (localWonder?.status ?? settlement.wonderStatus) === 'DAMAGED'
+                    ? 'var(--accent-crimson)'
+                    : 'var(--accent-gold)',
+                backgroundColor: 'var(--bg-panel)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2 font-semibold">
+                <span style={{ color: localWonder?.isForbidden ? 'var(--accent-violet)' : 'var(--accent-gold)' }}>
+                  ★ {localWonder?.name ?? settlement.wonderName}
+                </span>
+                <span className="shrink-0 text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                  {(localWonder?.status ?? settlement.wonderStatus) === 'UNDER_CONSTRUCTION'
+                    ? `Stage ${localWonder?.stage ?? 1}/3 · ${Math.round(localWonder?.progress ?? settlement.wonderProgress ?? 0)}%`
+                    : (localWonder?.status ?? settlement.wonderStatus) === 'DAMAGED'
+                      ? `Damaged (Repair ${Math.round(localWonder?.repairProgress ?? 0)}%)`
+                      : 'Great Wonder'}
+                </span>
+              </div>
+              {(localWonder?.status ?? settlement.wonderStatus) === 'UNDER_CONSTRUCTION' && (
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-black/25">
+                  <div
+                    className="h-full rounded"
+                    style={{
+                      width: `${Math.min(100, Math.max(3, localWonder?.progress ?? settlement.wonderProgress ?? 0))}%`,
+                      backgroundColor: localWonder?.contestedRace ? 'var(--accent-crimson)' : 'var(--accent-gold)',
+                    }}
+                  />
+                </div>
+              )}
+              {localWonder && (
+                <>
+                  <div className="mt-1 text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                    {localWonder.bonusSummary}
+                  </div>
+                  <div className="mt-0.5 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                    {localWonder.generationsSpan} gen(s) · House {localWonder.founderHouse}
+                    {localWonder.builders.length > 0 ? ` · ${localWonder.builders.slice(-3).join(' → ')}` : ''}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           {((settlement.buildings && settlement.buildings.length > 0) || localDistricts.length > 0) && (
             <div className="mt-2 border-t pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
               <div className="text-[10px] uppercase" style={{ color: 'var(--text-secondary)' }}>

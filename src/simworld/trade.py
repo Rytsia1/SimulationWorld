@@ -412,12 +412,25 @@ def _check_blocking_condition(
     if exp_zone is not None and exp_zone.resource_abundance < 8.0:
         return (f"ecological collapse of {route.commodity_label}", 10, None)
 
-    # 4. Active Abyssal Rift astride the trade corridor
-    mx = 0.5 * (exp.x + imp.x)
-    my = 0.5 * (exp.y + imp.y)
-    for rift in world.abyssal_rifts.values():
-        if rift.active and ((rift.x - mx) ** 2 + (rift.y - my) ** 2) <= 13.0 * 13.0:
-            return ("Abyssal Rift demons along the trade corridor", 10, None)
+    # 4. Active Abyssal Rift astride the trade corridor (O(1) when no rift active)
+    rifts = world.abyssal_rifts
+    if rifts:
+        wd = world.__dict__
+        cached_r = wd.get("_trade_active_rifts")
+        if cached_r is not None and wd.get("_trade_active_rifts_len", -1) == len(rifts):
+            live_rifts = [r for r in cached_r if r.active] if cached_r else cached_r
+            if len(live_rifts) != len(cached_r):
+                wd["_trade_active_rifts"] = live_rifts
+        else:
+            live_rifts = [r for r in rifts.values() if r.active]
+            wd["_trade_active_rifts"] = live_rifts
+            wd["_trade_active_rifts_len"] = len(rifts)
+        if live_rifts:
+            mx = 0.5 * (exp.x + imp.x)
+            my = 0.5 * (exp.y + imp.y)
+            for rift in live_rifts:
+                if ((rift.x - mx) ** 2 + (rift.y - my) ** 2) <= 169.0:
+                    return ("Abyssal Rift demons along the trade corridor", 10, None)
 
     # 5. Rare land caravan raids by surging Apex Beasts or Zhentarim extortion (only on active routes)
     if route.status == "ACTIVE" and route.route_mode == "LAND":

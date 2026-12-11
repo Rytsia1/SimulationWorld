@@ -55,40 +55,46 @@ APEX_ARCANE_TECH_IDS: frozenset[str] = frozenset({
 })
 
 TECH_IDS_ORDERED: tuple[str, ...] = tuple(TECH_CATALOG.keys())
+_TECH_WEIGHTS: dict[str, float] = {k: v.weight for k, v in TECH_CATALOG.items()}
+_BIOME_BASE_DEF: dict[Biome, float] = {b: p.base_defense for b, p in BIOME_PROFILES.items()}
+_PLAINS_BASE_DEF: float = BIOME_PROFILES[Biome.PLAINS].base_defense
 
 EmitFn = Callable[[str, int, str, list[int] | None, int | None], None]
 
 
 def compute_tech_level(known_techs: set[str], relics: int = 0) -> float:
     """Derive numeric tech_level directly from known named technologies + small relic mastery."""
-    weight_sum = sum(TECH_CATALOG[t].weight for t in known_techs if t in TECH_CATALOG)
-    relic_bonus = min(1.0, relics * 0.06)
-    return round(min(10.0, 1.0 + weight_sum + relic_bonus), 3)
+    weight_sum = 0.0
+    for t in known_techs:
+        w = _TECH_WEIGHTS.get(t)
+        if w is not None:
+            weight_sum += w
+    relic_bonus = relics * 0.06
+    if relic_bonus > 1.0:
+        relic_bonus = 1.0
+    val = 1.0 + weight_sum + relic_bonus
+    return round(10.0 if val > 10.0 else val, 3)
 
 
-def recompute_settlement_derived_stats(s: Settlement) -> None:
-    """Sync settlement tech_level and defense_level from known_techs + fortification + race traits."""
+def recompute_settlement_defense_only(s: Settlement) -> None:
+    """Fast-path defense_level sync when only fortification/bonuses changed (no tech change)."""
     spec = get_race_spec(s.subrace_id)
-    base_tech = compute_tech_level(s.known_techs, s.relics)
-    if spec.has_trait("archive_mastery") and s.has_archive:
-        base_tech = round(min(10.0, base_tech + 0.35), 3)
-    s.tech_level = base_tech
-
+    kt = s.known_techs
     tech_def = 0.0
-    if "stone_vaults" in s.known_techs:
-        tech_def += 1.8
-    if "alchemical_fire" in s.known_techs:
-        tech_def += 1.0
-    if "runic_metallurgy" in s.known_techs:
-        tech_def += 2.2
+    if kt:
+        if "stone_vaults" in kt:
+            tech_def += 1.8
+        if "alchemical_fire" in kt:
+            tech_def += 1.0
+        if "runic_metallurgy" in kt:
+            tech_def += 2.2
     race_def = 0.0
     if spec.has_trait("fortress_mastery"):
         race_def += 2.2
-    if spec.has_trait("forest_defense") and s.biome == Biome.FOREST:
+    if s.biome == Biome.FOREST and spec.has_trait("forest_defense"):
         race_def += 2.5
-    biome_base_def = BIOME_PROFILES.get(s.biome, BIOME_PROFILES[Biome.PLAINS]).base_defense
     raw_def = (
-        biome_base_def
+        _BIOME_BASE_DEF.get(s.biome, _PLAINS_BASE_DEF)
         + s.fortification * 4.5
         + tech_def
         + race_def
@@ -99,10 +105,26 @@ def recompute_settlement_derived_stats(s: Settlement) -> None:
         + s.faith_defense_bonus
         + s.mythal_defense_bonus
         + s.urban_defense_bonus
+        + s.wonder_defense_bonus
         + s.ancient_defense_bonus
         + s.specialization_defense_bonus
     )
-    s.defense_level = round(max(0.5, min(10.0, raw_def)), 2)
+    if raw_def < 0.5:
+        s.defense_level = 0.5
+    elif raw_def > 10.0:
+        s.defense_level = 10.0
+    else:
+        s.defense_level = round(raw_def, 2)
+
+
+def recompute_settlement_derived_stats(s: Settlement) -> None:
+    """Sync settlement tech_level and defense_level from known_techs + fortification + race traits."""
+    spec = get_race_spec(s.subrace_id)
+    base_tech = compute_tech_level(s.known_techs, s.relics)
+    if s.has_archive and spec.has_trait("archive_mastery"):
+        base_tech = round(min(10.0, base_tech + 0.35), 3)
+    s.tech_level = base_tech
+    recompute_settlement_defense_only(s)
 
 
 def research_settlement_knowledge(
@@ -147,10 +169,13 @@ def research_settlement_knowledge(
             )
 
     # 2. Candidate technologies whose prerequisites are satisfied
+    if len(s.known_techs) >= len(TECH_CATALOG):
+        return
     # Block arcane tech research during a global Spellplague or inside a Dead Magic Zone
-    magic_blocked = (world.year <= world.spellplague_until) or any(
-        dmz.active and ((s.x - dmz.x) ** 2 + (s.y - dmz.y) ** 2 <= dmz.radius * dmz.radius)
-        for dmz in world.dead_magic_zones.values()
+    from simworld.weave import is_in_dead_magic_zone
+
+    magic_blocked = (world.spellplague_until > 0 and world.year <= world.spellplague_until) or is_in_dead_magic_zone(
+        world, s.x, s.y
     )
     candidates = [
         tid
@@ -220,6 +245,10 @@ def research_settlement_knowledge(
         from simworld.cultures import get_settlement_culture_modifiers
 
         race_research_mult += get_settlement_culture_modifiers(world, s)["research_bonus"]
+    if world.great_wonders:
+        from simworld.wonders import get_settlement_wonder_research_bonus
+
+        race_research_mult += get_settlement_wonder_research_bonus(world, s.id)
 
     base_prob = (
         (0.022 / max(1.0, spec.tier * 0.72))
@@ -309,20 +338,22 @@ def diffuse_knowledge_yearly(world: World, rng: random.Random) -> None:
     if len(living) < 2:
         return
 
-    # Precompute allied faction pairs
-    allied_pairs: set[tuple[int, int]] = set()
-    for (fa, fb), rel in world.diplomacy.items():
-        if rel.status == DiplomacyStatus.ALLIED:
-            allied_pairs.add((fa, fb))
-            allied_pairs.add((fb, fa))
-
+    allied_pairs: set[tuple[int, int]] | None = None
+    rand = rng.random
     for s in living:
         if not s.known_techs:
             continue
         has_press = "printing_press" in s.known_techs
         spread_prob = 0.032 if has_press else (0.011 if s.has_archive else 0.004)
-        if rng.random() > spread_prob:
+        if rand() > spread_prob:
             continue
+
+        if allied_pairs is None:
+            allied_pairs = set()
+            for (fa, fb), rel in world.diplomacy.items():
+                if rel.status == DiplomacyStatus.ALLIED:
+                    allied_pairs.add((fa, fb))
+                    allied_pairs.add((fb, fa))
 
         # Pick a recipient in the same faction or an allied faction
         partners = [
@@ -375,6 +406,12 @@ def burn_archive_and_check_loss(
         + know_prot
     )
     burn_chance = max(0.08, min(0.92, severity - resilience))
+    if world.great_wonders:
+        from simworld.wonders import get_settlement_wonder_archive_protection
+
+        wonder_prot = get_settlement_wonder_archive_protection(world, s.id)
+        if wonder_prot > 0.0:
+            burn_chance *= 1.0 - wonder_prot
     if rng.random() > burn_chance:
         return []
 

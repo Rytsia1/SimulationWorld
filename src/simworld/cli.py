@@ -309,6 +309,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_cor.add_argument("db", type=str, help="Path to simulation SQLite .db file")
     p_cor.add_argument("--json", action="store_true", help="Emit JSON output")
 
+    # 31. wonders (Great Wonders & Multi-Generation Megaprojects)
+    p_wnd = sub.add_parser("wonders", help="Inspect Great Wonders, active Megaproject Races, Builder Lineages & Wonder Ruins.")
+    p_wnd.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_wnd.add_argument(
+        "--status",
+        type=str,
+        default=None,
+        choices=["COMPLETED", "UNDER_CONSTRUCTION", "DAMAGED", "RUINED", "ABANDONED"],
+        help="Filter Wonders by status",
+    )
+    p_wnd.add_argument("--json", action="store_true", help="Emit JSON output")
+
     return parser
 
 
@@ -1176,6 +1188,59 @@ def main(argv: list[str] | None = None) -> int:
                     f"Captain {m['captain_name']} ({m['captain_race']}) | Str {m['strength']} | "
                     f"Rep {m['reputation']} | Wars {m['wars_fought']} | Betrayals {m['betrayals_count']}{emp}"
                 )
+        return 0
+
+    if args.command == "wonders":
+        import sqlite3
+
+        conn = sqlite3.connect(args.db)
+        conn.row_factory = sqlite3.Row
+        try:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            wonders: list[dict[str, object]] = []
+            if "great_wonders" in tables:
+                for row in conn.execute("SELECT * FROM great_wonders ORDER BY id ASC").fetchall():
+                    d = dict(row)
+                    if args.status and d["status"] != args.status:
+                        continue
+                    d["builders"] = json.loads(d.pop("builders_json", "[]") or "[]")
+                    d["history"] = json.loads(d.pop("history_json", "[]") or "[]")
+                    wonders.append(d)
+        finally:
+            conn.close()
+
+        if args.json:
+            print(json.dumps({"greatWonders": wonders}, indent=2))
+            return 0
+
+        stage_map = {1: "Foundation", 2: "Rising Structure", 3: "Capstone"}
+        print(f"=== GREAT WONDERS & MEGAPROJECTS ({len(wonders)} total) ===")
+        if not wonders:
+            print("  (No Great Wonders recorded in this database.)")
+            return 0
+        for w in wonders:
+            status = str(w["status"])
+            prog_note = (
+                f"Stage {w['stage']} ({stage_map.get(int(w['stage']), '?')}) {w['progress']}%"
+                if status == "UNDER_CONSTRUCTION"
+                else (
+                    f"Repair {w['repair_progress']}%"
+                    if status == "DAMAGED"
+                    else (f"Completed Y{w['completed_year']}" if w.get("completed_year") else f"Started Y{w['started_year']}")
+                )
+            )
+            ruin_note = f" | Ruined Y{w['ruined_year']} by {w['ruined_by']}" if w.get("ruined_year") else ""
+            cap_note = f" | Captured {w['times_captured']}x" if int(w.get("times_captured") or 0) > 0 else ""
+            sab_note = f" | Sabotaged {w['times_sabotaged']}x" if int(w.get("times_sabotaged") or 0) > 0 else ""
+            print(
+                f"  #{w['id']} {w['name']} [{w['category']}] — {status} ({prog_note}) | "
+                f"{w['faction_name']} @ {w['settlement_name']} ({int(float(w['x']))},{int(float(w['y']))}) | "
+                f"{w['generations_span']} gen(s){cap_note}{sab_note}{ruin_note}"
+            )
+            print(f"      Bonus: {w['bonus_summary']}")
+            builders = w.get("builders") or []
+            if builders:
+                print(f"      Builders: {' -> '.join(str(b) for b in builders)}")
         return 0
 
     return 1
