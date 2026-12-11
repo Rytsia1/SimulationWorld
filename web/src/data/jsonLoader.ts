@@ -26,11 +26,13 @@ import {
   type HistoricalConsequenceInfo,
   type HistoricalMemoryInfo,
   type HistoryEvent,
+  type HunterOrderInfo,
   type InfernalPactInfo,
   type InstitutionInfo,
   type LeyLineData,
   type LeyNexusData,
   type LivingDungeonFrame,
+  type LycanPackInfo,
   type MagicalDiscoveryInfo,
   type MercenaryCompanyInfo,
   type MultilateralTreatyInfo,
@@ -47,6 +49,7 @@ import {
   type SimulationDataset,
   type SnapshotFrame,
   type UrbanDistrictInfo,
+  type VampireCovenInfo,
   type WarInfo,
   type WildMagicZoneSite,
   type WorldCouncilInfo,
@@ -93,6 +96,9 @@ interface RawJsonBundle {
     greatWonders?: GreatWonderInfo[];
     worldCouncils?: WorldCouncilInfo[];
     multilateralTreaties?: MultilateralTreatyInfo[];
+    vampireCovens?: VampireCovenInfo[];
+    lycanPacks?: LycanPackInfo[];
+    hunterOrders?: HunterOrderInfo[];
     cultures?: CultureProfile[];
     ages?: HistoricalAge[];
   };
@@ -194,6 +200,12 @@ interface RawJsonBundle {
       activeTreatiesCount?: number;
       isRogueState?: boolean;
       hostedCouncilName?: string | null;
+      isNightCourt?: boolean;
+      lycanOutbreak?: boolean;
+      isLycanHold?: boolean;
+      hunterOrderName?: string | null;
+      rulerAffliction?: string | null;
+      rulerAfflictionHidden?: boolean;
     }>;
   }>;
   events?: Array<{
@@ -457,6 +469,12 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       activeTreatiesCount: s.activeTreatiesCount ?? 0,
       isRogueState: Boolean(s.isRogueState ?? false),
       hostedCouncilName: s.hostedCouncilName ?? null,
+      isNightCourt: Boolean(s.isNightCourt ?? false),
+      lycanOutbreak: Boolean(s.lycanOutbreak ?? false),
+      isLycanHold: Boolean(s.isLycanHold ?? false),
+      hunterOrderName: s.hunterOrderName ?? null,
+      rulerAffliction: s.rulerAffliction ?? null,
+      rulerAfflictionHidden: Boolean(s.rulerAfflictionHidden ?? false),
     })),
   }));
 
@@ -527,6 +545,9 @@ function convertJsonBundle(raw: RawJsonBundle, filename: string): SimulationData
       greatWonders: meta.greatWonders ?? [],
       worldCouncils: meta.worldCouncils ?? [],
       multilateralTreaties: meta.multilateralTreaties ?? [],
+      vampireCovens: meta.vampireCovens ?? [],
+      lycanPacks: meta.lycanPacks ?? [],
+      hunterOrders: meta.hunterOrders ?? [],
       cultures: meta.cultures ?? [],
       ages: meta.ages ?? [],
     },

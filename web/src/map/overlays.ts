@@ -1398,3 +1398,97 @@ export function drawWorldCouncils(s: Scene): void {
   }
   ctx.restore();
 }
+
+// ---- Supernatural Afflictions (Night Courts & Lycanthrope Packs) -----------------------------------
+
+export function drawSupernaturalAfflictions(s: Scene): void {
+  const covens = s.meta.vampireCovens ?? [];
+  const packs = s.meta.lycanPacks ?? [];
+  if (covens.length === 0 && packs.length === 0) return;
+  const { ctx, t, year } = s;
+  const dark = isDark(s);
+
+  ctx.save();
+  // 1. Exposed Vampire Night Courts: crimson crescent badge
+  for (const cv of covens) {
+    if (cv.status !== 'NIGHT_COURT') continue;
+    if (cv.exposedYear !== null && cv.exposedYear > year) continue;
+    if (cv.purgedYear !== null && cv.purgedYear < year) continue;
+
+    const r = Math.max(5.0, Math.min(8.5, t.scale * 0.48));
+    const px = sx(t, cv.x) - r * 0.9;
+    const py = sy(t, cv.y) - r * 0.9;
+
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fillStyle = dark ? '#1f0b12' : '#450a0a';
+    ctx.fill();
+    ctx.strokeStyle = '#e11d48';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Crimson crescent moon inside medallion
+    ctx.beginPath();
+    ctx.arc(px - 0.5, py, r * 0.52, 0.35 * Math.PI, 1.65 * Math.PI, false);
+    ctx.arc(px + r * 0.22, py, r * 0.42, 1.5 * Math.PI, 0.5 * Math.PI, true);
+    ctx.closePath();
+    ctx.fillStyle = '#fb7185';
+    ctx.fill();
+
+    if (t.scale >= 10) {
+      s.labels.push({
+        text: `☽ Night Court: ${cv.name}`,
+        x: px,
+        y: py,
+        font: `600 10px ${UI_FONT}`,
+        color: dark ? '#fda4af' : '#9f1239',
+        halo: s.pal.halo,
+        priority: 52,
+        offset: r + 3,
+      });
+    }
+  }
+
+  // 2. Active Lycanthrope Packs: silver-blue claw emblem
+  for (const pk of packs) {
+    if (pk.status === 'PURGED') continue;
+    if (pk.foundedYear > year) continue;
+    if (pk.purgedYear !== null && pk.purgedYear < year) continue;
+
+    const r = Math.max(4.5, Math.min(8.0, t.scale * 0.45));
+    const px = sx(t, pk.x);
+    const py = sy(t, pk.y);
+
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fillStyle = dark ? '#1e293b' : '#334155';
+    ctx.fill();
+    ctx.strokeStyle = pk.status === 'HOLD_RULED' ? '#f59e0b' : '#94a3b8';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Three diagonal silver claw slashes
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.25;
+    for (const dx of [-r * 0.35, 0, r * 0.35]) {
+      ctx.beginPath();
+      ctx.moveTo(px + dx - r * 0.18, py - r * 0.42);
+      ctx.lineTo(px + dx + r * 0.18, py + r * 0.42);
+      ctx.stroke();
+    }
+
+    if (t.scale >= 10) {
+      s.labels.push({
+        text: `${pk.name} (${pk.variant})`,
+        x: px,
+        y: py,
+        font: `600 10px ${UI_FONT}`,
+        color: dark ? '#cbd5e1' : '#334155',
+        halo: s.pal.halo,
+        priority: 44,
+        offset: r + 3,
+      });
+    }
+  }
+  ctx.restore();
+}

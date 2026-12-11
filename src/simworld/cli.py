@@ -327,6 +327,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_cnc.add_argument("--active", action="store_true", help="Show only currently active treaties")
     p_cnc.add_argument("--json", action="store_true", help="Emit JSON output")
 
+    # 33. afflictions (Vampire Covens, Night Courts, Lycanthrope Packs & Witch Hunter Orders)
+    p_aff = sub.add_parser("afflictions", help="Inspect Vampire Covens, Night Courts, Lycanthrope Packs & Witch Hunter Orders.")
+    p_aff.add_argument("db", type=str, help="Path to simulation SQLite .db file")
+    p_aff.add_argument("--json", action="store_true", help="Emit JSON output")
+
     return parser
 
 
@@ -1307,6 +1312,67 @@ def main(argv: list[str] | None = None) -> int:
                     f"Convener: {c['convener_faction_name']} | Vote: {len(c['ayes'])} AYE / {len(c['nays'])} NAY / {len(c['abstains'])} ABSTAIN"
                 )
                 print(f"      Trigger: {c['trigger_reason']} -> {c['outcome_summary']}")
+        return 0
+
+    if args.command == "afflictions":
+        import sqlite3
+
+        conn = sqlite3.connect(args.db)
+        conn.row_factory = sqlite3.Row
+        try:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            covens: list[dict[str, object]] = []
+            if "vampire_covens" in tables:
+                for row in conn.execute("SELECT * FROM vampire_covens ORDER BY id ASC").fetchall():
+                    d = dict(row)
+                    d["member_names"] = json.loads(d.pop("member_names_json", "[]") or "[]")
+                    d["history"] = json.loads(d.pop("history_json", "[]") or "[]")
+                    covens.append(d)
+            packs: list[dict[str, object]] = []
+            if "lycan_packs" in tables:
+                for row in conn.execute("SELECT * FROM lycan_packs ORDER BY id ASC").fetchall():
+                    d = dict(row)
+                    d["history"] = json.loads(d.pop("history_json", "[]") or "[]")
+                    packs.append(d)
+            hunters: list[dict[str, object]] = []
+            if "hunter_orders" in tables:
+                for row in conn.execute("SELECT * FROM hunter_orders ORDER BY id ASC").fetchall():
+                    d = dict(row)
+                    d["active"] = bool(d["active"])
+                    d["history"] = json.loads(d.pop("history_json", "[]") or "[]")
+                    hunters.append(d)
+        finally:
+            conn.close()
+
+        if args.json:
+            print(json.dumps({"vampireCovens": covens, "lycanPacks": packs, "hunterOrders": hunters}, indent=2))
+            return 0
+
+        print(f"=== SUPERNATURAL AFFLICTIONS ({len(covens)} Vampire Covens | {len(packs)} Lycan Packs | {len(hunters)} Hunter Orders) ===")
+        if covens:
+            print("\n[VAMPIRE COVENS & NIGHT COURTS]")
+            for cv in covens:
+                print(
+                    f"  #{cv['id']} {cv['name']} (House {cv['bloodline_house']}) — {cv['status']} @ {cv['settlement_name']} | "
+                    f"Lord: {cv['lord_name']} | Power {cv['power']} | Suspicion {cv['masquerade_suspicion']}% | "
+                    f"Kin: {len(cv['member_names'])} | Feedings: {cv['feedings_count']}"
+                )
+        if packs:
+            print("\n[LYCANTHROPE PACKS]")
+            for pk in packs:
+                hold = f" | Hold: {pk['hold_settlement_name']}" if pk.get("hold_settlement_name") else ""
+                print(
+                    f"  #{pk['id']} {pk['name']} [{pk['variant']}/{pk['biome']}] — {pk['status']} | "
+                    f"{pk['alpha_name']} | Str {pk['strength']} | Rampages {pk['rampages_count']} | Infected {pk['infected_count']}{hold}"
+                )
+        if hunters:
+            print("\n[WITCH & VAMPIRE HUNTER ORDERS]")
+            for ho in hunters:
+                st = "ACTIVE" if ho["active"] else "FALLEN"
+                print(
+                    f"  #{ho['id']} {ho['name']} ({st}) @ {ho['headquarters_name']} | {ho['grandmaster_name']} | "
+                    f"Zeal {ho['zeal']} | Vampires Slain: {ho['vampires_slain']} | Lycans Slain: {ho['lycans_slain']} | Cures: {ho['cures_performed']}"
+                )
         return 0
 
     return 1

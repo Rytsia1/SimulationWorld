@@ -312,6 +312,64 @@ CREATE TABLE IF NOT EXISTS multilateral_treaties (
     history_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS vampire_covens (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    bloodline_house TEXT NOT NULL,
+    lord_character_id INTEGER NOT NULL,
+    lord_name TEXT NOT NULL,
+    settlement_id INTEGER NOT NULL,
+    settlement_name TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    founded_year INTEGER NOT NULL,
+    exposed_year INTEGER,
+    purged_year INTEGER,
+    masquerade_suspicion REAL NOT NULL,
+    power REAL NOT NULL,
+    member_names_json TEXT NOT NULL,
+    feedings_count INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    history_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lycan_packs (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    variant TEXT NOT NULL,
+    biome TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    founded_year INTEGER NOT NULL,
+    purged_year INTEGER,
+    alpha_name TEXT NOT NULL,
+    alpha_race TEXT NOT NULL,
+    strength REAL NOT NULL,
+    rampages_count INTEGER NOT NULL,
+    infected_count INTEGER NOT NULL,
+    hold_settlement_id INTEGER,
+    hold_settlement_name TEXT,
+    status TEXT NOT NULL,
+    history_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hunter_orders (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    headquarters_settlement_id INTEGER NOT NULL,
+    headquarters_name TEXT NOT NULL,
+    founded_year INTEGER NOT NULL,
+    grandmaster_name TEXT NOT NULL,
+    zeal REAL NOT NULL,
+    vampires_slain INTEGER NOT NULL,
+    lycans_slain INTEGER NOT NULL,
+    covens_purged INTEGER NOT NULL,
+    packs_purged INTEGER NOT NULL,
+    cures_performed INTEGER NOT NULL,
+    active INTEGER NOT NULL,
+    history_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS artifacts (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1149,6 +1207,18 @@ def _serialize_settlement_snapshot_extra(ss: Any) -> dict[str, Any]:
         extra["isRogueState"] = True
     if ss.hosted_council_name is not None:
         extra["hostedCouncilName"] = ss.hosted_council_name
+    if ss.is_night_court:
+        extra["isNightCourt"] = True
+    if ss.lycan_outbreak:
+        extra["lycanOutbreak"] = True
+    if ss.is_lycan_hold:
+        extra["isLycanHold"] = True
+    if ss.hunter_order_name is not None:
+        extra["hunterOrderName"] = ss.hunter_order_name
+    if ss.ruler_affliction is not None:
+        extra["rulerAffliction"] = ss.ruler_affliction
+        if ss.ruler_affliction_hidden:
+            extra["rulerAfflictionHidden"] = True
     return extra
 
 
@@ -2270,6 +2340,103 @@ def save_simulation(
                             json.dumps(tr.history),
                         )
                         for tr in sorted(world.multilateral_treaties.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.vampire_covens:
+                conn.executemany(
+                    """
+                    INSERT INTO vampire_covens (
+                        id, name, bloodline_house, lord_character_id, lord_name, settlement_id,
+                        settlement_name, x, y, founded_year, exposed_year, purged_year,
+                        masquerade_suspicion, power, member_names_json, feedings_count, status, history_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            cv.id,
+                            cv.name,
+                            cv.bloodline_house,
+                            cv.lord_character_id,
+                            cv.lord_name,
+                            cv.settlement_id,
+                            cv.settlement_name,
+                            cv.x,
+                            cv.y,
+                            cv.founded_year,
+                            cv.exposed_year,
+                            cv.purged_year,
+                            round(cv.masquerade_suspicion, 1),
+                            round(cv.power, 1),
+                            json.dumps(cv.member_names),
+                            cv.feedings_count,
+                            cv.status,
+                            json.dumps(cv.history),
+                        )
+                        for cv in sorted(world.vampire_covens.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.lycan_packs:
+                conn.executemany(
+                    """
+                    INSERT INTO lycan_packs (
+                        id, name, variant, biome, x, y, founded_year, purged_year,
+                        alpha_name, alpha_race, strength, rampages_count, infected_count,
+                        hold_settlement_id, hold_settlement_name, status, history_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            pk.id,
+                            pk.name,
+                            pk.variant,
+                            pk.biome,
+                            pk.x,
+                            pk.y,
+                            pk.founded_year,
+                            pk.purged_year,
+                            pk.alpha_name,
+                            pk.alpha_race,
+                            round(pk.strength, 1),
+                            pk.rampages_count,
+                            pk.infected_count,
+                            pk.hold_settlement_id,
+                            pk.hold_settlement_name,
+                            pk.status,
+                            json.dumps(pk.history),
+                        )
+                        for pk in sorted(world.lycan_packs.values(), key=lambda x: x.id)
+                    ],
+                )
+
+            if world.hunter_orders:
+                conn.executemany(
+                    """
+                    INSERT INTO hunter_orders (
+                        id, name, headquarters_settlement_id, headquarters_name, founded_year,
+                        grandmaster_name, zeal, vampires_slain, lycans_slain, covens_purged,
+                        packs_purged, cures_performed, active, history_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            ho.id,
+                            ho.name,
+                            ho.headquarters_settlement_id,
+                            ho.headquarters_name,
+                            ho.founded_year,
+                            ho.grandmaster_name,
+                            round(ho.zeal, 1),
+                            ho.vampires_slain,
+                            ho.lycans_slain,
+                            ho.covens_purged,
+                            ho.packs_purged,
+                            ho.cures_performed,
+                            int(ho.active),
+                            json.dumps(ho.history),
+                        )
+                        for ho in sorted(world.hunter_orders.values(), key=lambda x: x.id)
                     ],
                 )
 
@@ -4267,8 +4434,10 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
         serialize_guilds,
         serialize_historical_consequences,
         serialize_historical_memories,
+        serialize_hunter_orders,
         serialize_institutions,
         serialize_languages,
+        serialize_lycan_packs,
         serialize_magical_discoveries,
         serialize_noble_houses,
         serialize_pantheon,
@@ -4281,6 +4450,7 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
         serialize_planar_lords,
         serialize_soul_contracts,
         serialize_urban_districts,
+        serialize_vampire_covens,
         serialize_wars,
         serialize_world_councils,
     )
@@ -4372,6 +4542,12 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
                 "activeTreatiesCount": ss.active_treaties_count,
                 "isRogueState": ss.is_rogue_state,
                 "hostedCouncilName": ss.hosted_council_name,
+                "isNightCourt": ss.is_night_court,
+                "lycanOutbreak": ss.lycan_outbreak,
+                "isLycanHold": ss.is_lycan_hold,
+                "hunterOrderName": ss.hunter_order_name,
+                "rulerAffliction": ss.ruler_affliction,
+                "rulerAfflictionHidden": ss.ruler_affliction_hidden,
             }
         )
 
@@ -4458,6 +4634,9 @@ def export_web_json(result: SimulationResult, json_path: str | Path) -> Path:
             "greatWonders": serialize_great_wonders(world),
             "worldCouncils": serialize_world_councils(world),
             "multilateralTreaties": serialize_multilateral_treaties(world),
+            "vampireCovens": serialize_vampire_covens(world),
+            "lycanPacks": serialize_lycan_packs(world),
+            "hunterOrders": serialize_hunter_orders(world),
             "cultures": serialize_cultures(world),
             "languages": serialize_languages(world),
             "socialNetwork": {

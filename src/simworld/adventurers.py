@@ -313,6 +313,8 @@ def _resolve_party_quest(
         "FREE_THE_ENSLAVED": 0.50,
         "SEAL_ABYSSAL_RIFT": 0.56,
         "HUNT_LICH_PHYLACTERY": 0.62,
+        "HUNT_VAMPIRE_COVEN": 0.52,
+        "HUNT_LYCAN_ALPHA": 0.44,
     }.get(qtype, 0.32)
 
     success_prob = clamp(0.46 + (avg_lv * 0.024) + synergy - difficulty, 0.18, 0.92)
@@ -526,6 +528,24 @@ def _resolve_party_quest(
                 reward_note = f"shattering Lich Lord {lr.name}'s Phylactery in {lt.name}"
             else:
                 reward_note = "purging undead remnants"
+
+        elif qtype == "HUNT_VAMPIRE_COVEN" and isinstance(party.quest_target_id, int):
+            from simworld.afflictions import purge_coven_by_heroes
+
+            if purge_coven_by_heroes(world, party.quest_target_id, f"adventuring party {party.name}", emit, kill_char_fn):
+                impact = 8
+                reward_note = "staking the Vampire Lord and breaking the Night Court"
+            else:
+                reward_note = "cleansing vampiric crypts"
+
+        elif qtype == "HUNT_LYCAN_ALPHA" and isinstance(party.quest_target_id, int):
+            from simworld.afflictions import purge_pack_by_heroes
+
+            if purge_pack_by_heroes(world, party.quest_target_id, f"adventuring party {party.name}", emit):
+                impact = 7
+                reward_note = "slaying the Lycanthrope Alpha with silver weapons"
+            else:
+                reward_note = "driving off feral lycanthropes"
 
         elif qtype == "PURGE_SHADOW_CELL" and isinstance(party.quest_target_id, str) and ":" in party.quest_target_id:
             oid, sid_str = party.quest_target_id.split(":", 1)

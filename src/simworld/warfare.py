@@ -138,6 +138,14 @@ def _side_military_strength(
         if w_mil > 0.0:
             total_strength *= 1.0 + w_mil
 
+    # Supernatural Afflictions combat bonus (Night Court levies +16%, Lycanthrope commander +22%)
+    if world.vampire_covens or world.lycan_packs or world.lycans_cursed_total > 0:
+        from simworld.afflictions import get_faction_affliction_military_bonus
+
+        aff_mil = get_faction_affliction_military_bonus(world, leader_id)
+        if aff_mil > 0.0:
+            total_strength *= 1.0 + aff_mil
+
     # Held Legendary Artifacts & Strategic Trade Route military bonuses (Deep Steel / Firelichen)
     art_mil = get_faction_artifact_military_bonus(world, leader_id, vs_fiend_or_undead=False)
     if art_mil > 0.0:

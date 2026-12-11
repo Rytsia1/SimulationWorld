@@ -752,6 +752,79 @@ def serialize_multilateral_treaties(world: World) -> list[dict[str, Any]]:
     ]
 
 
+def serialize_vampire_covens(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": cv.id,
+            "name": cv.name,
+            "bloodlineHouse": cv.bloodline_house,
+            "lordCharacterId": cv.lord_character_id,
+            "lordName": cv.lord_name,
+            "settlementId": cv.settlement_id,
+            "settlementName": cv.settlement_name,
+            "x": cv.x,
+            "y": cv.y,
+            "foundedYear": cv.founded_year,
+            "exposedYear": cv.exposed_year,
+            "purgedYear": cv.purged_year,
+            "masqueradeSuspicion": round(cv.masquerade_suspicion, 1),
+            "power": round(cv.power, 1),
+            "memberNames": list(cv.member_names),
+            "feedingsCount": cv.feedings_count,
+            "status": cv.status,
+            "history": list(cv.history),
+        }
+        for cv in sorted(world.vampire_covens.values(), key=lambda x: (x.status != "PURGED", x.id), reverse=True)
+    ]
+
+
+def serialize_lycan_packs(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": pk.id,
+            "name": pk.name,
+            "variant": pk.variant,
+            "biome": pk.biome,
+            "x": pk.x,
+            "y": pk.y,
+            "foundedYear": pk.founded_year,
+            "purgedYear": pk.purged_year,
+            "alphaName": pk.alpha_name,
+            "alphaRace": pk.alpha_race,
+            "strength": round(pk.strength, 1),
+            "rampagesCount": pk.rampages_count,
+            "infectedCount": pk.infected_count,
+            "holdSettlementId": pk.hold_settlement_id,
+            "holdSettlementName": pk.hold_settlement_name,
+            "status": pk.status,
+            "history": list(pk.history),
+        }
+        for pk in sorted(world.lycan_packs.values(), key=lambda x: (x.status != "PURGED", x.id), reverse=True)
+    ]
+
+
+def serialize_hunter_orders(world: World) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": ho.id,
+            "name": ho.name,
+            "headquartersSettlementId": ho.headquarters_settlement_id,
+            "headquartersName": ho.headquarters_name,
+            "foundedYear": ho.founded_year,
+            "grandmasterName": ho.grandmaster_name,
+            "zeal": round(ho.zeal, 1),
+            "vampiresSlain": ho.vampires_slain,
+            "lycansSlain": ho.lycans_slain,
+            "covensPurged": ho.covens_purged,
+            "packsPurged": ho.packs_purged,
+            "curesPerformed": ho.cures_performed,
+            "active": ho.active,
+            "history": list(ho.history),
+        }
+        for ho in sorted(world.hunter_orders.values(), key=lambda x: (x.active, x.id), reverse=True)
+    ]
+
+
 def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
     """Everything the visualizer's Notables, Overview, Inspector, and Era panels need, as one JSON-ready dict."""
     from simworld.extractor import extract_dynamic_ages_from_events
@@ -784,6 +857,9 @@ def build_overview(world: World, events: list[EventLog]) -> dict[str, Any]:
         "greatWonders": serialize_great_wonders(world),
         "worldCouncils": serialize_world_councils(world),
         "multilateralTreaties": serialize_multilateral_treaties(world),
+        "vampireCovens": serialize_vampire_covens(world),
+        "lycanPacks": serialize_lycan_packs(world),
+        "hunterOrders": serialize_hunter_orders(world),
         "rifts": [
             {
                 "id": r.id,

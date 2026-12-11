@@ -375,6 +375,46 @@ _CAUSAL_RULES: dict[str, tuple[tuple[str, str, int, bool], ...]] = {
     "TREATY_EXPIRED": (
         ("TREATY_RATIFIED", "LAPSED_FROM", 100, True),
     ),
+    "VAMPIRE_EMBRACED": (
+        ("VAMPIRE_TURNED", "SIRED_BY", 250, True),
+    ),
+    "VAMPIRE_EXPOSED": (
+        ("HUNTER_ORDER_FOUNDED", "UNMASKED_BY", 200, False),
+        ("VAMPIRE_TURNED", "EXPOSED_COVEN", 300, True),
+    ),
+    "NIGHT_COURT_PROCLAIMED": (
+        ("VAMPIRE_TURNED", "REVEALED_FROM", 300, True),
+    ),
+    "VAMPIRE_SLAIN": (
+        ("NIGHT_COURT_PROCLAIMED", "HUNTED_AFTER", 300, True),
+        ("VAMPIRE_EXPOSED", "HUNTED_AFTER", 300, True),
+        ("HUNTER_ORDER_FOUNDED", "STAKED_BY", 400, False),
+    ),
+    "LYCANTHROPE_CURSED": (
+        ("LYCANTHROPE_OUTBREAK", "INFECTED_BY", 100, False),
+    ),
+    "LUNAR_RAMPAGE": (
+        ("LYCANTHROPE_CURSED", "DRIVEN_BY", 120, True),
+    ),
+    "LYCAN_HOLD_CLAIMED": (
+        ("LYCANTHROPE_OUTBREAK", "OVERRAN_FROM", 150, False),
+    ),
+    "LYCAN_PACK_PURGED": (
+        ("LYCANTHROPE_OUTBREAK", "HUNTED_FROM", 300, False),
+        ("HUNTER_ORDER_FOUNDED", "PURGED_BY", 400, False),
+    ),
+    "SUPERNATURAL_CLASH": (
+        ("NIGHT_COURT_PROCLAIMED", "FEUDED_WITH", 300, False),
+        ("LYCANTHROPE_OUTBREAK", "FEUDED_WITH", 300, False),
+    ),
+    "AFFLICTION_CURED": (
+        ("LYCANTHROPE_CURSED", "CURED_FROM", 120, True),
+        ("VAMPIRE_EMBRACED", "CURED_FROM", 60, True),
+    ),
+    "HUNTER_ORDER_FOUNDED": (
+        ("NIGHT_COURT_PROCLAIMED", "MOBILIZED_AGAINST", 60, False),
+        ("LYCANTHROPE_OUTBREAK", "MOBILIZED_AGAINST", 60, False),
+    ),
     # --- Noble Houses, Court Intrigue & Festivals ---
     "ROYAL_WEDDING": (
         ("MARRIAGE_ALLIANCE", "CELEBRATED", 1, True),

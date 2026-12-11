@@ -123,7 +123,13 @@ def build_notables(world: World, events: list[EventLog], limit: int = NOTABLE_LI
                 "renown": r,
                 "flags": [
                     f
-                    for f, on in (("Chosen", c.is_chosen), ("Lich", c.is_lich), ("Dragonbonded", c.is_dragon_tamer))
+                    for f, on in (
+                        ("Chosen", c.is_chosen),
+                        ("Lich", c.is_lich),
+                        ("Dragonbonded", c.is_dragon_tamer),
+                        ("Vampire", c.affliction == "VAMPIRE"),
+                        ("Lycanthrope", c.affliction == "LYCANTHROPE"),
+                    )
                     if on
                 ],
                 "traits": {k: round(v, 2) for k, v in c.traits.items()},
@@ -138,6 +144,10 @@ def build_notables(world: World, events: list[EventLog], limit: int = NOTABLE_LI
                 "dragonsSlain": psych["dragonsSlain"],
                 "planarMark": c.planar_mark,
                 "planarPatron": c.planar_patron_name,
+                "affliction": c.affliction,
+                "afflictionVariant": c.affliction_variant,
+                "afflictionSire": c.affliction_sire_name,
+                "afflictionHidden": c.affliction_hidden,
                 "eventIds": ev_map.get(cid, []),
             }
         )

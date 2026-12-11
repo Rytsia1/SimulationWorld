@@ -389,6 +389,10 @@ export interface NotableInfo {
   dragonsSlain?: number;
   planarMark?: string | null;
   planarPatron?: string | null;
+  affliction?: string | null;
+  afflictionVariant?: string | null;
+  afflictionSire?: string | null;
+  afflictionHidden?: boolean;
   eventIds: number[];
 }
 
@@ -583,6 +587,64 @@ export interface MultilateralTreatyInfo {
   history: string[];
 }
 
+export interface VampireCovenInfo {
+  id: number;
+  name: string;
+  bloodlineHouse: string;
+  lordCharacterId: number;
+  lordName: string;
+  settlementId: number;
+  settlementName: string;
+  x: number;
+  y: number;
+  foundedYear: number;
+  exposedYear: number | null;
+  purgedYear: number | null;
+  masqueradeSuspicion: number;
+  power: number;
+  memberNames: string[];
+  feedingsCount: number;
+  status: 'HIDDEN' | 'NIGHT_COURT' | 'PURGED' | string;
+  history: string[];
+}
+
+export interface LycanPackInfo {
+  id: number;
+  name: string;
+  variant: 'Werewolf' | 'Werebear' | 'Weretiger' | string;
+  biome: string;
+  x: number;
+  y: number;
+  foundedYear: number;
+  purgedYear: number | null;
+  alphaName: string;
+  alphaRace: string;
+  strength: number;
+  rampagesCount: number;
+  infectedCount: number;
+  holdSettlementId: number | null;
+  holdSettlementName: string | null;
+  status: 'ROAMING' | 'HOLD_RULED' | 'PURGED' | string;
+  history: string[];
+}
+
+export interface HunterOrderInfo {
+  id: number;
+  name: string;
+  headquartersSettlementId: number;
+  headquartersName: string;
+  foundedYear: number;
+  grandmasterName: string;
+  zeal: number;
+  vampiresSlain: number;
+  lycansSlain: number;
+  covensPurged: number;
+  packsPurged: number;
+  curesPerformed: number;
+  active: boolean;
+  history: string[];
+}
+
 export interface NobleHouseSummary {
   name: string;
   race: string;
@@ -722,6 +784,9 @@ export interface WorldMetadata {
   greatWonders?: GreatWonderInfo[];
   worldCouncils?: WorldCouncilInfo[];
   multilateralTreaties?: MultilateralTreatyInfo[];
+  vampireCovens?: VampireCovenInfo[];
+  lycanPacks?: LycanPackInfo[];
+  hunterOrders?: HunterOrderInfo[];
   cultures?: CultureProfile[];
   ages?: HistoricalAge[];
 }
@@ -929,6 +994,12 @@ export interface SettlementFrame {
   activeTreatiesCount?: number;
   isRogueState?: boolean;
   hostedCouncilName?: string | null;
+  isNightCourt?: boolean;
+  lycanOutbreak?: boolean;
+  isLycanHold?: boolean;
+  hunterOrderName?: string | null;
+  rulerAffliction?: string | null;
+  rulerAfflictionHidden?: boolean;
 }
 
 export interface SnapshotFrame {
@@ -1067,7 +1138,11 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'SETTLEMENT_DECLINED' ||
     upper === 'BUILDING_DESTROYED' ||
     upper === 'WONDER_RAZED' ||
-    upper === 'WONDER_UNREST'
+    upper === 'WONDER_UNREST' ||
+    upper === 'LUNAR_RAMPAGE' ||
+    upper === 'LYCANTHROPE_OUTBREAK' ||
+    upper === 'LYCAN_HOLD_CLAIMED' ||
+    upper === 'NIGHT_COURT_PROCLAIMED'
   ) {
     return 'CATASTROPHE';
   }
@@ -1112,6 +1187,10 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'WONDER_RACE_LOST' ||
     upper === 'TREATY_VIOLATED' ||
     upper === 'COUNCIL_ENFORCEMENT_WAR' ||
+    upper === 'VAMPIRE_EXPOSED' ||
+    upper === 'VAMPIRE_SLAIN' ||
+    upper === 'LYCAN_PACK_PURGED' ||
+    upper === 'SUPERNATURAL_CLASH' ||
     upper === 'COURT_ASSASSINATION' ||
     upper === 'ASSASSINATION_FOILED' ||
     upper === 'HOUSE_RIVALRY' ||
@@ -1190,6 +1269,8 @@ export function mapRawEventTypeToCategory(rawType: string): EventCategory {
     upper === 'COUNCIL_CONVENED' ||
     upper === 'TREATY_RATIFIED' ||
     upper === 'PARTITION_STATE_LIBERATED' ||
+    upper === 'AFFLICTION_CURED' ||
+    upper === 'HUNTER_ORDER_FOUNDED' ||
     upper === 'TRAIT_EVENT' ||
     upper === 'CHARACTER_CHANGED'
   ) {

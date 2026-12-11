@@ -173,6 +173,10 @@ from simworld.councils import (
     get_settlement_council_snapshot_fields,
     update_world_councils_5y,
 )
+from simworld.afflictions import (
+    get_settlement_affliction_snapshot_fields,
+    update_supernatural_afflictions_5y,
+)
 from simworld.politics import (
     GovernmentForm,
     PoliticalProfile,
@@ -788,6 +792,9 @@ class SimulationEngine:
             "councils_convened": len(self.world.world_councils),
             "treaties_ratified": len(self.world.multilateral_treaties),
             "treaty_violations": self.world.treaty_violations_total,
+            "vampires_turned": self.world.vampires_turned_total,
+            "lycans_cursed": self.world.lycans_cursed_total,
+            "afflictions_cured": self.world.afflictions_cured_total,
             "noble_houses_total": len(self.world.noble_houses),
             "marriages_forged": sum(1 for e in self.events if e.event_type == "MARRIAGE_ALLIANCE"),
             "regencies_begun": sum(1 for e in self.events if e.event_type == "REGENCY_BEGUN"),
@@ -1106,6 +1113,21 @@ class SimulationEngine:
                             else (0, False, None),
                         )
                     ),
+                    **dict(
+                        zip(
+                            (
+                                "is_night_court",
+                                "lycan_outbreak",
+                                "is_lycan_hold",
+                                "hunter_order_name",
+                                "ruler_affliction",
+                                "ruler_affliction_hidden",
+                            ),
+                            get_settlement_affliction_snapshot_fields(self.world, s, ruler)
+                            if s.alive
+                            else (False, False, False, None, None, False),
+                        )
+                    ),
                 )
             )
 
@@ -1334,6 +1356,10 @@ class SimulationEngine:
                 create_faction_fn=create_faction_for_settlement,
                 max_active_settlements=self.config.max_active_settlements,
             )
+
+        # Phase 2.10k7: Supernatural Afflictions (Vampire Covens, Lycanthrope Packs & Witch Hunters, 5y)
+        if self.world.year % 5 == 0:
+            update_supernatural_afflictions_5y(self.world, self.rng, self._emit, self._kill_character)
 
         # Phase 2.10l: Political, Legal, Military & Economic Institutional Sync (5-year tick, Phase 8)
         update_politics_5y(self.world, self._emit)
@@ -2547,7 +2573,7 @@ class SimulationEngine:
             if c.role in ("RULER", "FOUNDER") and c.level < 12 and (self.world.year + c.id) % 15 == 0:
                 c.level += 1
                 ensure_subclass(self.world, c)
-            if c.is_lich:
+            if c.is_lich or c.affliction == "VAMPIRE":
                 continue
             s = self.world.settlements.get(c.settlement_id) if c.settlement_id else None
             if s and s.alive and s.ruler_id == c.id:

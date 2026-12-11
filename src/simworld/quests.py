@@ -45,6 +45,12 @@ def _condition_still_valid(world: World, q: Quest) -> bool:
         st = world.settlements.get(tid)
         r = world.characters.get(st.ruler_id) if (st and st.ruler_id) else None
         return bool(st and st.alive and r and r.alive and r.is_lich)
+    if qt == "HUNT_VAMPIRE_COVEN" and isinstance(tid, int):
+        cv = world.vampire_covens.get(tid)
+        return bool(cv and cv.status == "NIGHT_COURT")
+    if qt == "HUNT_LYCAN_ALPHA" and isinstance(tid, int):
+        pk = world.lycan_packs.get(tid)
+        return bool(pk and pk.status in ("ROAMING", "HOLD_RULED"))
     if qt == "PURGE_SHADOW_CELL" and isinstance(tid, str) and ":" in tid:
         oid, sid_str = tid.split(":", 1)
         order = world.shadow_orders.get(oid)
@@ -285,6 +291,49 @@ def generate_world_quests(
                 announce=True,
             )
             active_keys.add(("HUNT_LICH_PHYLACTERY", st.id))
+            posted += 1
+
+    # (4b) Exposed Vampire Night Courts & Active Lycanthrope Alpha Packs
+    for cv in sorted(world.vampire_covens.values(), key=lambda c: c.id):
+        if cv.status == "NIGHT_COURT" and can_add("HUNT_VAMPIRE_COVEN", cv.id):
+            sp_town = _nearest_living_settlement(world, cv.x, cv.y)
+            _post_quest(
+                world,
+                "HUNT_VAMPIRE_COVEN",
+                f"Stake Vampire Lord {cv.lord_name} of {cv.name}",
+                f"open Night Court terrorizing {cv.settlement_name}",
+                cv.x,
+                cv.y,
+                cv.id,
+                sp_town.id if sp_town else cv.settlement_id,
+                min_tier=2,
+                urgency=8,
+                duration=35,
+                emit=emit,
+                announce=False,
+            )
+            active_keys.add(("HUNT_VAMPIRE_COVEN", cv.id))
+            posted += 1
+
+    for pk in sorted(world.lycan_packs.values(), key=lambda p: p.id):
+        if pk.status in ("ROAMING", "HOLD_RULED") and can_add("HUNT_LYCAN_ALPHA", pk.id):
+            sp_town = _nearest_living_settlement(world, pk.x, pk.y)
+            _post_quest(
+                world,
+                "HUNT_LYCAN_ALPHA",
+                f"Hunt {pk.alpha_name} of {pk.name} ({pk.variant}s)",
+                f"lycanthrope raids across the {pk.biome.lower()} wilds",
+                pk.x,
+                pk.y,
+                pk.id,
+                sp_town.id if sp_town else None,
+                min_tier=2,
+                urgency=7,
+                duration=30,
+                emit=emit,
+                announce=False,
+            )
+            active_keys.add(("HUNT_LYCAN_ALPHA", pk.id))
             posted += 1
 
     # (5) Noble family mengalami konflik -> 50/50 split between NOBLE_RESCUE and NOBLE_ASSASSINATION

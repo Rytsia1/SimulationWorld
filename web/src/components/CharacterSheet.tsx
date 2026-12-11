@@ -119,6 +119,19 @@ export function CharacterSheet({ notable: n, events, currentYear, onClose, onJum
                   {n.planarPatron ? ` · ${n.planarPatron}` : ''}
                 </span>
               )}
+              {n.affliction && (
+                <span
+                  className="rounded border px-1.5 py-px text-[11px] font-semibold"
+                  style={{
+                    borderColor: n.affliction === 'VAMPIRE' ? 'var(--accent-crimson)' : 'var(--accent-gold)',
+                    color: n.affliction === 'VAMPIRE' ? 'var(--accent-crimson)' : 'var(--accent-gold)',
+                  }}
+                >
+                  {n.affliction === 'VAMPIRE'
+                    ? `☽ ${n.afflictionHidden ? 'Secret Vampire' : 'Vampire'}${n.afflictionSire ? ` · Sire: ${n.afflictionSire}` : ''}`
+                    : `${n.afflictionVariant ?? 'Lycanthrope'}${n.afflictionSire ? ` · Bitten by ${n.afflictionSire}` : ''}`}
+                </span>
+              )}
             </div>
           </div>
         </header>

@@ -14,11 +14,13 @@ import type {
   HistoricalAge,
   HistoricalConsequenceInfo,
   HistoricalMemoryInfo,
+  HunterOrderInfo,
   InfernalPactInfo,
   InstitutionInfo,
   LanguageInfo,
   LeyLineData,
   LeyNexusData,
+  LycanPackInfo,
   MagicalDiscoveryInfo,
   MercenaryCompanyInfo,
   MultilateralTreatyInfo,
@@ -30,6 +32,7 @@ import type {
   RiftSite,
   SoulContractInfo,
   UrbanDistrictInfo,
+  VampireCovenInfo,
   WarInfo,
   WildMagicZoneSite,
   WorldCouncilInfo,
@@ -224,6 +227,9 @@ export interface LiveOverviewPayload {
   greatWonders?: GreatWonderInfo[];
   worldCouncils?: WorldCouncilInfo[];
   multilateralTreaties?: MultilateralTreatyInfo[];
+  vampireCovens?: VampireCovenInfo[];
+  lycanPacks?: LycanPackInfo[];
+  hunterOrders?: HunterOrderInfo[];
   rifts?: RiftSite[];
   deadMagicZones?: DeadMagicZoneSite[];
   leyLines?: LeyLineData[];

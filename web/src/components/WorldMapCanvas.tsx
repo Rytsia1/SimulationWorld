@@ -41,6 +41,7 @@ import {
   drawQuests,
   drawSeaLanes,
   drawSettlements,
+  drawSupernaturalAfflictions,
   drawTrade,
   drawWorldCouncils,
   notableBadges,
@@ -327,6 +328,7 @@ export const WorldMapCanvas = memo(function WorldMapCanvas({
       drawLineage(scene);
       drawSettlements(scene);
       drawGreatWonders(scene);
+      if (P.mode === 'terrain' || P.mode === 'political') drawSupernaturalAfflictions(scene);
       if (P.mode === 'diplomacy' || P.mode === 'political') drawWorldCouncils(scene);
       drawAmbient(scene, 'fire');
       if (P.layers.notables) drawNotables(scene);

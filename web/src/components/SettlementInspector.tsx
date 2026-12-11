@@ -280,7 +280,7 @@ export function SettlementInspector({
                   )}
                 </div>
               )}
-              {(settlement.hasInfernalPact || settlement.divineTyranny || settlement.angelicSanctuary || settlement.isPirateRepublic || settlement.isMercenaryPrincipality || settlement.pirateThreat || settlement.hiredMercenaryName || settlement.isRogueState || (settlement.activeTreatiesCount ?? 0) > 0 || settlement.hostedCouncilName) && (
+              {(settlement.hasInfernalPact || settlement.divineTyranny || settlement.angelicSanctuary || settlement.isPirateRepublic || settlement.isMercenaryPrincipality || settlement.pirateThreat || settlement.hiredMercenaryName || settlement.isRogueState || (settlement.activeTreatiesCount ?? 0) > 0 || settlement.hostedCouncilName || settlement.isNightCourt || settlement.lycanOutbreak || settlement.isLycanHold || settlement.hunterOrderName || settlement.rulerAffliction) && (
                 <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-semibold">
                   {settlement.hasInfernalPact && (
                     <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
@@ -330,6 +330,33 @@ export function SettlementInspector({
                   {settlement.hostedCouncilName && (
                     <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
                       Host: {settlement.hostedCouncilName}
+                    </span>
+                  )}
+                  {settlement.isNightCourt && (
+                    <span className="rounded border px-1.5 py-px font-bold" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      ☽ Vampire Night Court
+                    </span>
+                  )}
+                  {settlement.isLycanHold && (
+                    <span className="rounded border px-1.5 py-px font-bold" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                      Lycanthrope Hold
+                    </span>
+                  )}
+                  {settlement.lycanOutbreak && !settlement.isLycanHold && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
+                      Lycan Outbreak
+                    </span>
+                  )}
+                  {settlement.hunterOrderName && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-gold)', color: 'var(--accent-gold)' }}>
+                      Hunters: {settlement.hunterOrderName}
+                    </span>
+                  )}
+                  {settlement.rulerAffliction && (
+                    <span className="rounded border px-1.5 py-px" style={{ borderColor: 'var(--accent-violet)', color: 'var(--accent-violet)' }}>
+                      {settlement.rulerAffliction === 'VAMPIRE'
+                        ? (settlement.rulerAfflictionHidden ? 'Secret Vampire' : 'Vampire Lord')
+                        : 'Lycanthrope Ruler'}
                     </span>
                   )}
                 </div>

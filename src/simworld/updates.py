@@ -96,6 +96,12 @@ def serialize_settlement_snapshot(ss: SettlementSnapshot) -> dict[str, Any]:
         "activeTreatiesCount": ss.active_treaties_count,
         "isRogueState": ss.is_rogue_state,
         "hostedCouncilName": ss.hosted_council_name,
+        "isNightCourt": ss.is_night_court,
+        "lycanOutbreak": ss.lycan_outbreak,
+        "isLycanHold": ss.is_lycan_hold,
+        "hunterOrderName": ss.hunter_order_name,
+        "rulerAffliction": ss.ruler_affliction,
+        "rulerAfflictionHidden": ss.ruler_affliction_hidden,
     }
 
 

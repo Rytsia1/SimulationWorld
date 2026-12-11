@@ -25,6 +25,7 @@ const TABS = [
   'Corsairs & Mercs',
   'Arcane & Lore',
   'Planar Realms',
+  'Night & Wilds',
   'History & Memory',
   'Councils & Treaties',
   'Wars & Diplomacy',
@@ -986,6 +987,128 @@ function GreatWondersTab(p: OverviewDrawerProps) {
   );
 }
 
+function NightWildsTab(p: OverviewDrawerProps) {
+  const covens = (p.dataset.metadata.vampireCovens ?? []).filter((c) => c.foundedYear <= p.currentYear);
+  const packs = (p.dataset.metadata.lycanPacks ?? []).filter((pk) => pk.foundedYear <= p.currentYear);
+  const hunters = (p.dataset.metadata.hunterOrders ?? []).filter((h) => h.foundedYear <= p.currentYear);
+
+  return (
+    <div className="space-y-4">
+      <Section title={`Vampire Covens & Night Courts (${covens.length})`}>
+        {covens.length === 0 && <Empty>No Vampire Covens or Night Courts recorded yet.</Empty>}
+        {covens.map((cv) => (
+          <div
+            key={cv.id}
+            className="rounded border p-2 text-[11px]"
+            style={{
+              ...card,
+              borderColor: cv.status === 'NIGHT_COURT' ? 'var(--accent-crimson)' : 'var(--border-subtle)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <button
+                type="button"
+                onClick={() => p.onSelectSettlement(cv.settlementId)}
+                className="truncate text-left underline decoration-dotted underline-offset-2"
+                style={{ color: cv.status === 'NIGHT_COURT' ? 'var(--accent-crimson)' : 'var(--accent-violet)' }}
+              >
+                ☽ {cv.name}
+              </button>
+              <span
+                className="shrink-0 text-[10px] font-semibold"
+                style={{
+                  color:
+                    cv.status === 'NIGHT_COURT'
+                      ? 'var(--accent-crimson)'
+                      : cv.status === 'HIDDEN'
+                        ? 'var(--accent-violet)'
+                        : 'var(--text-muted)',
+                }}
+              >
+                {cv.status === 'HIDDEN' ? `MASQUERADE (${Math.round(cv.masqueradeSuspicion)}%)` : cv.status.replace('_', ' ')}
+              </span>
+            </div>
+            <div className="text-[10px]" style={secondary}>
+              Lord: {cv.lordName} · House {cv.bloodlineHouse} @ {cv.settlementName} · Power {cv.power} · Feedings {cv.feedingsCount}
+            </div>
+            {cv.memberNames.length > 1 && (
+              <div className="mt-0.5 text-[10px]" style={muted}>
+                Bloodline ({cv.memberNames.length}): {cv.memberNames.join(', ')}
+              </div>
+            )}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Lycanthrope Packs (${packs.length})`}>
+        {packs.length === 0 && <Empty>No Lycanthrope Packs prowling the wilds yet.</Empty>}
+        {packs.map((pk) => (
+          <div key={pk.id} className="rounded border p-2 text-[11px]" style={card}>
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <span className="truncate">
+                {pk.name} ({pk.variant})
+              </span>
+              <span
+                className="shrink-0 text-[10px]"
+                style={{
+                  color:
+                    pk.status === 'HOLD_RULED'
+                      ? 'var(--accent-gold)'
+                      : pk.status === 'ROAMING'
+                        ? 'var(--accent-crimson)'
+                        : 'var(--text-muted)',
+                }}
+              >
+                {pk.status.replace('_', ' ')}
+              </span>
+            </div>
+            <div className="text-[10px]" style={secondary}>
+              {pk.alphaName} · {pk.biome} · Str {pk.strength} · Rampages {pk.rampagesCount} · Infected {pk.infectedCount}
+            </div>
+            {pk.holdSettlementName && pk.holdSettlementId && (
+              <button
+                type="button"
+                onClick={() => p.onSelectSettlement(pk.holdSettlementId as number)}
+                className="mt-0.5 text-[10px] underline decoration-dotted"
+                style={{ color: 'var(--accent-gold)' }}
+              >
+                Lycan Hold: {pk.holdSettlementName}
+              </button>
+            )}
+          </div>
+        ))}
+      </Section>
+
+      <Section title={`Witch & Vampire Hunter Orders (${hunters.length})`}>
+        {hunters.length === 0 && <Empty>No Witch Hunter Orders mobilized yet.</Empty>}
+        {hunters.map((ho) => (
+          <div key={ho.id} className="rounded border p-2 text-[11px]" style={{ ...card, borderColor: ho.active ? 'var(--accent-gold)' : 'var(--border-subtle)' }}>
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <button
+                type="button"
+                onClick={() => p.onSelectSettlement(ho.headquartersSettlementId)}
+                className="truncate text-left underline decoration-dotted underline-offset-2"
+                style={{ color: 'var(--accent-gold)' }}
+              >
+                {ho.name}
+              </button>
+              <span className="shrink-0 text-[10px]" style={{ color: ho.active ? 'var(--accent-teal)' : 'var(--text-muted)' }}>
+                {ho.active ? `Zeal ${ho.zeal}` : 'FALLEN'}
+              </span>
+            </div>
+            <div className="text-[10px]" style={secondary}>
+              {ho.grandmasterName} @ {ho.headquartersName} · Founded Y{ho.foundedYear}
+            </div>
+            <div className="mt-0.5 text-[10px]" style={muted}>
+              Vampires Slain: {ho.vampiresSlain} (Covens: {ho.covensPurged}) · Lycans Slain: {ho.lycansSlain} (Packs: {ho.packsPurged}) · Cures: {ho.curesPerformed}
+            </div>
+          </div>
+        ))}
+      </Section>
+    </div>
+  );
+}
+
 function CouncilsTreatiesTab(p: OverviewDrawerProps) {
   const councils = (p.dataset.metadata.worldCouncils ?? []).filter((c) => c.year <= p.currentYear);
   const treaties = (p.dataset.metadata.multilateralTreaties ?? []).filter((t) => t.signedYear <= p.currentYear);
@@ -1111,6 +1234,7 @@ export function OverviewDrawer(props: OverviewDrawerProps) {
         {tab === 'Corsairs & Mercs' && <CorsairsMercs {...props} />}
         {tab === 'Arcane & Lore' && <ArcaneLore {...props} />}
         {tab === 'Planar Realms' && <PlanarRealms {...props} />}
+        {tab === 'Night & Wilds' && <NightWildsTab {...props} />}
         {tab === 'History & Memory' && <HistoryMemory {...props} />}
         {tab === 'Councils & Treaties' && <CouncilsTreatiesTab {...props} />}
         {tab === 'Wars & Diplomacy' && <Wars {...props} />}

@@ -149,6 +149,13 @@ class Character:
     planar_mark: str | None = None  # SOUL_BOUND, ABYSSAL_CULTIST, ANGELIC_CHAMPION, FALLEN_ZEALOT, CAMBION
     planar_patron_id: int | None = None
     planar_patron_name: str | None = None
+    # Supernatural Afflictions (Vampirism & Lycanthropy)
+    affliction: str | None = None  # VAMPIRE, LYCANTHROPE
+    affliction_variant: str | None = None  # Crimson Aristocrat, Werewolf, Werebear, Weretiger
+    affliction_year: int | None = None
+    affliction_sire_name: str | None = None
+    affliction_hidden: bool = False
+    coven_id: int | None = None
 
     def trait(self, key: str) -> float:
         return self.traits.get(key, 0.5)
@@ -331,6 +338,74 @@ class MultilateralTreaty:
     effect_summary: str = ""
     active: bool = True
     enforcement_wars: int = 0
+    history: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class VampireCoven:
+    """Secret vampire bloodline / Night Court rooted in a noble house and host settlement."""
+
+    id: int
+    name: str
+    bloodline_house: str
+    lord_character_id: int
+    lord_name: str
+    settlement_id: int
+    settlement_name: str
+    x: float
+    y: float
+    founded_year: int
+    exposed_year: int | None = None
+    purged_year: int | None = None
+    masquerade_suspicion: float = 12.0  # 0..100 (>=80 exposes Night Court)
+    power: float = 42.0  # 0..100
+    member_ids: list[int] = field(default_factory=list)
+    member_names: list[str] = field(default_factory=list)
+    feedings_count: int = 0
+    status: str = "HIDDEN"  # HIDDEN, NIGHT_COURT, PURGED
+    history: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class LycanPack:
+    """Territorial Lycanthrope Pack (Werewolf / Werebear / Weretiger) led by a named Alpha."""
+
+    id: int
+    name: str
+    variant: str  # Werewolf, Werebear, Weretiger
+    biome: str
+    x: float
+    y: float
+    founded_year: int
+    purged_year: int | None = None
+    alpha_name: str = ""
+    alpha_race: str = "Human"
+    strength: float = 48.0  # 0..100
+    rampages_count: int = 0
+    infected_count: int = 0
+    hold_settlement_id: int | None = None
+    hold_settlement_name: str | None = None
+    status: str = "ROAMING"  # ROAMING, HOLD_RULED, PURGED
+    history: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class HunterOrder:
+    """Dedicated Witch & Vampire Hunter Order investigating Masquerades, curing early afflictions & slaying monsters."""
+
+    id: int
+    name: str
+    headquarters_settlement_id: int
+    headquarters_name: str
+    founded_year: int
+    grandmaster_name: str
+    zeal: float = 65.0  # 0..100
+    vampires_slain: int = 0
+    lycans_slain: int = 0
+    covens_purged: int = 0
+    packs_purged: int = 0
+    cures_performed: int = 0
+    active: bool = True
     history: list[str] = field(default_factory=list)
 
 
@@ -977,6 +1052,11 @@ class Settlement:
     is_pirate_republic: bool = False
     is_mercenary_principality: bool = False
     pirate_raid_until: int = 0
+    is_night_court: bool = False
+    night_court_coven_id: int | None = None
+    lycan_outbreak_until: int = 0
+    is_lycan_hold: bool = False
+    hunter_order_id: int | None = None
     faith_sect: str | None = None  # None = Orthodox, else Schism sect name
     faith_devotion: float = 0.65  # 0.0..1.0
     is_apocalyptic_cult: bool = False
@@ -1159,6 +1239,12 @@ class SettlementSnapshot:
     active_treaties_count: int = 0
     is_rogue_state: bool = False
     hosted_council_name: str | None = None
+    is_night_court: bool = False
+    lycan_outbreak: bool = False
+    is_lycan_hold: bool = False
+    hunter_order_name: str | None = None
+    ruler_affliction: str | None = None
+    ruler_affliction_hidden: bool = False
 
 
 @dataclass
@@ -1295,6 +1381,15 @@ class World:
     treaty_violations_total: int = 0
     next_council_id: int = 1
     next_treaty_id: int = 1
+    vampire_covens: dict[int, VampireCoven] = field(default_factory=dict)
+    lycan_packs: dict[int, LycanPack] = field(default_factory=dict)
+    hunter_orders: dict[int, HunterOrder] = field(default_factory=dict)
+    vampires_turned_total: int = 0
+    lycans_cursed_total: int = 0
+    afflictions_cured_total: int = 0
+    next_coven_id: int = 1
+    next_pack_id: int = 1
+    next_hunter_order_id: int = 1
 
     def living_settlements(self) -> list[Settlement]:
         st_dict = self.settlements
@@ -1381,6 +1476,21 @@ class World:
         tid = self.next_treaty_id
         self.next_treaty_id += 1
         return tid
+
+    def allocate_coven_id(self) -> int:
+        cid = self.next_coven_id
+        self.next_coven_id += 1
+        return cid
+
+    def allocate_pack_id(self) -> int:
+        pid = self.next_pack_id
+        self.next_pack_id += 1
+        return pid
+
+    def allocate_hunter_order_id(self) -> int:
+        hid = self.next_hunter_order_id
+        self.next_hunter_order_id += 1
+        return hid
 
     def allocate_settlement_id(self) -> int:
         sid = self.next_settlement_id
